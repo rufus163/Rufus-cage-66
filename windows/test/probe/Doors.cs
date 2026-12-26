@@ -60,9 +60,12 @@ static class Doors {
         @"SOFTWARE\Python\*", @"SOFTWARE\Node.js\*", @"SOFTWARE\GitForWindows", @"SOFTWARE\JavaSoft\*",
         // how the processor and memory are to be used
         @"SYSTEM\CurrentControlSet\Control\Session Manager", @"SYSTEM\CurrentControlSet\Control\Session Manager\Environment", @"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management", @"HARDWARE\DESCRIPTION\System\CentralProcessor\*",
-        @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\*", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\GRE_Initialize", @"SOFTWARE\Policies\Microsoft\Windows\Safer\CodeIdentifiers\*", @"SYSTEM\CurrentControlSet\Control\FileSystem", @"SOFTWARE\Microsoft\Windows\CurrentVersion\SideBySide\*", @"SOFTWARE\Classes\Installer\Assemblies\Global", @"SYSTEM\CurrentControlSet\Control\MUI\Settings", @"SYSTEM\CurrentControlSet\Control\Srp\GP\*", @"SOFTWARE\Microsoft\AMSI\*", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Server\*", @"SYSTEM\CurrentControlSet\Control\ProductOptions", @"SYSTEM\CurrentControlSet\Services\EventLog\*", @"SOFTWARE\Microsoft\Windows\CurrentVersion\WSMAN\*", @"SOFTWARE\Policies\Microsoft\Windows\System", @"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\FolderDescriptions\*", @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Explorer\FolderDescriptions\*", @"SOFTWARE\Microsoft\Windows\CurrentVersion\SMI\WinSxs Settings\*", @"SOFTWARE\Microsoft\Windows\CurrentVersion\KnownPackageManagers\*",
+        @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\*", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\GRE_Initialize", @"SOFTWARE\Policies\Microsoft\Windows\Safer\CodeIdentifiers\*", @"SYSTEM\CurrentControlSet\Control\FileSystem", @"SOFTWARE\Microsoft\Windows\CurrentVersion\SideBySide\*", @"SOFTWARE\Classes\Installer\Assemblies\Global", @"SYSTEM\CurrentControlSet\Control\MUI\Settings", @"SYSTEM\CurrentControlSet\Control\Srp\GP\*", @"SOFTWARE\Policies\Microsoft\Windows\Appx", @"SOFTWARE\Microsoft\AMSI\*", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Server\*", @"SYSTEM\CurrentControlSet\Control\ProductOptions", @"SYSTEM\CurrentControlSet\Services\EventLog\*", @"SOFTWARE\Microsoft\Windows\CurrentVersion\WSMAN\*", @"SOFTWARE\Policies\Microsoft\Windows\System", @"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\FolderDescriptions\*", @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Explorer\FolderDescriptions\*", @"SOFTWARE\Microsoft\Windows\CurrentVersion\SMI\WinSxs Settings\*", @"SOFTWARE\Microsoft\Windows\CurrentVersion\KnownPackageManagers\*",
         @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Windows", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Console\*", @"SOFTWARE\Microsoft\Command Processor", @"SYSTEM\CurrentControlSet\Control\Lsa", @"SYSTEM\CurrentControlSet\Control\Lsa\FipsAlgorithmPolicy", @"SOFTWARE\Policies\Microsoft\Cryptography\*", @"SOFTWARE\Microsoft\Rpc\SecurityService",
         @"SOFTWARE\Microsoft\Ole", @"SOFTWARE\Microsoft\Rpc", @"SOFTWARE\Microsoft\COM3" };
+
+    /// Windows shows these to every sandbox with a network, even one with nothing in it: this PC's name, its addresses. Not to this one.
+    static readonly string[] Shut = { @"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters", @"SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters" };
 
     public static IEnumerable<string> Opened { get { return Settings.Select(s => s.TrimEnd('*').TrimEnd('\\')); } }
 
@@ -74,25 +77,27 @@ static class Doors {
     public static int Registry(SecurityIdentifier sid, bool open) {
         Privilege("SeRestorePrivilege"); Privilege("SeBackupPrivilege"); int n = 0;
         foreach (string s in Settings) n += Key(s.TrimEnd('*').TrimEnd('\\'), s.EndsWith("*"), sid, open);
+        foreach (string s in Shut) n += Key(s, true, sid, open, true);
         return n;
     }
-    static int Key(string path, bool below, SecurityIdentifier sid, bool open) {
+    static int Key(string path, bool below, SecurityIdentifier sid, bool open, bool shut = false) {
+        if (shut && Settings.Contains(path)) return 0;
         SafeRegistryHandle k; if (RegOpenKeyEx((IntPtr)unchecked((int)0x80000002), path, 4, 0x60119, out k) != 0) return 0;     // as a backup program: some keys belong to Windows' installer
         int n = 0;
         using (k) {
             int size = 0; RegGetKeySecurity(k, 4, null, ref size); var b = new byte[size];
-            if (RegGetKeySecurity(k, 4, b, ref size) == 0) { b = Change(b, sid, open ? 0x20019 : 0); if (b != null && RegSetKeySecurity(k, 4, b) == 0) n++; }
+            if (RegGetKeySecurity(k, 4, b, ref size) == 0) { b = Change(b, sid, !open ? 0 : shut ? 0xF003F : 0x20019, shut); if (b != null && RegSetKeySecurity(k, 4, b) == 0) n++; }
             bool parts = path.EndsWith(@"\SideBySide\Winners");       // of the tens of thousands here, those that programs name: Windows' controls and the C++ libraries
-            if (below) for (int i = 0; ; i++) { var name = new System.Text.StringBuilder(256); int length = 256; if (RegEnumKeyEx(k, i, name, ref length, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero) != 0) break; if (!parts || name.ToString().Contains("_6595b64144ccf1df_") || name.ToString().Contains("_1fc8b3b9a1e18e3b_")) n += Key(path + "\\" + name, true, sid, open); }
+            if (below) for (int i = 0; ; i++) { var name = new System.Text.StringBuilder(256); int length = 256; if (RegEnumKeyEx(k, i, name, ref length, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero) != 0) break; if (!parts || name.ToString().Contains("_6595b64144ccf1df_") || name.ToString().Contains("_1fc8b3b9a1e18e3b_")) n += Key(path + "\\" + name, true, sid, open, shut); }
         }
         return n;
     }
-    /// The same permissions, with this for the sandbox (0: nothing). Null if that is how they are already.
-    public static byte[] Change(byte[] was, SecurityIdentifier sid, int access) {
+    /// The same permissions, with this allowed or refused to the sandbox (0: neither). Null if that is how they are already.
+    public static byte[] Change(byte[] was, SecurityIdentifier sid, int access, bool refuse = false) {
         var sd = new RawSecurityDescriptor(was, 0); var acl = sd.DiscretionaryAcl; if (acl == null) return null;
         bool there = false, changed = false;
-        for (int i = acl.Count - 1; i >= 0; i--) { var a = acl[i] as CommonAce; if (a == null || a.SecurityIdentifier != sid || (a.AceFlags & AceFlags.Inherited) != 0) continue; if (access != 0 && a.AccessMask == access) there = true; else { acl.RemoveAce(i); changed = true; } }
-        if (access != 0 && !there) { int at = 0; while (at < acl.Count && (acl[at].AceFlags & AceFlags.Inherited) == 0) at++; acl.InsertAce(at, new CommonAce(AceFlags.None, AceQualifier.AccessAllowed, access, sid, false, null)); changed = true; }
+        for (int i = acl.Count - 1; i >= 0; i--) { var a = acl[i] as CommonAce; if (a == null || a.SecurityIdentifier != sid || (a.AceFlags & AceFlags.Inherited) != 0) continue; if (access != 0 && a.AccessMask == access && refuse == (a.AceQualifier == AceQualifier.AccessDenied)) there = true; else { acl.RemoveAce(i); changed = true; } }
+        if (access != 0 && !there) { int at = 0; while (!refuse && at < acl.Count && (acl[at].AceFlags & AceFlags.Inherited) == 0) at++; acl.InsertAce(at, new CommonAce(AceFlags.None, refuse ? AceQualifier.AccessDenied : AceQualifier.AccessAllowed, access, sid, false, null)); changed = true; }
         if (!changed) return null;
         var b = new byte[sd.BinaryLength]; sd.GetBinaryForm(b, 0); return b;
     }

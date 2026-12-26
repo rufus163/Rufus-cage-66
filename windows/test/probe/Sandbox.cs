@@ -23,7 +23,7 @@ class Sandbox {
     }
     public static void Forget(string name) { DeleteAppContainerProfile(name); }
 
-    static IntPtr Capability(string name) {
+    public static IntPtr Capability(string name) {
         if (name.StartsWith("S-1-")) { var s = new SecurityIdentifier(name); var b = new byte[s.BinaryLength]; s.GetBinaryForm(b, 0); IntPtr p = Marshal.AllocHGlobal(b.Length); Marshal.Copy(b, 0, p, b.Length); return p; }
         IntPtr groups, sids; int g, n;
         if (!DeriveCapabilitySidsFromName(name, out groups, out g, out sids, out n)) throw new Win32Exception();
