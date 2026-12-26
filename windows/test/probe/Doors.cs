@@ -84,7 +84,7 @@ static class Doors {
         return n + Close(sid, open);
     }
     static int Close(SecurityIdentifier sid, bool on) { return Shut.Sum(s => Key(s, true, Sandbox.Mark(sid), on, true)); }
-    static int Key(string path, bool below, SecurityIdentifier sid, bool open, bool shut = false) {
+    public static int Key(string path, bool below, SecurityIdentifier sid, bool open, bool shut = false) {
         if (shut && Settings.Any(s => path.Equals(s.TrimEnd('*').TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))) return 0;
         SafeRegistryHandle k; if (RegOpenKeyEx((IntPtr)unchecked((int)0x80000002), path, 4, 0x60119, out k) != 0) return 0;     // as a backup program: some keys belong to Windows' installer
         int n = 0;
