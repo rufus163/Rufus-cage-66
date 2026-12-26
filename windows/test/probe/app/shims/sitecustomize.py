@@ -41,6 +41,29 @@ socket.gethostbyname = _wrap_name(socket.gethostbyname)
 for _name in ("connect", "connect_ex", "bind", "sendto"):
     _wrap_method(_name)
 
+
+# pip and many others ask Windows where to keep things with "platformdirs", and take "you may not know that" for a crash. The
+# environment variables say it as well, and platformdirs can use those. So whenever a copy of it is loaded, it does.
+class _Folders:
+    def find_spec(self, name, path=None, target=None):
+        if name != "platformdirs.windows" and not name.endswith(".platformdirs.windows"):
+            return None
+        for finder in sys.meta_path:
+            spec = None if finder is self or not hasattr(finder, "find_spec") else finder.find_spec(name, path, target)
+            if spec and spec.loader and hasattr(spec.loader, "exec_module"):
+                load = spec.loader.exec_module
+
+                def exec_module(module):
+                    load(module)
+                    if hasattr(module, "get_win_folder_from_env_vars"):
+                        module.get_win_folder = module.get_win_folder_from_env_vars
+                spec.loader.exec_module = exec_module
+                return spec
+        return None
+
+
+sys.meta_path.insert(0, _Folders())
+
 # Another file of this name may be there, of the Python in use. It has its turn now.
 import os
 _mine = os.path.normcase(os.path.dirname(os.path.abspath(__file__)))

@@ -67,6 +67,7 @@ class Native {
         string shims = Path.Combine(Doors.Safe, "shims"); e["PYTHONPATH"] = shims;       // what "localhost" is, which Windows does not tell these programs
         e["JAVA_TOOL_OPTIONS"] = "\"-Djdk.net.hosts.file=" + Path.Combine(shims, "hosts") + "\" -Djava.net.preferIPv4Stack=true -Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=" + port + " -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=" + port;
         e["NODE_OPTIONS"] = "--require=\"" + Path.Combine(shims, "node-shim.cjs").Replace('\\', '/') + "\""; e["NODE_USE_ENV_PROXY"] = "1"; e["DOTNET_STARTUP_HOOKS"] = Path.Combine(Doors.Safe, "dotnet-shim.dll"); e["CLAUDE_CAGE_USER"] = OwnSettings(p);
+        e["GIT_CONFIG_COUNT"] = "1"; e["GIT_CONFIG_KEY_0"] = "http.sslBackend"; e["GIT_CONFIG_VALUE_0"] = "openssl";       // it brings its own list of certificates, as Windows' needs more than the sandbox may do
         string modules; e.TryGetValue("PSModulePath", out modules); e["PSModulePath"] = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\Modules") + ";" + modules;      // Windows' own first: PowerShell stops looking at the first folder it may not read
         e["PYTHONUTF8"] = "1"; e["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1"; e["DOTNET_NOLOGO"] = "1"; e["DOTNET_GENERATE_ASPNET_CERTIFICATE"] = e["DOTNET_ADD_GLOBAL_TOOLS_TO_PATH"] = "false"; e["POWERSHELL_TELEMETRY_OPTOUT"] = "1"; e["MSBUILDDISABLENODEREUSE"] = "1";
         if (p["NATIVE_GPU"] != "on") e["CUDA_VISIBLE_DEVICES"] = e["HIP_VISIBLE_DEVICES"] = "-1";
@@ -75,11 +76,13 @@ class Native {
     static string[] Rights(Profile p) { return Capabilities.Concat(p["NATIVE_TRUST"] == "on" ? new[] { "lpacCryptoServices" } : new string[0]).ToArray(); }
     /// PowerShell does not start without the first, nor .NET 11 without the second, and without the third Windows allows not even
     /// 127.0.0.1. There is nothing else on its network, see Network.cs.
-    static readonly string[] Capabilities = { "lpacInstrumentation", "lpacCom", "privateNetworkClientServer" };
+    public static string[] Capabilities = { "lpacInstrumentation", "lpacCom", "privateNetworkClientServer" };
 
     static Started Launch(Sandbox box, Profile p, SafeHandle[] stdio, IntPtr console, params string[] words) {
-        using (var net = Network.Mine(box.Sid)) {
-            return box.Start(Run.Quote(new[] { Path.Combine(Doors.Safe, "inside.exe") }.Concat(words)), Environment.SystemDirectory, Surroundings(p), stdio, console, true, net, Rights(p));
+        for (int left = 3; ; left--) {
+            var net = Network.Mine(box.Sid);
+            try { return box.Start(Run.Quote(new[] { Path.Combine(Doors.Safe, "inside.exe") }.Concat(words)), Environment.SystemDirectory, Surroundings(p), stdio, console, true, net, Rights(p)); }
+            catch (System.ComponentModel.Win32Exception e) { if (left == 0 || e.NativeErrorCode != 5) throw; Network.Next(net); }
         }
     }
 

@@ -98,6 +98,7 @@ static partial class Goldcage {
     }
     /// Tries it all, as another goldcage.exe in a logon session of its own: that is where the sandbox's names are.
     static bool NativeTest() {
+        Doors.Again();      // it uses up one of the networks, see Network.cs
         var ids = Identifiers(); if (ids.Count == 0) { Ui.Say("  FAIL  could not read this PC's own identifiers to compare with"); return false; }
         using (var to = new System.IO.Pipes.AnonymousPipeServerStream(System.IO.Pipes.PipeDirection.Out, HandleInheritability.Inheritable)) using (var from = new System.IO.Pipes.AnonymousPipeServerStream(System.IO.Pipes.PipeDirection.In, HandleInheritability.Inheritable))
         using (var x = Session.Start(Run.Quote(new[] { System.Reflection.Assembly.GetExecutingAssembly().Location, "-p", p.Name, "native-test" }), to.ClientSafePipeHandle, from.ClientSafePipeHandle, from.ClientSafePipeHandle)) {
@@ -110,7 +111,8 @@ static partial class Goldcage {
     static bool NativeTries(List<string> ids) {
         bool good = true; Action<string> ok = s => Ui.Say("  ok    " + s), fail = s => { Ui.Say("  FAIL  " + s); good = false; };
         // 0. does it start at all?
-        var r = Native.Try(p, "echo in-the-cage"); if (r.Line != "in-the-cage") { fail("the sandbox does not start on this version of Windows: " + (r.Text + r.Errors).Trim() + " (" + r.Code.ToString("x") + ")"); return false; }
+        Output r; try { r = Native.Try(p, "echo in-the-cage"); } catch (Exception e) { fail("the sandbox does not start on this version of Windows: " + e.Message); return false; }
+        if (r.Line != "in-the-cage") { fail("the sandbox does not start on this version of Windows: " + (r.Text + r.Errors).Trim() + " (" + r.Code.ToString("x") + ")"); return false; }
         // Several at a time, told in order. A try is a function that returns what went wrong, or null.
         var all = new List<KeyValuePair<string, System.Threading.Tasks.Task<string>>>(); var room = new SemaphoreSlim(Math.Min(6, Environment.ProcessorCount));
         Action<string, Func<string>> attempt = (what, f) => all.Add(new KeyValuePair<string, System.Threading.Tasks.Task<string>>(what, System.Threading.Tasks.Task.Run(() => { room.Wait(); try { return f(); } catch (Exception e) { return e.Message; } finally { room.Release(); } })));

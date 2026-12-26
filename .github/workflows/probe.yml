@@ -31,9 +31,11 @@ jobs:
           & $csc /nologo /target:library "/out:$d\sandbox\dotnet-shim.dll" "$a\Shims.cs"
           copy "$a\shims\*" "$d\sandbox\shims\"
           # once as administrator, once as an ordinary user, for whom an administrator opened the doors
-          $pw = 'Pw-' + [guid]::NewGuid(); net user cageuser $pw /add | Out-Null; $sec = ConvertTo-SecureString $pw -AsPlainText -Force; $cred = New-Object PSCredential('cageuser', $sec); icacls $d /grant 'cageuser:(OI)(CI)RX' /q | Out-Null
+          $pw = 'Pw-' + [guid]::NewGuid(); $sec = ConvertTo-SecureString $pw -AsPlainText -Force; New-LocalUser cageuser -Password $sec | Out-Null; Add-LocalGroupMember Users cageuser;
+          [Environment]::SetEnvironmentVariable('Path', (([Environment]::GetEnvironmentVariable('Path', 'Machine') -split ';') -notmatch 'php' -join ';'), 'Machine')      # two minutes of files
+          $cred = New-Object PSCredential('cageuser', $sec); icacls $d /grant 'cageuser:(OI)(CI)RX' /q | Out-Null
           & "$d\goldcage.exe"; "exit $LASTEXITCODE"
           mkdir C:\out -Force | Out-Null; icacls C:\out /grant 'cageuser:(OI)(CI)M' /q | Out-Null; $env:CAGE_PROFILE = 'second'; & "$d\goldcage.exe" sid | Tee-Object -Variable sid; & "$d\goldcage.exe" doors open "$sid".Trim(); "doors for the user: $LASTEXITCODE"
-          $u = Start-Process "$d\goldcage.exe" -Credential $cred -WorkingDirectory C:\out -PassThru -RedirectStandardOutput C:\out\o.txt -RedirectStandardError C:\out\e.txt; if (-not $u.WaitForExit(170000)) { 'too long'; $u.Kill() }
+          Set-Content C:\out\go.cmd "@set CAGE_PROFILE=second`r`n@$d\goldcage.exe"; $u = Start-Process cmd.exe '/c C:\out\go.cmd' -LoadUserProfile -Credential $cred -WorkingDirectory C:\out -PassThru -RedirectStandardOutput C:\out\o.txt -RedirectStandardError C:\out\e.txt; if (-not $u.WaitForExit(170000)) { 'too long'; $u.Kill() }
           Get-Content C:\out\o.txt, C:\out\e.txt; Get-Content "$env:RUNNER_TEMP\proxy.log" | Group-Object | Format-Table Count, Name
           Get-Content 'C:\Program Files\Claude Cage\again.txt' -ErrorAction SilentlyContinue; exit 0

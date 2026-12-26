@@ -42,7 +42,7 @@ static class Doors {
                 });
                 step("network", () => {       // by the same task, as SYSTEM
                     var x = Run.Get(Run.Info(Run.System32("schtasks.exe"), "/run", "/tn", Task)); if (!x.Ok) throw new Exception(x.Text + x.Errors);
-                    for (int i = 0; ; i++) try { Network.Mine(sid).Dispose(); return; } catch (Problem e) { string why = Path.Combine(Safe, "again.txt"); if (i == 100) throw new Exception(e.Message + (File.Exists(why) ? "\n" + File.ReadAllText(why) : "")); System.Threading.Thread.Sleep(200); }
+                    for (int i = 0; ; i++) try { Network.Mine(sid); return; } catch (Problem e) { string why = Path.Combine(Safe, "again.txt"); if (i == 100) throw new Exception(e.Message + (File.Exists(why) ? "\n" + File.ReadAllText(why) : "")); System.Threading.Thread.Sleep(200); }
                 });
             } else if (left == 0) { Run.Get(Run.Info(Run.System32("schtasks.exe"), "/delete", "/f", "/tn", Task)); Microsoft.Win32.Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\Claude Cage", false); }
             if (!open && left == 0) File.Delete(copy);
@@ -92,7 +92,7 @@ static class Doors {
         return n + Close(sid, open);
     }
     static int Close(SecurityIdentifier sid, bool on) { return Shut.Sum(s => Key(s, true, Sandbox.Mark(sid), on, true)); }
-    static int Key(string path, bool below, SecurityIdentifier sid, bool open, bool shut = false) {
+    public static int Key(string path, bool below, SecurityIdentifier sid, bool open, bool shut = false) {
         if (shut && Settings.Any(s => path.Equals(s.TrimEnd('*').TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))) return 0;
         SafeRegistryHandle k; if (RegOpenKeyEx((IntPtr)unchecked((int)0x80000002), path, 4, 0x60119, out k) != 0) return 0;     // as a backup program: some keys belong to Windows' installer
         int n = 0;
