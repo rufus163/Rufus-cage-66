@@ -370,6 +370,7 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
         for (int n = 0; !WindowAnswers(); n++) { if (n > 60) throw new Problem("The desktop runs, but its window does not answer on port " + p["DESKTOP_PORT"] + ". Try: " + p.Prefix + " restart"); Thread.Sleep(500); }
         box = Box;
         if (!Engine.Docker("exec", "-u", "abc", box, "test", "-w", "/workspace").Ok) Ui.Warn("The desktop cannot write to " + p["WORKSPACE"] + ". The reason is at the end of " + Path.Combine(Place.Home, "engine.log"));
+        if (p.Native) Engine.Docker("exec", "-u", "abc", box, "sh", "-c", "mkdir -p /workspace/.windows && cp /etc/ssl/certs/ca-certificates.crt /workspace/.windows/certificates.pem");      // see SSL_CERT_FILE in Native.cs
         Ui.Say("Running.");
         string back = string.Join(" ", Engine.Docker("exec", box, "/usr/local/lib/cage/apps", "missing").Text.Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries));
         string kept = Engine.Docker("exec", box, "sh", "-c", "cd /config; for d in Desktop Documents Downloads Pictures; do [ -L $d ] || printf \"$d \"; done").Text;

@@ -68,13 +68,14 @@ class Native {
         e["JAVA_TOOL_OPTIONS"] = "\"-Djdk.net.hosts.file=" + Path.Combine(shims, "hosts") + "\" -Djava.net.preferIPv4Stack=true -Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=" + port + " -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=" + port;
         e["NODE_OPTIONS"] = "--require=\"" + Path.Combine(shims, "node-shim.cjs").Replace('\\', '/') + "\""; e["NODE_USE_ENV_PROXY"] = "1"; e["DOTNET_STARTUP_HOOKS"] = Path.Combine(Doors.Safe, "dotnet-shim.dll"); e["CLAUDE_CAGE_USER"] = OwnSettings(p);
         e["GIT_CONFIG_COUNT"] = "1"; e["GIT_CONFIG_KEY_0"] = "http.sslBackend"; e["GIT_CONFIG_VALUE_0"] = "openssl";       // it brings its own list of certificates, as Windows' needs more than the sandbox may do
+        if (File.Exists(Path.Combine(p["WORKSPACE"], ".windows", "certificates.pem"))) e["SSL_CERT_FILE"] = @"W:\.windows\certificates.pem";      // the desktop's list, for the same reason: Python and others with an OpenSSL
         string modules; e.TryGetValue("PSModulePath", out modules); e["PSModulePath"] = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\Modules") + ";" + modules;      // Windows' own first: PowerShell stops looking at the first folder it may not read
         e["PYTHONUTF8"] = "1"; e["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1"; e["DOTNET_NOLOGO"] = "1"; e["DOTNET_GENERATE_ASPNET_CERTIFICATE"] = e["DOTNET_ADD_GLOBAL_TOOLS_TO_PATH"] = "false"; e["POWERSHELL_TELEMETRY_OPTOUT"] = "1"; e["MSBUILDDISABLENODEREUSE"] = "1";
         if (p["NATIVE_GPU"] != "on") e["CUDA_VISIBLE_DEVICES"] = e["HIP_VISIBLE_DEVICES"] = "-1";
         return e;
     }
-    public const string Extra = @"C:\Users\Public\cage-extra.txt";
-    static string[] Rights(Profile p) { return Capabilities.Concat(File.Exists(Extra) ? File.ReadAllText(Extra).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries) : new string[0]).Concat(p["NATIVE_TRUST"] == "on" ? new[] { "lpacCryptoServices" } : new string[0]).ToArray(); }
+    public const string Extra = @"C:\Users\Public\cage-extra.txt"; static string[] More() { var w = File.Exists(Extra) ? File.ReadAllText(Extra).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries) : new string[0]; Sandbox.Without = w.Contains("plain") ? 2 : 0; return w.Where(x => x != "plain").ToArray(); }
+    static string[] Rights(Profile p) { return Capabilities.Concat(More()).Concat(p["NATIVE_TRUST"] == "on" ? new[] { "lpacCryptoServices" } : new string[0]).ToArray(); }
     /// PowerShell does not start without the first, nor .NET 11 without the second, and without the third Windows allows not even
     /// 127.0.0.1. There is nothing else on its network, see Network.cs.
     public static string[] Capabilities = { "lpacInstrumentation", "lpacCom", "privateNetworkClientServer" };

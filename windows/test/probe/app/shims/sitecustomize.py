@@ -1,6 +1,6 @@
 # In the sandbox around native commands Windows does not look "localhost" up: it does that only for programs that may also read this
 # PC's name and what your provider or company calls your network. So Python answers it itself, everywhere it takes a name.
-import socket, sys
+import os, socket, sys
 
 
 def _here(host):
@@ -89,8 +89,19 @@ class _Repairs:
 
 sys.meta_path.insert(0, _Repairs())
 
+
+# "For me alone" (0o700, as every temporary folder has it) is a rule that lets your account in, and not the sandbox it runs in. In here
+# nobody else is around, so these folders get the rules of the one they are in.
+def _wrap_mkdir(real):
+    def mkdir(path, mode=0o777, **more):
+        return real(path, 0o777 if mode == 0o700 else mode, **more)
+    return mkdir
+
+
+if os.name == "nt":
+    os.mkdir = _wrap_mkdir(os.mkdir)
+
 # Another file of this name may be there, of the Python in use. It has its turn now.
-import os
 _mine = os.path.normcase(os.path.dirname(os.path.abspath(__file__)))
 _path = sys.path[:]
 sys.path[:] = [d for d in _path if os.path.normcase(os.path.abspath(d or ".")) != _mine]

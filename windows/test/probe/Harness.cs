@@ -5,6 +5,7 @@ static class Harness {
     static NativeHost host; static Profile p; static readonly Stopwatch clock = Stopwatch.StartNew();
     static void Say(string s) { lock (clock) { Console.WriteLine("[" + (clock.ElapsedMilliseconds / 1000.0).ToString("0.0") + "] " + s); Console.Out.Flush(); } }
     static int Main(string[] a) {
+        if (a.Length > 0 && a[0] == "mark") { foreach (var x in Process.GetProcessesByName(Process.GetCurrentProcess().ProcessName)) if (x.Id != Process.GetCurrentProcess().Id) MarkToken(x.Id); return 0; }
         if (a.Length > 0 && a[0] == "why") return Why(); if (a.Length > 0 && a[0] == "look") return LookIn(); if (a.Length > 0 && a[0] == "sid") { Console.WriteLine(new Sandbox("ClaudeCage." + Environment.GetEnvironmentVariable("CAGE_PROFILE")).Sid.Value); return 0; } if (a.Length > 0) return (int)Call("Main", new object[] { a });
         Console.OutputEncoding = new UTF8Encoding(false); string name = Environment.GetEnvironmentVariable("CAGE_PROFILE") ?? "default"; bool doors = name == "default"; p = new Profile(name); p["WORKSPACE"] = @"C:\Users\Public\cage-" + name; { var me = System.Security.Principal.WindowsIdentity.GetCurrent(); Console.WriteLine("as " + me.Name + ", administrator: " + new System.Security.Principal.WindowsPrincipal(me).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator)); } Directory.CreateDirectory(p["WORKSPACE"]); p["GATEWAY_PORT"] = "3900"; p["NATIVE_PORT"] = "22022"; p["NATIVE_KEY"] = "key"; p["NATIVE"] = "on";
         File.WriteAllText(p["WORKSPACE"] + @"\a.js", "const c=require('child_process'),h=require('http');console.log(__filename,c.execSync('echo child').toString().trim(),require('os').cpus().length);const s=h.createServer((q,r)=>r.end('served')).listen(+process.argv[2]||0,'localhost',async()=>{if(!process.argv[2]){console.log(await(await fetch('http://localhost:'+s.address().port)).text());process.exit()}})");
@@ -38,14 +39,39 @@ static class Harness {
         One(note, "script", "C:\\Windows\\System32\\curl.exe -s -o NUL -w \"%{http_code} %{errormsg}\" https://example.com & curl -s -o NUL -w \"%{http_code} %{errormsg}\" https://example.com & git -c http.sslBackend=schannel ls-remote https://github.com/octocat/Hello-World HEAD & git ls-remote https://github.com/octocat/Hello-World HEAD");
         One(note, "words", "pwsh", "-NoProfile", "-Command", "(Invoke-WebRequest https://example.com).StatusCode");
     }
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool ConvertStringSecurityDescriptorToSecurityDescriptorW(string s, int rev, out IntPtr sd, IntPtr size);
+    [DllImport("advapi32.dll")] static extern int RegSetKeySecurity(SafeHandle key, int what, IntPtr sd);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr process, int access, out IntPtr token);
+    [DllImport("ntdll.dll")] static extern int NtSetInformationToken(IntPtr token, int what, IntPtr value, int size);
+    [DllImport("ntdll.dll")] static extern int RtlAdjustPrivilege(int privilege, bool on, bool thread, out bool was);
+    /// A mark in the program's own token, from SYSTEM.
+    static void MarkToken(int pid) {
+        bool was; Console.Write("tcb " + RtlAdjustPrivilege(7, true, false, out was).ToString("x") + " debug " + RtlAdjustPrivilege(20, true, false, out was).ToString("x")); IntPtr t; if (!OpenProcessToken(Process.GetProcessById(pid).Handle, 0x89, out t)) { Console.WriteLine(" open " + Marshal.GetLastWin32Error()); return; }
+        string name = "CLAUDECAGE://BOX"; IntPtr a = Marshal.AllocHGlobal(256); for (int i = 0; i < 256; i++) Marshal.WriteByte(a, i, 0);
+        Marshal.WriteInt16(a, 0, (short)(name.Length * 2)); Marshal.WriteInt16(a, 2, (short)(name.Length * 2 + 2)); Marshal.WriteIntPtr(a, 8, Marshal.StringToHGlobalUni(name)); Marshal.WriteInt16(a, 16, 2); Marshal.WriteInt32(a, 20, 0); Marshal.WriteInt32(a, 24, 1); Marshal.WriteIntPtr(a, 32, IntPtr.Add(a, 64)); Marshal.WriteInt64(a, 64, 1);
+        IntPtr info = IntPtr.Add(a, 80); Marshal.WriteInt16(info, 0, 1); Marshal.WriteInt32(info, 4, 1); Marshal.WriteIntPtr(info, 8, a); IntPtr op = IntPtr.Add(a, 112); Marshal.WriteInt32(op, 4); IntPtr both = IntPtr.Add(a, 128); Marshal.WriteIntPtr(both, info); Marshal.WriteIntPtr(both, 8, op);
+        Console.WriteLine(" mark " + pid + ": " + NtSetInformationToken(t, 39, both, 16).ToString("x"));
+    }
+    static void Lock(string name, string sddl) {
+        using (var k = Microsoft.Win32.Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Claude Cage\Try\" + name)) k.SetValue("told", name);
+        using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Claude Cage\Try\" + name, Microsoft.Win32.RegistryKeyPermissionCheck.ReadWriteSubTree, System.Security.AccessControl.RegistryRights.ChangePermissions)) { IntPtr sd; if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, 1, out sd, IntPtr.Zero)) { Console.WriteLine(name + ": bad rule, " + Marshal.GetLastWin32Error()); return; } int rc = RegSetKeySecurity(k.Handle, 4, sd); if (rc != 0) Console.WriteLine(name + ": " + rc); }
+    }
     static void Diagnose() {
         foreach (string f in new[] { "names.py", "ntlm.ps1" }) File.Copy(Path.Combine("windows\\test\\probe", f), Path.Combine(p["WORKSPACE"], f), true);
-        foreach (string c in new[] { "", "lpacCryptoServices", "lpacIdentityServices", "lpacIdentityServices lpacCryptoServices", "lpacIdentityServices lpacCryptoServices enterpriseAuthentication" }) {
-            File.WriteAllText(Native.Extra, c); One(c, "script", "\"C:\\Program Files\\Claude Cage\\inside.exe\" services"); Tls(c); One(c, "words", "python", "names.py"); One(c, "words", "pwsh", "-NoProfile", "-File", "ntlm.ps1"); One(c, "script", "whoami & whoami /user");
+        string pkg = Native.Sid(p).Value, cap; { IntPtr c = Sandbox.Capability("claudeCage"); cap = new System.Security.Principal.SecurityIdentifier(c).Value; }
+        string rest = "(A;;KA;;;BA)(A;;KA;;;SY)(A;;KR;;;WD)(A;;KR;;;" + pkg + ")";
+        Lock("open", "D:" + rest); Lock("memberPackage", "D:(XD;;KR;;;WD;(Member_of {SID(" + pkg + ")}))" + rest); Lock("memberCapability", "D:(XD;;KR;;;WD;(Member_of {SID(" + cap + ")}))" + rest); Lock("plainCapability", "D:(D;;KR;;;" + cap + ")" + rest); Lock("plainPackage", "D:(D;;KR;;;" + pkg + ")" + rest);
+        Lock("attribute", "D:(XD;;KR;;;WD;(Exists CLAUDECAGE://BOX))" + rest); Lock("lpac", "D:(XD;;KR;;;WD;(Exists WIN://NOALLAPPPKG))" + rest);
+        string all = "for %a in (open memberPackage memberCapability plainCapability plainPackage attribute lpac) do @reg query \"HKLM\\SOFTWARE\\Claude Cage\\Try\\%a\" /v told 2>&1 | findstr /i \"told denied unable\"";
+        File.WriteAllText(Native.Extra, "plain claudeCage"); One("plain", "script", all);
+        Run.Get(Run.Info(Run.System32("schtasks.exe"), "/create", "/f", "/tn", "cage-mark", "/sc", "once", "/st", "00:00", "/ru", "SYSTEM", "/tr", "cmd /c \"" + Assembly.GetExecutingAssembly().Location + "\" mark > C:\\Users\\Public\\mark.txt 2>&1")); var t = Run.Get(Run.Info(Run.System32("schtasks.exe"), "/run", "/tn", "cage-mark")); Thread.Sleep(4000); Console.WriteLine(t.Text + t.Errors + File.ReadAllText("C:\\Users\\Public\\mark.txt"));
+        One("plain, marked", "script", all); Run.Get(Run.Info(Run.System32("reg.exe"), "query", "HKLM\\SOFTWARE\\Claude Cage\\Try\\attribute")); try { using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Claude Cage\Try\attribute")) Console.WriteLine("here, marked too: " + k.GetValue("told")); } catch (Exception e) { Console.WriteLine("here, marked too: " + e.Message); }
+        foreach (string c in new[] { "plain", "plain lpacIdentityServices", "plain lpacIdentityServices lpacCryptoServices" }) {
+            File.WriteAllText(Native.Extra, c); Tls(c); One(c, "words", "pwsh", "-NoProfile", "-File", "ntlm.ps1"); if (c == "plain") continue; One(c, "words", "python", "names.py");
             One(c, "words", "powershell", "-NoProfile", "-Command", "(Invoke-WebRequest -UseBasicParsing https://example.com).StatusCode");
             One(c, "script", "rmdir /s /q cs 2>NUL & mkdir cs && cd cs && dotnet new console --force >NUL && dotnet add package Humanizer.Core 2>&1 | findstr /i \"error info.*added PackageReference\"");
         }
-        File.Delete(Native.Extra); One("", "script", "pip download --no-deps -d w six 2>&1"); One("", "words", "python", "-c", "import http.server as h,threading,urllib.request as u; s=h.HTTPServer(('localhost',0),h.SimpleHTTPRequestHandler); threading.Thread(target=s.serve_forever,daemon=True).start(); print(u.urlopen('http://localhost:%d/names.py'%s.server_port).status)");
+        File.Delete(Native.Extra); One("", "script", "pip download --no-deps -d w six 2>&1");
     }
     static int multicast, packets;
     static void Sniff() {
