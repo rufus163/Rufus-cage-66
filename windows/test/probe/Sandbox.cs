@@ -42,7 +42,7 @@ class Sandbox {
         try {
             var sid = new byte[Sid.BinaryLength]; Sid.GetBinaryForm(sid, 0); IntPtr me = room(sid.Length); Marshal.Copy(sid, 0, me, sid.Length);
             int step = IntPtr.Size * 2; IntPtr caps = room(Math.Max(1, can.Length) * step);
-            for (int i = 0; i < can.Length; i++) { Marshal.WriteIntPtr(caps, i * step, Capability(can[i])); Marshal.WriteInt32(caps, i * step + IntPtr.Size, CapFlags); Marshal.WriteInt32(caps, i * step + IntPtr.Size + 4, 0); }
+            for (int i = 0; i < can.Length; i++) { Marshal.WriteIntPtr(caps, i * step, Capability(can[i])); Marshal.WriteInt32(caps, i * step + IntPtr.Size, 4); Marshal.WriteInt32(caps, i * step + IntPtr.Size + 4, 0); }
             IntPtr security = room(IntPtr.Size * 2 + 8); Marshal.WriteIntPtr(security, me); Marshal.WriteIntPtr(security, IntPtr.Size, can.Length > 0 ? caps : IntPtr.Zero); Marshal.WriteInt32(security, IntPtr.Size * 2, can.Length); Marshal.WriteInt32(security, IntPtr.Size * 2 + 4, 0);
             Action<int, IntPtr, int> add = (what, value, n) => { if (!UpdateProcThreadAttribute(list, 0, (IntPtr)what, value, (IntPtr)n, IntPtr.Zero, IntPtr.Zero)) throw new Win32Exception(); };
             add(0x20009, security, IntPtr.Size * 2 + 8);
@@ -68,13 +68,6 @@ class Sandbox {
     public static SecurityIdentifier Mark(SecurityIdentifier sid) { return new SecurityIdentifier("S-1-9-" + string.Join("-", sid.Value.Split('-').Skip(4).Take(4))); }
     /// Your account without its privileges, and restricted: it may only do what one of these may do as well, your account, its groups or
     /// the mark. That changes nothing by itself, but now what is refused to the mark is refused to these programs.
-    public int Special = 0; public int CapFlags = 4;
-    List<IntPtr> Pick(List<IntPtr> all) {
-        if (Special == 0) return all; Func<IntPtr, string> name = p => new SecurityIdentifier(p).Value; string me = WindowsIdentity.GetCurrent().User.Value; Func<string, IntPtr> make = s => { var b = new byte[80]; new SecurityIdentifier(s).GetBinaryForm(b, 0); var p = Marshal.AllocHGlobal(80); Marshal.Copy(b, 0, p, 80); return p; };
-        if (Special == 1) return all.Where(p => name(p) != "S-1-1-0").Concat(new[] { make("S-1-5-12") }).ToList();
-        var want = new List<string> { "S-1-5-32-545", "S-1-5-12" }; if (Special != 4) want.Add(me); if (Special == 3) want.Add("S-1-5-11"); if (Special == 5) want.Add("S-1-1-0");
-        return want.Select(make).Concat(all.Where(p => name(p).StartsWith("S-1-5-5-"))).ToList();
-    }
     SafeFileHandle Token() {
         SafeFileHandle mine, made; if (!OpenProcessToken(GetCurrentProcess(), 0x8B, out mine)) throw new Win32Exception();
         using (mine) {
@@ -83,7 +76,7 @@ class Sandbox {
                 GetTokenInformation(mine, 1, IntPtr.Zero, 0, out n); user = Marshal.AllocHGlobal(n); if (!GetTokenInformation(mine, 1, user, n, out n)) throw new Win32Exception(); use.Add(Marshal.ReadIntPtr(user));
                 GetTokenInformation(mine, 2, IntPtr.Zero, 0, out n); groups = Marshal.AllocHGlobal(n); if (!GetTokenInformation(mine, 2, groups, n, out n)) throw new Win32Exception();
                 for (int i = 0; i < Marshal.ReadInt32(groups); i++) { IntPtr one = IntPtr.Add(groups, IntPtr.Size * (1 + 2 * i)); if ((Marshal.ReadInt32(one, IntPtr.Size) & 0x24) == 4) use.Add(Marshal.ReadIntPtr(one)); }     // in use, and not the integrity level
-                use = Pick(use); var mark = Mark(Sid); var b = new byte[mark.BinaryLength]; mark.GetBinaryForm(b, 0); sid = Marshal.AllocHGlobal(b.Length); Marshal.Copy(b, 0, sid, b.Length); use.Add(sid);
+                var mark = Mark(Sid); var b = new byte[mark.BinaryLength]; mark.GetBinaryForm(b, 0); sid = Marshal.AllocHGlobal(b.Length); Marshal.Copy(b, 0, sid, b.Length); use.Add(sid);
                 list = Marshal.AllocHGlobal(use.Count * 2 * IntPtr.Size); for (int i = 0; i < use.Count; i++) { Marshal.WriteIntPtr(list, i * 2 * IntPtr.Size, use[i]); Marshal.WriteIntPtr(list, (i * 2 + 1) * IntPtr.Size, IntPtr.Zero); }
                 if (!CreateRestrictedToken(mine, 1, 0, IntPtr.Zero, 0, IntPtr.Zero, use.Count, list, out made)) throw new Win32Exception(); return made;
             } finally { foreach (var p in new[] { user, groups, sid, list }) Marshal.FreeHGlobal(p); }

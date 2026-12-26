@@ -9,7 +9,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: |
-          & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 /r:System.Xml.Linq.dll /r:System.Management.dll /out:$env:RUNNER_TEMP\probe.exe windows\test\probe\Sandbox.cs windows\test\probe\Doors.cs windows\test\probe\Network.cs windows\test\probe\Stub.cs windows\test\probe\Probe.cs
+          & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 /r:System.Xml.Linq.dll /r:System.Management.dll /out:$env:RUNNER_TEMP\probe.exe windows\test\probe\Sandbox.cs windows\test\probe\Doors.cs windows\test\probe\Network.cs windows\test\probe\Ports.cs windows\test\probe\Stub.cs windows\test\probe\Probe.cs
           & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 /out:$env:RUNNER_TEMP\inside.exe windows\app\Inside.cs windows\app\Relay.cs
           & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /out:$env:RUNNER_TEMP\powershell.exe windows\test\probe\shim\PowerShell.cs windows\test\probe\shim\Shims.cs
           & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:library /out:$env:RUNNER_TEMP\hook.dll windows\test\probe\shim\Shims.cs
@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@v5
       - run: |
           $csc = "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe"; $d = "$env:RUNNER_TEMP\cage"; mkdir "$d\sandbox\bin" | Out-Null
-          $src = 'Tools','Relay','Engine','Goldcage','Sandbox','Native','NativeCommands','Doors','Network' | % { "windows\app\$_.cs" }
+          $src = 'Tools','Relay','Engine','Goldcage','Sandbox','Native','NativeCommands','Doors','Network','Ports' | % { "windows\app\$_.cs" }
           & $csc /nologo /codepage:65001 /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Management.dll "/out:$d\goldcage.exe" $src
           & $csc /nologo "/out:$d\sandbox\inside.exe" windows\app\Inside.cs windows\app\Relay.cs
           & $csc /nologo "/out:$d\sandbox\bin\powershell.exe" windows\app\PowerShell.cs windows\app\Shims.cs

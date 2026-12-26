@@ -37,7 +37,8 @@ static class Doors {
                 step("devices", () => Devices(sid));
                 step("again after a restart", () => {
                     File.Copy(System.Reflection.Assembly.GetExecutingAssembly().Location, copy, true);
-                    var x = Run.Get(Run.Info(Run.System32("schtasks.exe"), "/create", "/f", "/tn", Task, "/ru", "SYSTEM", "/rl", "HIGHEST", "/sc", "ONLOGON", "/tr", "\"" + copy + "\" doors again")); if (!x.Ok) throw new Exception(x.Text + x.Errors);
+                    string plan = Path.Combine(Safe, "task.xml"); File.WriteAllText(plan, string.Format(Plan, System.Security.SecurityElement.Escape(copy)), System.Text.Encoding.Unicode);
+                    var x = Run.Get(Run.Info(Run.System32("schtasks.exe"), "/create", "/f", "/tn", Task, "/xml", plan)); if (!x.Ok) throw new Exception(x.Text + x.Errors);
                 });
                 step("network", () => {       // by the same task, as SYSTEM
                     var x = Run.Get(Run.Info(Run.System32("schtasks.exe"), "/run", "/tn", Task)); if (!x.Ok) throw new Exception(x.Text + x.Errors);
@@ -49,6 +50,10 @@ static class Doors {
         if (!open && !bad && !File.Exists(Path.Combine(Safe, "goldcage.exe"))) Directory.Delete(Safe, true);
         return bad ? 1 : 0;
     }
+    /// When anyone signs in, as SYSTEM, and also on battery, which is not what schtasks.exe does by itself.
+    const string Plan = "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\n<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\"><Triggers><LogonTrigger /></Triggers>"
+        + "<Principals><Principal id=\"A\"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals><Settings><MultipleInstancesPolicy>Queue</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>"
+        + "<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><StartWhenAvailable>true</StartWhenAvailable><ExecutionTimeLimit>PT5M</ExecutionTimeLimit><Priority>4</Priority></Settings><Actions Context=\"A\"><Exec><Command>{0}</Command><Arguments>doors again</Arguments></Exec></Actions></Task>";
     static bool Readable(SecurityIdentifier sid) { using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(Settings[0].TrimEnd('*', '\\'))) return k.GetAccessControl().GetSecurityDescriptorSddlForm(AccessControlSections.Access).Contains(sid.Value); }
 
     /// Below HKEY_LOCAL_MACHINE. With \* at the end: everything below it too.
