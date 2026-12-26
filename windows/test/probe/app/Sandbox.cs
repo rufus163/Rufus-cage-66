@@ -38,7 +38,7 @@ class Sandbox {
         IntPtr job = CreateJobObject(IntPtr.Zero, null);
         var limits = new byte[IntPtr.Size == 8 ? 144 : 112]; BitConverter.GetBytes(0x2000).CopyTo(limits, 16);      // ends with goldcage.exe
         SetInformationJobObject(job, 9, limits, limits.Length);
-        SetInformationJobObject(job, 4, BitConverter.GetBytes(0xFF), 4);        // no clipboard, other windows, desktops, settings or signing out
+        SetInformationJobObject(job, 4, BitConverter.GetBytes((Without & 16) != 0 ? 0 : 0xFF), 4);        // no clipboard, other windows, desktops, settings or signing out
         var keep = new List<IntPtr>(); Func<int, IntPtr> room = n => { IntPtr p = Marshal.AllocHGlobal(n); keep.Add(p); return p; };
         IntPtr size = IntPtr.Zero; InitializeProcThreadAttributeList(IntPtr.Zero, 5, 0, ref size); IntPtr list = room((int)size);
         if (!InitializeProcThreadAttributeList(list, 5, 0, ref size)) throw new Win32Exception();
@@ -48,9 +48,9 @@ class Sandbox {
             for (int i = 0; i < can.Length; i++) { Marshal.WriteIntPtr(caps, i * step, Capability(can[i])); Marshal.WriteInt32(caps, i * step + IntPtr.Size, 4); Marshal.WriteInt32(caps, i * step + IntPtr.Size + 4, 0); }
             IntPtr security = room(IntPtr.Size * 2 + 8); Marshal.WriteIntPtr(security, me); Marshal.WriteIntPtr(security, IntPtr.Size, can.Length > 0 ? caps : IntPtr.Zero); Marshal.WriteInt32(security, IntPtr.Size * 2, can.Length); Marshal.WriteInt32(security, IntPtr.Size * 2 + 4, 0);
             Action<int, IntPtr, int> add = (what, value, n) => { if (!UpdateProcThreadAttribute(list, 0, (IntPtr)what, value, (IntPtr)n, IntPtr.Zero, IntPtr.Zero)) throw new Win32Exception(); };
-            add(0x20009, security, IntPtr.Size * 2 + 8);
+            if ((Without & 8) == 0) add(0x20009, security, IntPtr.Size * 2 + 8);
             var both = network == null || (Without & 1) != 0 ? new[] { job } : new[] { network.DangerousGetHandle(), job }; IntPtr jobs = room(IntPtr.Size * both.Length); for (int i = 0; i < both.Length; i++) Marshal.WriteIntPtr(jobs, i * IntPtr.Size, both[i]); add(0x2000D, jobs, IntPtr.Size * both.Length);
-            if (bare) { IntPtr one = room(4); Marshal.WriteInt32(one, 1); add(0x2000F, one, 4); }
+            if (bare && (Without & 12) == 0) { IntPtr one = room(4); Marshal.WriteInt32(one, 1); add(0x2000F, one, 4); }
             var si = new StartupInfoEx(); si.cb = Marshal.SizeOf(typeof(StartupInfoEx)); si.list = list;
             if (console != IntPtr.Zero) { add(0x20016, console, IntPtr.Size); si.flags = 0x100; }
             else {
@@ -80,7 +80,7 @@ class Sandbox {
     public static int Without;
     static SafeFileHandle Token() {
         SafeFileHandle mine, made; if (!OpenProcessToken(GetCurrentProcess(), 0x8B, out mine)) throw new Win32Exception();
-        using (mine) if (!CreateRestrictedToken(mine, 1, 0, IntPtr.Zero, 0, IntPtr.Zero, 0, IntPtr.Zero, out made)) throw new Win32Exception(); return made;
+        using (mine) if (!CreateRestrictedToken(mine, (Without & 2) != 0 ? 0 : 1, 0, IntPtr.Zero, 0, IntPtr.Zero, 0, IntPtr.Zero, out made)) throw new Win32Exception(); return made;
     }
 
     // ---------- Windows ----------
