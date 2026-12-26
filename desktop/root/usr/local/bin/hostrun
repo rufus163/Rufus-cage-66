@@ -1,0 +1,84 @@
+#!/bin/bash
+# hostrun: run a command on the Mac itself, at full native speed, inside the Mac-side cage.
+# Turned on with `goldcage native on`. Output, input and exit code pass straight through.
+conf="${HOSTRUN_CONF:-/config/.config/hostrun}"
+usage() { cat <<'T'
+hostrun COMMAND [ARGS...]     run a command on the Mac, in the folder that matches this one
+hostrun 'a && b | c'          one argument is run as a script (zsh)
+hostrun -C DIR COMMAND...     run it in another folder under /workspace
+hostrun -n COMMAND...         do not pass standard input (for use inside `while read` loops)
+hostrun --port 3000           make the Mac's localhost:3000 appear as localhost:3000 here (`--port 3000 off` to stop)
+
+The Mac sees /workspace and nothing else of yours. Its internet access goes through the same proxy as everything here.
+T
+}
+die() { echo "hostrun: $*" >&2; exit 125; }
+
+if [ "${1:-}" = "--refresh-docs" ]; then   # root, at start and when native commands are switched on or off
+  umask 022; doc=/config/.claude/CLAUDE.md; begin='<!-- goldcage native -->'; end='<!-- /goldcage native -->'
+  if [ -f "$doc" ]; then sed -i "\|^$begin\$|,\|^$end\$|d" "$doc"; fi
+  if [ -s "$conf/settings" ]; then
+    . "$conf/settings"
+    mkdir -p "${doc%/*}"
+    cat >> "$doc" <<T
+$begin
+# Running things on the Mac
+This Linux desktop runs on a Mac. \`hostrun\` runs a command on the Mac itself, natively and with every CPU core.
+- Use it for anything heavy: builds, test suites, installs, transcoding, scripts that take more than about 30 seconds. Keep reading and editing files, git and quick commands here.
+- Files must be under /workspace. The current folder is matched automatically, and /workspace in the command is translated ($MAC_DIR on the Mac).
+- \`hostrun npm test\` or \`hostrun 'npm ci && npm test'\`. Output and exit code are the real ones. For long jobs, run it as a background task.
+- Build products differ: node_modules, virtualenvs and binaries made on the Mac do not run here, and the other way round. Pick one side per project.
+- To see a dev server started there: \`hostrun --port 3000\`, then http://localhost:3000 here.
+- The Mac side is sandboxed: it can only touch /workspace, /tmp is closed (use \$TMPDIR), and the internet works through the proxy only. A refusal there is deliberate; do not look for ways around it. New Homebrew packages have to be installed by the user in Terminal.
+$end
+T
+    chown abc:abc "${doc%/*}" "$doc"
+    [ -e "$MAC_DIR" ] || { mkdir -p "${MAC_DIR%/*}" && ln -s /workspace "$MAC_DIR"; }   # so paths in output from the Mac work here
+  fi
+  exit 0
+fi
+
+[ -s "$conf/settings" ] || die "native Mac commands are off. Turn them on from the Mac with: goldcage native on"
+. "$conf/settings"     # PORT MAC_USER MAC_DIR
+ssh=(ssh -F /dev/null -p "$PORT" -i "$conf/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes
+     -o UserKnownHostsFile="$conf/known_hosts" -o HostKeyAlias=mac -o ConnectTimeout=5 -o ServerAliveInterval=15 -o LogLevel=ERROR
+     -o ControlMaster=auto -o ControlPath="$conf/ctl" -o ControlPersist=600 "$MAC_USER@${MAC_HOST:-host.docker.internal}")
+new_id() { od -An -N8 -tx1 /dev/urandom | tr -d ' \n'; }
+
+dir="$PWD"; stdin=1
+while :; do case "${1:-}" in
+  -C) dir="$2"; shift 2 ;;
+  -n) stdin=0; shift ;;
+  -h|--help|'') usage; exit 0 ;;
+  --port)
+    case "${2:-}" in ''|*[!0-9]*) die "which port? e.g. hostrun --port 3000" ;; esac
+    if [ "${3:-}" = off ]; then pkill -f "^socat TCP-LISTEN:$2," && echo "Stopped."; exit 0; fi
+    setsid socat "TCP-LISTEN:$2,bind=127.0.0.1,fork,reuseaddr" "EXEC:$0 --pipe $2" >/dev/null 2>&1 < /dev/null &
+    sleep 0.3; kill -0 $! 2>/dev/null || die "port $2 is already in use here"
+    echo "http://localhost:$2 here now reaches port $2 on the Mac."; exit 0 ;;
+  --pipe) exec "${ssh[@]}" "@run $(new_id) exec /usr/bin/nc 127.0.0.1 $2" ;;
+  --) shift; break ;;
+  -*) die "unknown option $1 (see hostrun --help)" ;;
+  *) break ;;
+esac; done
+
+real="$(cd "$dir" 2>/dev/null && pwd -P)" || die "no such folder: $dir"
+case "$real/" in
+  /workspace/*) mac="$MAC_DIR${real#/workspace}" ;;
+  *) die "the Mac can only see /workspace; $real is not in it" ;;
+esac
+
+if [ $# -eq 1 ]; then cmd="$1"; else printf -v cmd '%q ' "$@"; fi
+# /workspace as a path of its own, wherever it stands in the command
+to="${MAC_DIR//\\/\\\\}"; to="${to//&/\\&}"
+for _ in 1 2; do cmd="$(printf '%s' "$cmd" | sed -E "s#(^|[^A-Za-z0-9_./-])/workspace(\$|[^A-Za-z0-9_.-])#\1$to\2#g")"; done
+printf -v script 'cd %q || exit 125\n%s' "$mac" "$cmd"
+
+if [ -t 0 ] && [ -t 1 ] && [ "$stdin" = 1 ]; then exec "${ssh[@]}" -t "@run $(new_id) $script"; fi
+id="$(new_id)"
+stop() { trap - INT TERM HUP; "${ssh[@]}" -n "@kill $id" >/dev/null 2>&1; kill "$job" 2>/dev/null; exit 130; }
+trap stop INT TERM HUP
+if [ "$stdin" = 1 ]; then "${ssh[@]}" "@run $id $script" <&0 & else "${ssh[@]}" -n "@run $id $script" & fi
+job=$!; wait "$job"; rc=$?
+[ $rc = 255 ] && echo "hostrun: could not reach the Mac. On the Mac, run: goldcage native status" >&2
+exit $rc

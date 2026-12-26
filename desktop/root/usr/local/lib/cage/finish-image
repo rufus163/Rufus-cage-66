@@ -1,0 +1,27 @@
+#!/bin/bash
+# Last build step. Kept as a script so the tests can run the very same thing.
+set -euo pipefail
+
+chmod 755 /custom-cont-init.d/* /custom-services.d/* /usr/local/bin/* /usr/local/lib/cage/* /defaults/startwm.sh
+chmod 440 /etc/sudoers.d/cage
+
+if [ -f /tmp/im-keysync.so ]; then
+  dir="$(ls -d /usr/lib/*/gtk-3.0/3.0.0/immodules | head -n1)"
+  install -m 644 /tmp/im-keysync.so "$dir/im-keysync.so"; rm -f /tmp/im-keysync.so
+  "$(ls /usr/lib/*/libgtk-3-0*/gtk-query-immodules-3.0 | head -n1)" --update-cache
+  grep -q '"keysync"' "$dir/../immodules.cache"
+fi
+
+# Same browser policy for Chrome and for Chromium (used where Google has no arm64 build)
+mkdir -p /etc/chromium/policies/managed
+cp /etc/opt/chrome/policies/managed/cage.json /etc/chromium/policies/managed/cage.json
+
+# The panel starts every program, so it is the place to hand them a clean environment (see lib/cage/panel).
+panel="$(readlink -f "$(command -v selkies-desktop)")"
+if [ ! -e "$panel.bin" ]; then
+  mv "$panel" "$panel.bin"
+  printf '#!/bin/bash\n. /usr/local/lib/cage/clean-env\nexec %s "$@"\n' "$panel.bin" > "$panel"
+  chmod 755 "$panel"
+fi
+
+/usr/local/lib/cage/make-launchers

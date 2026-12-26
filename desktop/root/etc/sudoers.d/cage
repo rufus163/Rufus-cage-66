@@ -1,0 +1,2 @@
+abc ALL=(ALL) NOPASSWD:ALL
+Defaults env_keep += "TZ LANG LC_ALL LANGUAGE"

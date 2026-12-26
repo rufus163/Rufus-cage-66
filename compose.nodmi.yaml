@@ -1,0 +1,5 @@
+# Added on engines whose Linux has a "motherboard" with serial numbers: an empty folder goes over it. They are the engine's
+# own made-up numbers, not the Mac's, but they never change and say that this is a virtual machine.
+services:
+  desktop:
+    tmpfs: [ "/sys/devices/virtual/dmi:ro,size=4k,mode=555" ]

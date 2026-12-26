@@ -1,0 +1,7 @@
+#!/bin/bash
+# Lets Chrome and Claude Desktop save and close before the desktop stops, instead of being cut off.
+names='chrome|chromium|claude-desktop|claude'
+main() { ps -eo pid=,ppid=,user=,comm= | awk -v n="^($names)$" '$3=="abc" && $4 ~ n {c[$1]=$4; p[$1]=$2} END {for (i in c) if (!(p[i] in c)) print i}'; }
+pids="$(main)"; [ -n "$pids" ] || exit 0
+kill -TERM $pids 2>/dev/null
+for _ in $(seq 25); do kill -0 $pids 2>/dev/null || exit 0; sleep 0.2; done

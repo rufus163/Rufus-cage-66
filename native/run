@@ -1,0 +1,55 @@
+#!/bin/bash
+# sshd starts this for every connection from the desktop, and it is the only thing that key can start.
+# It runs the requested command inside cage.sb with a clean environment. (macOS bash 3.2)
+#   @run <id> <script>   run a zsh script          @kill <id>   stop one
+here="$(cd "$(dirname "$0")" && pwd)"
+# WORKSPACE GATEWAY GPU TRUSTD CAGE_TZ, written by `goldcage native on`
+. "$here/settings"
+req="${SSH_ORIGINAL_COMMAND:-}"
+running="$here/running"; mkdir -p "$running"
+
+verb="${req%% *}"; rest="${req#* }"; id="${rest%%[!0-9a-f]*}"; script="${rest#"$id"}"; script="${script# }"
+[ "${#id}" = 16 ] || { echo "goldcage: bad request" >&2; exit 125; }
+pidfile="$running/$id"
+
+if [ "$verb" = "@kill" ]; then
+  pg="$(cat "$pidfile" 2>/dev/null)"
+  case "$pg" in ''|0|1|*[!0-9]*) exit 0 ;; esac
+  kill -TERM -- "-$pg" 2>/dev/null; sleep 2; kill -KILL -- "-$pg" 2>/dev/null; exit 0
+fi
+[ "$verb" = "@run" ] || { echo "goldcage: bad request" >&2; exit 125; }
+
+home="$WORKSPACE/.mac/home"; tmp="$WORKSPACE/.mac/tmp"; mkdir -p "$home" "$tmp"
+proxy="http://127.0.0.1:$GATEWAY"
+cage=(
+  "${SANDBOX_EXEC:-/usr/bin/sandbox-exec}" -f "$here/cage.sb"
+  -D "WORKSPACE=$WORKSPACE" -D "GATEWAY=$GATEWAY" -D "GPU=$GPU" -D "TRUSTD=$TRUSTD"
+  /usr/bin/env -i
+  HOME="$home" TMPDIR="$tmp/" USER=user LOGNAME=user SHELL=/bin/zsh TERM="${TERM:-dumb}" LANG=en_US.UTF-8 TZ="$CAGE_TZ"
+  PATH="$home/.local/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+  HTTP_PROXY="$proxy" HTTPS_PROXY="$proxy" ALL_PROXY="socks5h://127.0.0.1:$GATEWAY"
+  http_proxy="$proxy" https_proxy="$proxy" all_proxy="socks5h://127.0.0.1:$GATEWAY"
+  NO_PROXY=localhost,127.0.0.1,::1 no_proxy=localhost,127.0.0.1,::1
+  JAVA_TOOL_OPTIONS="-Djava.net.preferIPv4Stack=true -Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=$GATEWAY -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=$GATEWAY"
+  NODE_OPTIONS="--require=\"$home/.goldcage-node.cjs\"" NODE_USE_ENV_PROXY=1
+  GIT_SSH_COMMAND="ssh -o ProxyCommand='/usr/bin/nc -X 5 -x 127.0.0.1:$GATEWAY %h %p'"
+  HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_ANALYTICS=1
+  "${CAGE_SHELL:-/bin/zsh}" -c "$script"
+)
+cp -f "$here/node-shim.cjs" "$home/.goldcage-node.cjs" 2>/dev/null
+cd "$WORKSPACE" || exit 125
+
+[ -t 0 ] && exec "${cage[@]}"          # a terminal hangs up its programs by itself when the window closes
+
+set -m                                 # own process group, so the whole tree can be stopped
+"${cage[@]}" <&0 &
+child=$!
+echo "$child" > "$pidfile"
+# If the desktop goes away mid-command, stop it rather than leave it running unseen
+( parent=$PPID; exec </dev/null >/dev/null 2>&1
+  while kill -0 "$parent" && kill -0 "$child"; do sleep 2; done
+  kill -TERM -- "-$child"; sleep 2; kill -KILL -- "-$child" ) &
+watch=$!; disown "$watch"
+{ wait "$child"; rc=$?; } 2>/dev/null
+kill -- "-$watch" 2>/dev/null; : > "$pidfile"
+exit "$rc"

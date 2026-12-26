@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Claude Duet
+Exec=/usr/local/lib/cage/duet
+Icon=internet-web-browser
+Categories=Network;

@@ -1,0 +1,20 @@
+#!/usr/bin/with-contenv bash
+# 1. Installs Claude Code on the first start, without holding up the desktop.
+# 2. Puts updated apps back if this container was rebuilt from an older image: a profile written by a newer Claude or
+#    Chrome should not be opened by an older one.
+# 3. Watches the network. If the gateway container is ever replaced, this one is left holding a network that no longer
+#    exists: nothing leaks, but nothing works. Stopping lets Docker start us again on the new one.
+(
+  for wait in 5 15 60 300; do
+    [ -x /config/.local/bin/claude ] && exit
+    echo "[cage] installing Claude Code"
+    /usr/local/lib/cage/install-claude-code >/dev/null 2>&1 && { echo "[cage] Claude Code installed"; exit; }
+    sleep "$wait"
+  done
+  echo "[cage] Claude Code could not be downloaded; opening it from the menu tries again"
+) &
+( /usr/local/lib/cage/app-versions older && { echo "[cage] restoring app updates"; box-update >/dev/null 2>&1; echo "[cage] app updates restored"; } ) &
+
+while [ -e /sys/class/net/eth0 ]; do sleep 5; done
+echo "[cage] the gateway was replaced; restarting to join its new network"
+exec /run/s6/basedir/bin/halt

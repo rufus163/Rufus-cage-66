@@ -1,0 +1,7 @@
+#!/bin/bash
+# Claude Code with the Chrome extension connected, in the shared folder. Falls back to a shell when it exits.
+cd /workspace 2>/dev/null || cd ~
+if [ ! -x ~/.local/bin/claude ]; then
+  echo "Installing Claude Code (first time only)..."; /usr/local/lib/cage/install-claude-code
+fi
+if [ -n "${DISPLAY:-}" ]; then ~/.local/bin/claude --chrome "$@"; exec bash; else exec ~/.local/bin/claude "$@"; fi

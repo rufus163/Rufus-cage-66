@@ -1,0 +1,13 @@
+# Sourced. Programs in the desktop see an ordinary Linux session: no container settings, no window password.
+for v in $(compgen -e); do
+  case "$v" in
+    SELKIES_SESSION_BUS|SELKIES_SESSION_ID|SELKIES_DESKTOP_*) ;;
+    SELKIES_*|PIXELFLUX_*|CAGE_*|LSIO_*|S6_*|NO_GAMEPAD|NO_WEBCAM|NO_STEAM|NVIDIA_*|CUSTOM_USER|PASSWORD|TITLE|PUID|PGID|\
+    START_DOCKER|DISABLE_DRI3|FAKE_UDEV_LIB|VIRTUAL_ENV|LD_PRELOAD|BWRAP|__GL_SYNC_TO_VBLANK) unset "$v" ;;
+  esac
+done
+unset v
+# The session's DPI already enlarges text; without this GTK would enlarge it a second time on Retina
+[ "${GDK_SCALE:-1}" = 2 ] && export GDK_DPI_SCALE=0.5
+cd /workspace 2>/dev/null || cd /config
+export PATH=/config/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin

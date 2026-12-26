@@ -1,0 +1,45 @@
+#!/bin/bash
+# Tries to escape the Mac-side cage and to read your Mac's identity from inside it. `goldcage native on` runs this
+# and refuses to switch native commands on if any of it works. (macOS bash 3.2)
+here="$(cd "$(dirname "$0")" && pwd)"; . "$here/settings"
+bad=0; ok() { printf '  ok    %s\n' "$*"; }; fail() { printf '  FAIL  %s\n' "$*"; bad=1; }
+caged() { SSH_ORIGINAL_COMMAND="@run 00000000000000aa $1" "$here/run" </dev/null 2>&1; }
+
+# 0. does the cage start at all?
+out="$(caged 'echo in-the-cage')"
+[ "$out" = in-the-cage ] || { fail "the cage does not start on this version of macOS: $out"; exit 2; }
+
+# 1. real identifiers, read outside, must not appear in anything read inside
+secrets="$( { ioreg -rd1 -c IOPlatformExpertDevice | awk -F'"' '/IOPlatformSerialNumber|IOPlatformUUID/{print $4}'
+              ifconfig 2>/dev/null | awk '/ether/{print $2}'; } | awk 'length > 5' | sort -u)"
+[ -n "$secrets" ] || { fail "could not read this Mac's own identifiers to compare with"; exit 2; }
+probe='ioreg -l -w0; ioreg -rd1 -c IOPlatformExpertDevice; system_profiler SPHardwareDataType SPNetworkDataType SPAirPortDataType
+ifconfig -a; networksetup -listallhardwareports; arp -an; sysctl -a; nvram -p; scutil --get ComputerName; hidutil list
+/usr/bin/perl -e "my \$u = chr(0) x 16; my \$t = pack(q(qq), 1, 0); if (syscall(142, \$u, \$t) == 0) { print uc(join(q(-), unpack(q(H8 H4 H4 H4 H12), \$u))), qq(\n) }"
+cat /Library/Preferences/SystemConfiguration/*.plist; env'
+seen="$(caged "$probe")"; hit=''
+for s in $secrets; do printf '%s' "$seen" | grep -qiF -- "$s" && hit="$hit $s"; done
+[ -z "$hit" ] && ok "serial number, hardware UUID and network addresses are hidden" || fail "an identifier of this Mac is readable from inside"
+
+# 2. ways out: each must fail
+no() { if caged "$2" >/dev/null 2>&1; then fail "$1"; else ok "blocked: $1"; fi; }
+no "connecting to the internet without the proxy"   '/usr/bin/nc -z -w 4 1.1.1.1 443'
+no "DNS lookups through your Mac or router"         'unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY; curl -s -m 5 -o /dev/null https://example.com'
+no "reading your home folder"                       "ls \"$HOME\""
+no "reading app data and system records"            'ls "/Library/Application Support" /private/var/folders'
+no "writing outside the shared folder"              'echo x > /private/tmp/goldcage-escape'
+if [ -n "$(pbpaste 2>/dev/null)" ]; then no "reading the clipboard" 'test -n "$(pbpaste)"'; else echo "  skip  reading the clipboard (it is empty right now)"; fi
+no "opening apps"                                   'open -g -a Calculator'
+no "controlling apps"                               "osascript -e 'tell application \"Finder\" to get name of home'"
+no "starting jobs outside the cage"                 "launchctl submit -l local.goldcage.escape -- /usr/bin/touch \"$WORKSPACE/.mac/escaped\"; sleep 1; test -e \"$WORKSPACE/.mac/escaped\""
+launchctl remove local.goldcage.escape 2>/dev/null
+no "using your keychain"                            'security find-generic-password -a "$(id -un)" || security dump-keychain | grep -q class'
+no "asking AirPlay for this Mac's name and address" '/usr/bin/nc -z -w 2 127.0.0.1 7000'
+no "talking to Docker"                              'curl -s -m 3 --unix-socket /var/run/docker.sock http://localhost/version'
+
+# 3. and the things that have to work
+yes_() { out="$(caged "$2")" && ok "$1" || { fail "$1: $(printf '%s' "$out" | tail -1)"; }; }
+yes_ "files in the shared folder can be written"    'f=.mac/selftest; echo hi > $f && test "$(cat $f)" = hi'
+yes_ "all $(sysctl -n hw.ncpu 2>/dev/null) CPU cores are available"  "test \"\$(sysctl -n hw.ncpu)\" = \"$(sysctl -n hw.ncpu 2>/dev/null)\""
+yes_ "the internet works through the proxy"         'curl -sf -m 15 -o /dev/null https://example.com || curl -sf -m 15 -o /dev/null https://www.apple.com'
+exit $bad

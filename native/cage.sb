@@ -1,0 +1,130 @@
+(version 1)
+; The cage around native commands: full CPU speed, none of your Mac's identity.
+; Everything is denied unless listed. Later rules win over earlier ones.
+; Started from the profile in Anthropic's sandbox-runtime (Apache-2.0), then tightened: no keychain, no serial numbers,
+; no network interfaces, no process list, no Launch Services, no Apple events, no pasteboard, no jobs outside the cage.
+;
+; WORKSPACE  the shared folder           GATEWAY  port of the proxy gateway on this Mac
+; GPU        "on" to allow the GPU and media engine      TRUSTD  "on" to allow Apple's certificate checker
+
+(deny default)
+(allow process-exec process-fork)
+(allow process-info* (target same-sandbox))
+(allow signal (target same-sandbox))
+(allow mach-priv-task-port (target same-sandbox))
+(allow ipc-posix-shm)
+(allow ipc-posix-sem)
+
+; --- system services: account names, time zone changes, fonts, logging, sleep prevention
+(allow mach-lookup
+  (global-name "com.apple.system.opendirectoryd.libinfo")
+  (global-name "com.apple.system.opendirectoryd.membership")
+  (global-name "com.apple.system.notification_center")
+  (global-name "com.apple.system.logger")
+  (global-name "com.apple.logd")
+  (global-name "com.apple.bsd.dirhelper")
+  (global-name "com.apple.fonts")
+  (global-name "com.apple.FontObjectsServer")
+  (global-name "com.apple.PowerManagement.control"))
+(when (equal? (param "TRUSTD") "on")
+  (allow mach-lookup (global-name "com.apple.trustd.agent")))
+
+; --- hardware facts: speed and features, not serial numbers
+(allow iokit-open
+  (iokit-user-client-class "IOSurfaceRootUserClient")
+  (iokit-user-client-class "RootDomainUserClient"))
+(allow iokit-get-properties
+  (iokit-property "clock-frequency")
+  (iokit-property "device_type")
+  (iokit-property-prefix "voltage-states"))
+(when (defined? 'syscall-unix)
+  (deny syscall-unix (syscall-number SYS_gethostuuid)))
+(allow sysctl-read
+  (sysctl-name "hw.activecpu") (sysctl-name "hw.busfrequency_compat") (sysctl-name "hw.byteorder")
+  (sysctl-name "hw.cacheconfig") (sysctl-name "hw.cachelinesize") (sysctl-name "hw.cachelinesize_compat")
+  (sysctl-name "hw.cachesize") (sysctl-name "hw.cpufamily") (sysctl-name "hw.cpusubfamily")
+  (sysctl-name "hw.cpufrequency") (sysctl-name "hw.cpufrequency_compat") (sysctl-name "hw.cputype") (sysctl-name "hw.cpusubtype")
+  (sysctl-name "hw.l1dcachesize") (sysctl-name "hw.l1dcachesize_compat")
+  (sysctl-name "hw.l1icachesize") (sysctl-name "hw.l1icachesize_compat")
+  (sysctl-name "hw.l2cachesize") (sysctl-name "hw.l2cachesize_compat")
+  (sysctl-name "hw.l3cachesize") (sysctl-name "hw.l3cachesize_compat")
+  (sysctl-name "hw.logicalcpu") (sysctl-name "hw.logicalcpu_max") (sysctl-name "hw.machine") (sysctl-name "hw.memsize")
+  (sysctl-name "hw.ncpu") (sysctl-name "hw.nperflevels") (sysctl-name "hw.packages")
+  (sysctl-name "hw.pagesize") (sysctl-name "hw.pagesize_compat") (sysctl-name "hw.physicalcpu") (sysctl-name "hw.physicalcpu_max")
+  (sysctl-name "hw.tbfrequency") (sysctl-name "hw.tbfrequency_compat") (sysctl-name "hw.vectorunit")
+  (sysctl-name-prefix "hw.optional.") (sysctl-name-prefix "hw.perflevel")
+  (sysctl-name "kern.argmax") (sysctl-name "kern.hostname") (sysctl-name "kern.iossupportversion")
+  (sysctl-name "kern.maxfiles") (sysctl-name "kern.maxfilesperproc") (sysctl-name "kern.maxproc") (sysctl-name "kern.maxprocperuid")
+  (sysctl-name "kern.ngroups") (sysctl-name "kern.osproductversion") (sysctl-name "kern.osproductversioncompat")
+  (sysctl-name "kern.osrelease") (sysctl-name "kern.ostype") (sysctl-name "kern.osvariant_status") (sysctl-name "kern.osversion")
+  (sysctl-name "kern.secure_kernel") (sysctl-name "kern.tcsm_available") (sysctl-name "kern.tcsm_enable")
+  (sysctl-name "kern.usrstack64") (sysctl-name "kern.version") (sysctl-name "kern.willshutdown")
+  (sysctl-name-prefix "kern.proc.pgrp.") (sysctl-name-prefix "kern.proc.pid.")
+  (sysctl-name-prefix "machdep.cpu.") (sysctl-name "machdep.ptrauth_enabled")
+  (sysctl-name "security.mac.lockdown_mode_state") (sysctl-name "sysctl.proc_cputype") (sysctl-name "sysctl.proc_translated")
+  (sysctl-name "vm.loadavg") (sysctl-name "vm.swapusage"))
+(allow sysctl-write (sysctl-name "kern.tcsm_enable"))
+
+; --- GPU and media engine (opt-in: `goldcage native gpu on`)
+(when (equal? (param "GPU") "on")
+  (allow iokit-open
+    (iokit-connection "IOAccelerator")
+    (iokit-user-client-class "AGXDeviceUserClient")
+    (iokit-user-client-class "IOSurfaceAcceleratorClient")
+    (iokit-user-client-class "H11ANEInDirectPathClient")
+    (iokit-registry-entry-class "AppleAVD")
+    (iokit-registry-entry-class "AppleM2ScalerCSCDriver"))
+  (allow iokit-get-properties
+    (iokit-property-prefix "AAPL,") (iokit-property-prefix "Accel") (iokit-property-prefix "AGC")
+    (iokit-property-prefix "AVC") (iokit-property-prefix "HEVC") (iokit-property-prefix "GPU") (iokit-property-prefix "Gpu")
+    (iokit-property-prefix "IOAccel") (iokit-property-prefix "IOAV") (iokit-property-prefix "IOGL")
+    (iokit-property-prefix "IOGVA") (iokit-property-prefix "IOProRes") (iokit-property-prefix "IOSurface")
+    (iokit-property-prefix "IOVA") (iokit-property-prefix "Metal") (iokit-property-prefix "CFBundleIdentifier")
+    (iokit-property "IOCFPlugInTypes") (iokit-property "IOClass") (iokit-property "IOMatchCategory")
+    (iokit-property "IOProviderClass") (iokit-property "IOSourceVersion") (iokit-property "PerformanceStatistics")
+    (iokit-property "SurfaceList") (iokit-property "class-code") (iokit-property "compatible") (iokit-property "device-id")
+    (iokit-property "gpu-core-count") (iokit-property "model") (iokit-property "name") (iokit-property "soc-generation")
+    (iokit-property "vendor-id"))
+  (allow mach-lookup
+    (global-name "com.apple.cvmsServ")
+    (xpc-service-name "com.apple.MTLCompilerService")
+    (xpc-service-name "com.apple.coremedia.videodecoder")
+    (xpc-service-name "com.apple.coremedia.videoencoder")))
+
+; --- network: this Mac only. The internet is reached through the gateway, and DNS is off, so nothing can go around it.
+(allow system-socket (socket-domain AF_UNIX))
+(allow system-socket (require-all (socket-domain AF_SYSTEM) (socket-protocol 2)))
+(allow network-bind (local ip "*:*"))
+(allow network-inbound (local ip "*:*"))
+(allow network-outbound (remote ip "localhost:*"))
+(deny network-outbound                       ; services on this Mac that would tell who you are, or act for you
+  (remote ip "localhost:22") (remote ip "localhost:88") (remote ip "localhost:445") (remote ip "localhost:548")
+  (remote ip "localhost:631") (remote ip "localhost:3283") (remote ip "localhost:5000") (remote ip "localhost:5900")
+  (remote ip "localhost:7000"))
+(allow network-outbound (remote ip (string-append "localhost:" (param "GATEWAY"))))
+(allow network-bind (local unix-socket (subpath (param "WORKSPACE"))))
+(allow network-outbound (remote unix-socket (subpath (param "WORKSPACE"))))
+
+; --- files: tools and system files can be read; your own files, app data and system records cannot
+(allow file-read*)
+(deny file-read*
+  (subpath "/Users") (subpath "/Volumes") (subpath "/Network") (subpath "/Applications") (subpath "/cores")
+  (subpath "/System/Volumes/Data")
+  (subpath "/Library/Application Support") (subpath "/Library/Caches") (subpath "/Library/Keychains") (subpath "/Library/Logs")
+  (subpath "/Library/Managed Preferences") (subpath "/Library/Preferences") (subpath "/Library/Receipts")
+  (subpath "/Library/LaunchAgents") (subpath "/Library/LaunchDaemons") (subpath "/Library/PrivilegedHelperTools")
+  (subpath "/private/tmp") (subpath "/private/var"))
+(allow file-read*
+  (regex #"^/Applications/Xcode[^/]*\.app(/|$)")
+  (subpath "/private/var/db/dyld") (subpath "/private/var/db/timezone") (subpath "/private/var/select")
+  (literal "/private/var/db/xcode_select_link"))
+(allow file-read-metadata
+  (literal "/Users") (literal "/Users/Shared") (literal "/Applications") (literal "/private/tmp") (literal "/private/var")
+  (literal "/private/var/db") (literal "/private/var/run"))
+(allow file-read* file-write* (subpath (param "WORKSPACE")))
+
+(allow file-write-data file-ioctl
+  (literal "/dev/null") (literal "/dev/zero") (literal "/dev/random") (literal "/dev/urandom")
+  (literal "/dev/dtracehelper") (literal "/dev/tty") (subpath "/dev/fd"))
+(allow pseudo-tty)
+(allow file-read* file-write* file-ioctl (literal "/dev/ptmx") (regex #"^/dev/ttys[0-9]"))

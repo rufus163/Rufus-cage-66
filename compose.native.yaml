@@ -1,0 +1,4 @@
+# Added while native commands are on: lets commands on the Mac use the same way out as the desktop.
+services:
+  gateway:
+    ports: [ "127.0.0.1:${GATEWAY_PORT:?}:7899" ]

@@ -1,0 +1,19 @@
+#!/bin/bash
+# Menu entries. /usr/local comes before /usr, so these win over the packages' own entries and survive updates.
+A=/usr/local/share/applications
+for name in claude-desktop google-chrome google-chrome-stable chromium; do
+  if [ -x "/usr/bin/$name" ]; then ln -sfn /usr/local/lib/cage/run-app "/usr/local/bin/$name"; else rm -f "/usr/local/bin/$name"; fi
+done
+for f in /usr/share/applications/*.desktop; do
+  case "${f##*/}" in
+    *[Cc]laude*|google-chrome.desktop|com.google.Chrome.desktop|chromium.desktop)
+      # Chromium comes with the base image; when Chrome is there one browser in the menu is enough
+      if [ "${f##*/}" = chromium.desktop ] && [ -x /usr/bin/google-chrome-stable ]; then
+        printf '[Desktop Entry]\nType=Application\nName=Chromium\nHidden=true\n' > "$A/chromium.desktop"; continue
+      fi
+      sed -E 's#^(Try)?Exec=/usr/bin/#\1Exec=/usr/local/bin/#; s#^(Try)?Exec=/(opt|usr/lib)/[^ ]*/(claude-desktop|google-chrome)#\1Exec=/usr/local/bin/\3#' "$f" > "$A/${f##*/}" ;;
+  esac
+done
+# Chrome ships the same entry under two names
+[ -f "$A/google-chrome.desktop" ] && [ -f "$A/com.google.Chrome.desktop" ] && echo NoDisplay=true >> "$A/com.google.Chrome.desktop"
+update-desktop-database "$A" 2>/dev/null || true

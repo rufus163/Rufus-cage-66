@@ -1,0 +1,27 @@
+#!/bin/bash
+# Updates Claude Desktop, Chrome and Claude Code in place. The Chrome extension updates itself with Chrome.
+set -uo pipefail
+[ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
+ver() { dpkg-query -W -f='${Version}' "$1" 2>/dev/null; }
+code() { /command/s6-setuidgid abc env -i HOME=/config PATH=/config/.local/bin:/usr/bin:/bin /config/.local/bin/claude "$@"; }
+
+pkgs=(); for p in claude-desktop google-chrome-stable chromium; do [ -n "$(ver $p)" ] && pkgs+=("$p"); done
+declare -A was; for p in "${pkgs[@]}"; do was[$p]="$(ver "$p")"; done
+code_was="$(code --version 2>/dev/null)"; rc=0
+
+echo "Checking for updates..."
+if apt-get update -qq; then
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --only-upgrade "${pkgs[@]}" >/tmp/box-update.log 2>&1 || { tail -5 /tmp/box-update.log; rc=1; }
+  apt-get clean
+else
+  echo "Could not reach the download servers. Is your proxy running?"; rc=1
+fi
+if [ -x /config/.local/bin/claude ]; then code update >/dev/null 2>&1 || { echo "Claude Code could not check for updates."; rc=1; }
+else /usr/local/lib/cage/install-claude-code || rc=1; fi
+/usr/local/lib/cage/make-launchers
+/usr/local/lib/cage/app-versions save
+
+for p in "${pkgs[@]}"; do now="$(ver "$p")"
+  if [ "$now" = "${was[$p]}" ]; then echo "  $p $now (already current)"; else echo "  $p ${was[$p]} -> $now (reopen it to use it)"; fi; done
+now="$(code --version 2>/dev/null)"; if [ "$now" = "$code_was" ]; then echo "  Claude Code $now"; else echo "  Claude Code ${code_was:-none} -> $now"; fi
+exit $rc

@@ -1,0 +1,600 @@
+#!/bin/bash
+# goldcage: sets up and runs the desktop. Written for the bash 3.2 that comes with macOS.
+set -uo pipefail
+
+self="$0"; while [ -L "$self" ]; do l="$(readlink "$self")"; case "$l" in /*) self="$l" ;; *) self="$(dirname "$self")/$l" ;; esac; done
+SRC="$(cd "$(dirname "$self")" && pwd -P)"
+ROOT="${GOLDCAGE_HOME:-$HOME/.goldcage}"
+APP="$HOME/Applications/GoldCage.app"
+AGENTS="$HOME/Library/LaunchAgents"
+export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.orbstack/bin:/Applications/OrbStack.app/Contents/MacOS/xbin:/Applications/Docker.app/Contents/Resources/bin:/usr/sbin:/sbin"
+
+usage() { cat <<'EOF'
+goldcage setup                 first-time setup (asks for your proxy)
+goldcage open                  start it if needed and open the window
+goldcage start | stop | restart | status
+goldcage claude                Claude Code right here in Terminal, inside the cage, no window needed
+goldcage shell                 a shell inside the cage
+goldcage check                 privacy check: tries to leak, and shows what programs can see
+goldcage update                update Claude Desktop, Claude Code and Chrome
+goldcage rebuild               build a fresh image (your data stays)
+goldcage native on | off       let Claude run commands on the Mac itself at full speed, sandboxed
+goldcage native gpu on | off   also allow the GPU and media engine there
+goldcage config [NAME VALUE]   show or change settings
+goldcage tune                  give the engine all CPU cores and most of the memory
+goldcage login on | off        start when you log in to the Mac
+goldcage backup [FILE] | restore FILE
+goldcage profiles | profile new NAME | profile rm NAME
+goldcage logs | uninstall
+goldcage docker ...           Docker commands for GoldCage's own engine
+
+Add -p NAME before a command to use another profile: its own logins, folder, proxy and identity.
+EOF
+}
+
+say()  { printf '%s\n' "$*"; }
+step() { printf '\033[1m%s\033[0m\n' "$*"; }
+warn() { printf '\033[33m%s\033[0m\n' "$*" >&2; }
+die()  { printf '\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
+has()  { command -v "$1" >/dev/null 2>&1; }
+ask()  { local a; [ "${YES:-0}" = 1 ] && return 0; [ -t 0 ] || return 1; read -r -p "$1 [y/N] " a; case "$a" in y|Y|yes|Yes) return 0 ;; esac; return 1; }
+rand() { od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'; }
+
+# ---------- profiles and settings ----------
+PROFILE=default; YES=0
+while :; do case "${1:-}" in
+  -p) PROFILE="${2:-}"; shift 2 || die "-p needs a profile name" ;;
+  -y) YES=1; shift ;;
+  *) break ;;
+esac; done
+case "$PROFILE" in ''|*[!a-z0-9-]*) die "Profile names use a-z, 0-9 and -" ;; esac
+P="$ROOT/profiles/$PROFILE"; CFG="$P/config"; N="$P/native"
+PROJ=goldcage; LABEL=local.goldcage; [ "$PROFILE" = default ] || { PROJ="goldcage-$PROFILE"; LABEL="local.goldcage.$PROFILE"; }
+
+get() { [ -f "$CFG" ] && awk -v k="$1" 'index($0, k "=") == 1 { v = substr($0, length(k) + 2) } END { print v }' "$CFG"; }
+put() {  # put NAME VALUE
+  local t="$CFG.tmp$$"; mkdir -p "$P"; [ -f "$CFG" ] || { : > "$CFG"; }
+  chmod 600 "$CFG"; ( umask 077; K="$1" V="$2" awk 'BEGIN { k = ENVIRON["K"]; v = ENVIRON["V"] } index($0, k "=") == 1 { if (!d) print k "=" v; d = 1; next } { print } END { if (!d) print k "=" v }' "$CFG" > "$t" ) && mv "$t" "$CFG"
+}
+need_setup() { [ -f "$CFG" ] || die "Not set up yet. Run: goldcage$([ "$PROFILE" = default ] || echo " -p $PROFILE") setup"; }
+port_busy() { nc -z -w 1 127.0.0.1 "$1" >/dev/null 2>&1; }
+free_port() {  # first port from $1 that nothing uses and no profile has claimed
+  local p="$1"
+  while port_busy "$p" || cat "$ROOT"/profiles/*/config 2>/dev/null | grep -q "_PORT=$p\$"; do p=$((p + 1)); done; echo "$p"
+}
+
+# ---------- engine ----------
+# macOS cannot run containers by itself. If the Mac has OrbStack, Docker Desktop or Colima, that is used. Otherwise GoldCage
+# keeps a small engine of its own in ~/.goldcage: a Linux machine on Apple's virtualization that sees the shared folders only.
+ENG="$ROOT/engine"; VM="$ROOT/vm"
+own_engine() { [ -x "$ENG/bin/colima" ]; }
+use_own() { export PATH="$ENG/bin:$PATH" DOCKER_CONFIG="$ENG/docker" DOCKER_HOST="unix://$VM/default/docker.sock"; unset DOCKER_CONTEXT; }
+own_engine && use_own
+engine() {
+  own_engine && { echo "built in"; return; }
+  case "$(docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null) $(docker info --format '{{.OperatingSystem}}' 2>/dev/null)" in
+    *orbstack*|*OrbStack*) echo orbstack ;; *colima*) echo colima ;; *Docker\ Desktop*|*/.docker/run/*) echo docker-desktop ;; *) echo other ;;
+  esac
+}
+engine_up() {
+  if own_engine; then own_up; return; fi
+  has docker && docker info >/dev/null 2>&1 && return
+  if [ -d /Applications/OrbStack.app ]; then say "Starting OrbStack..."; open -ga OrbStack
+  elif [ -d /Applications/Docker.app ]; then say "Starting Docker Desktop..."; open -ga Docker
+  elif has colima && has docker; then
+    say "Starting Colima..."; [ -d "$HOME/.colima/default" ] || set -- --vm-type vz --mount-type virtiofs --cpu "$(sysctl -n hw.ncpu)" --memory "$(want_mem_gb)" --mount "$HOME:w" --mount /Users/Shared:w
+    colima start "$@" || die "Colima did not start."
+  else own_install; own_up; return; fi
+  local i=0; until docker info >/dev/null 2>&1; do i=$((i + 1)); [ $i -gt 90 ] && die "The container engine did not start. Open it once by hand, finish its first-run questions, then try again."; sleep 1; done
+}
+
+own_install() {
+  local a=amd64 t chip sum part url f
+  if [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then a=arm64; fi
+  step "Setting up GoldCage's own engine (about 150 MB, plus 350 MB for its Linux system)..."
+  mkdir -p "$ROOT"; for t in "$ROOT"/engine-new.*; do [ -d "$t" ] && rm -rf "${t:?}"; done      # an earlier try that failed
+  t="$(mktemp -d "$ROOT/engine-new.XXXXXX")" || die "Could not write to $ROOT"
+  mkdir -p "$t/bin" "$t/docker/cli-plugins"
+  while read -r chip sum part url; do
+    [ "$chip" = "$a" ] || continue
+    say "  $part"; f="$t/$part.download"
+    curl -fsSL --retry 3 --noproxy '' -x "$(proxy_url 127.0.0.1)" -o "$f" "$url" </dev/null || die "Could not download $part through your proxy. Run setup again to retry."
+    [ "$(shasum -a 256 "$f" | cut -d' ' -f1)" = "$sum" ] || die "The download of $part is not the expected file, so it was not used."
+    case "$part" in
+      lima) tar -xzf "$f" -C "$t" ;;
+      docker) tar -xzf "$f" -C "$t/bin" --strip-components 1 docker/docker ;;
+      colima) cp "$f" "$t/bin/colima" ;;
+      *) cp "$f" "$t/docker/cli-plugins/$part"; chmod 755 "$t/docker/cli-plugins/$part" ;;
+    esac || die "Could not unpack $part."
+    unlink "$f"
+  done < "$SRC/engine.list"
+  chmod 755 "$t"/bin/*; "$t/bin/docker" --version >/dev/null 2>&1 && "$t/bin/limactl" --version >/dev/null 2>&1 && "$t/bin/colima" version >/dev/null 2>&1 || die "The engine does not run on this Mac. Install OrbStack or Docker Desktop instead, then run setup again."
+  cp "$SRC/engine.list" "$t/"; [ -d "$ENG" ] && rm -rf "${ENG:?}"
+  mv "$t" "$ENG"; use_own
+}
+own_renew() {  # a newer GoldCage can bring newer engine parts; the machine and your data stay
+  own_engine && ! cmp -s "$SRC/engine.list" "$ENG/engine.list" || return 0
+  running && docker exec "$(box)" /usr/local/lib/cage/quit-apps 2>/dev/null
+  own_colima stop >/dev/null 2>&1; own_install
+}
+own_folders() { cat "$ROOT"/profiles/*/config 2>/dev/null | sed -n 's/^WORKSPACE=//p' | sort -u; }
+own_mem_gb() { local gb; [ -s "$ROOT/engine-memory" ] && { cat "$ROOT/engine-memory"; return; }; gb=$(( $(sysctl -n hw.memsize) / 1073741824 )); if [ "$gb" -ge 16 ]; then echo $((gb / 2)); else echo $((gb / 2 + 1)); fi; }
+own_colima() { mkdir -p "$VM"; ( unset DOCKER_HOST LIMA_HOME; COLIMA_HOME="$VM" COLIMA_CACHE_HOME="$ROOT/cache" exec "$ENG/bin/colima" "$@" ); }
+own_lock() {  # one start or stop at a time, say the app's and the one at login
+  local p; until ln -s "$$" "$ROOT/engine-lock" 2>/dev/null; do
+    p="$(readlink "$ROOT/engine-lock")"; if [ "$p" != "$$" ] && kill -0 "${p:-0}" 2>/dev/null; then sleep 1; else unlink "$ROOT/engine-lock" 2>/dev/null; fi
+  done
+}
+own_unlock() { unlink "$ROOT/engine-lock" 2>/dev/null; return 0; }
+own_exits() {  # proxies that are not on this Mac
+  local h; cat "$ROOT"/profiles/*/config 2>/dev/null | sed -n 's/^PROXY_HOST=//p' | sort -u | while IFS= read -r h; do is_local "$h" || echo "$h"; done
+}
+own_boot() {  # runs in the engine's Linux before it has a network, on every start
+  local h allow='' fence=1 d="$VM/_lima/_config"; mkdir -p "$d"
+  while IFS= read -r h; do [ -z "$h" ] && continue; case "$h" in *[!0-9.]*) fence=0 ;; *) allow="$allow ip daddr $h accept;" ;; esac; done <<EOF
+$(own_exits)
+EOF
+  { cat <<'EOF'
+provision:
+- mode: boot
+  script: |
+    # Ubuntu's own update checks, news and time sync would go around the proxy. Lima sets the clock from the Mac
+    systemctl mask --now apt-daily.timer apt-daily-upgrade.timer motd-news.timer ua-timer.timer ubuntu-advantage.service systemd-timesyncd.service >/dev/null 2>&1
+    # what the gateway and Chrome's sandbox need from the kernel
+    modprobe -a tun nf_tables nft_ct nft_reject_inet
+    echo 'kernel.apparmor_restrict_unprivileged_userns=0' > /etc/sysctl.d/99-goldcage.conf
+    sysctl -qw kernel.apparmor_restrict_unprivileged_userns=0
+EOF
+    [ $fence = 1 ] && cat <<EOF
+    # A second wall behind the gateway's: this machine can reach the Mac, where the proxy is, and nothing else
+    nft -f - <<'END'
+    table inet goldcage {
+      chain out {
+        oifname { "lo", "docker0" } accept; oifname "br-*" accept; oifname "veth*" accept
+        ct direction reply accept
+        meta l4proto { tcp, udp } th dport { 53, 853 } reject
+        ip daddr 192.168.5.0/24 accept;$allow
+        reject
+      }
+      chain output { type filter hook output priority 0; policy accept; jump out; }
+      chain forward { type filter hook forward priority -1; policy accept; jump out; }
+    }
+    END
+EOF
+  } > "$d/override.yaml"
+}
+own_up() {
+  local missing='' w p
+  own_lock
+  [ "$(own_exits)" = "$(cat "$ROOT/engine-exits" 2>/dev/null)" ] || missing=1
+  while IFS= read -r w; do [ -z "$w" ] || grep -qxF "$w" "$ROOT/engine-folders" 2>/dev/null || missing=1; done <<EOF
+$(own_folders)
+EOF
+  if docker info >/dev/null 2>&1; then
+    [ -z "$missing" ] && { own_unlock; return; }
+    say "Restarting the engine for the new folder or proxy..."; own_colima stop >/dev/null 2>&1
+  fi
+  say "Starting the engine$([ -d "$VM/default" ] || echo " (a few minutes the first time)")..."
+  : > "$ROOT/engine.log"; own_boot
+  set -- start --activate=false --ssh-config=false --binfmt=false $OWN_VM --cpus "$(sysctl -n hw.ncpu)" --memory "$(own_mem_gb)" --disk 100
+  while IFS= read -r w; do [ -z "$w" ] || set -- "$@" --mount "$w:w"; done <<EOF
+$(own_folders)
+EOF
+  # its own downloads, base images included, go through your proxy as well
+  p="$(proxy_url 127.0.0.1)"; p="${p/#socks5h:/socks5:}"
+  export HTTP_PROXY="$p" HTTPS_PROXY="$p" http_proxy="$p" https_proxy="$p" NO_PROXY=localhost,127.0.0.1 no_proxy=localhost,127.0.0.1
+  own_colima "$@" >>"$ROOT/engine.log" 2>&1 || { own_colima stop --force >/dev/null 2>&1; own_colima "$@" >>"$ROOT/engine.log" 2>&1; } || { tail -5 "$ROOT/engine.log" >&2; die "The engine did not start. Its log is $ROOT/engine.log"; }
+  unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy NO_PROXY no_proxy
+  own_folders > "$ROOT/engine-folders"; own_exits > "$ROOT/engine-exits"; printf '%s\n' "$p" > "$ROOT/engine-proxy"
+  [ -d "$ROOT/cache" ] && rm -rf "${ROOT:?}/cache"      # the download the machine was made from
+  docker info >/dev/null 2>&1 || die "The engine started but does not answer. Its log is $ROOT/engine.log"
+  own_unlock
+}
+own_down() {  # when nothing runs any more, give the memory back to the Mac
+  own_engine && [ "${KEEP_ENGINE:-0}" = 0 ] || return 0
+  own_lock; docker info >/dev/null 2>&1 && [ -z "$(docker ps -q)" ] && own_colima stop >/dev/null 2>&1; own_unlock
+}
+OWN_VM="${OWN_VM:---vm-type vz --mount-type virtiofs}"
+want_mem_gb() { local gb; gb=$(( $(sysctl -n hw.memsize) / 1073741824 )); if [ "$gb" -ge 16 ]; then echo $((gb * 3 / 4)); else echo $((gb / 2 + 1)); fi; }
+
+dc() {
+  local files mem dpi ports uid
+  files=(-f "$SRC/compose.yaml"); [ "$(get NATIVE)" = on ] && files+=(-f "$SRC/compose.native.yaml")
+  [ -n "${HAS_DMI:-}" ] && files+=(-f "$SRC/compose.nodmi.yaml")
+  mem="$(get MEM_LIMIT)"
+  if [ "${mem:-auto}" = auto ]; then       # everything the engine has, less 1 GB so it can never starve the gateway
+    mem="$(docker info --format '{{.MemTotal}}' 2>/dev/null)"; mem=$(( ${mem:-0} - 1073741824 )); [ "$mem" -lt 2147483648 ] && mem=0
+  fi
+  dpi=192; [ "$(get SCALE)" = 1 ] && dpi=96
+  # OrbStack and Docker Desktop let any user write to the shared folder; here the desktop needs the same user number as you
+  uid=1000; case "$(engine)" in "built in"|colima) uid="$(id -u)" ;; esac
+  ports="$(get HOST_PORTS)"; [ "$(get NATIVE)" = on ] && ports="$(get NATIVE_PORT)${ports:+,$ports}"
+  if [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ] || [ "$(uname -m)" = arm64 ]; then export DOCKER_DEFAULT_PLATFORM=linux/arm64; else export DOCKER_DEFAULT_PLATFORM=linux/amd64; fi
+  local compose; if docker compose version >/dev/null 2>&1; then compose="docker compose"; elif has docker-compose; then compose=docker-compose; else die "Docker Compose is missing. With Homebrew: brew install docker-compose"; fi
+  MEM_LIMIT="$mem" DPI="$dpi" BOX_UID="$uid" HOST_PORTS="$ports" BUILD_PROXY="$(proxy_url host.docker.internal)" $compose -p "$PROJ" --env-file "$CFG" "${files[@]}" "$@"
+}
+box()     { docker ps -q --filter "label=com.docker.compose.project=$PROJ" --filter "label=com.docker.compose.service=desktop" 2>/dev/null | head -1; }
+running() { [ -n "$(box)" ]; }
+image_ok() { docker image inspect goldcage-desktop >/dev/null 2>&1 && docker image inspect goldcage-gateway >/dev/null 2>&1; }
+
+# ---------- proxy ----------
+is_local() { case "$1" in host.docker.internal|localhost|127.0.0.1) return 0 ;; esac; return 1; }
+proxy_url() {  # as seen from $1 (host.docker.internal for containers, 127.0.0.1 for this Mac)
+  local h; h="$(get PROXY_HOST)"; is_local "$h" && h="$1"
+  if [ "$(get PROXY_TYPE)" = http ]; then echo "http://$h:$(get PROXY_PORT)"; else echo "socks5h://$h:$(get PROXY_PORT)"; fi
+}
+proxy_works() { local u; for u in https://www.gstatic.com/generate_204 https://claude.ai/robots.txt https://example.com; do curl -s -o /dev/null -m "${2:-8}" --noproxy '' -x "$1" "$u" 2>/dev/null && return 0; done; return 1; }
+find_proxies() {  # prints "type port" for each local proxy that really works
+  local p seen=" " sys
+  sys="$(scutil --proxy 2>/dev/null | awk '/(SOCKS|HTTPS)Port/{print $3}')"
+  for p in $sys 1080 7890 7891 7897 7898 1086 1087 1089 6152 6153 2080 2081 8889 9050 9150 10808 10809 12334 20170 33210 40000; do
+    case "$seen" in *" $p "*) continue ;; esac; seen="$seen$p "
+    port_busy "$p" || continue
+    if proxy_works "socks5h://127.0.0.1:$p" 6; then echo "socks $p"; elif proxy_works "http://127.0.0.1:$p" 6; then echo "http $p"; fi
+  done
+}
+set_proxy() {  # socks5://host:port, http://host:port, host:port or port
+  local v="$1" t=socks h=127.0.0.1 p
+  case "$v" in http://*|https://*) t=http ;; esac
+  v="${v#*://}"; v="${v%/}"; case "$v" in *@*) die "Proxies with a user name are not supported directly. Use the local port of your proxy app." ;; esac
+  case "$v" in *:*) h="${v%:*}"; p="${v##*:}" ;; *) p="$v" ;; esac
+  case "$p" in ''|*[!0-9]*) die "That does not look like a proxy. Examples: 7890, socks5://127.0.0.1:1080, http://192.168.1.5:8080" ;; esac
+  if is_local "$h"; then h=host.docker.internal; else case "$h" in *[!0-9.]*) die "Give the proxy's IP address rather than a name; looking the name up would go around the proxy." ;; esac; fi
+  put PROXY_HOST "$h"; put PROXY_PORT "$p"; put PROXY_TYPE "$t"
+}
+
+# ---------- commands ----------
+cmd_setup() {
+  [ "$(uname -s)" = Darwin ] || die "This version is for macOS."
+  local proxy='' ws='' found n line a first=1
+  while [ $# -gt 0 ]; do case "$1" in --proxy) proxy="${2:-}"; shift 2 ;; --workspace) ws="${2:-}"; shift 2 ;; *) die "Unknown option: $1" ;; esac; done
+  [ -f "$CFG" ] && first=0
+
+  if [ -z "$proxy" ] && { [ $first = 1 ] || [ -t 0 ]; }; then
+    step "Looking for a working proxy on this Mac..."
+    found="$(find_proxies)"
+    if [ -n "$found" ]; then
+      n=0; while read -r line; do n=$((n + 1)); say "  $n) port ${line#* } (${line% *})"; done <<EOF
+$found
+EOF
+      a=1; [ "$YES" = 1 ] || { [ -t 0 ] && read -r -p "Which one? [1, or type another address] " a; }; a="${a:-1}"
+      if [ "$a" -ge 1 ] 2>/dev/null && [ "$a" -le "$n" ]; then line="$(printf '%s\n' "$found" | sed -n "${a}p")"; proxy="$([ "${line% *}" = http ] && echo http || echo socks5)://127.0.0.1:${line#* }"; else proxy="$a"; fi
+    elif [ $first = 0 ]; then proxy=''
+    else
+      say "None found. Turn on the local SOCKS5 or HTTP port in your VPN or proxy app, or run one yourself, for example:"
+      say "  ssh -N -D 1080 you@your-server"
+      [ -t 0 ] && read -r -p "Proxy address (e.g. 1080 or socks5://127.0.0.1:1080): " proxy
+    fi
+  fi
+  [ -n "$proxy" ] || [ $first = 0 ] || die "GoldCage has no way out without a proxy, on purpose. Set one up, then run: goldcage setup --proxy PORT"
+  [ -n "$proxy" ] && set_proxy "$proxy"
+  proxy_works "$(proxy_url 127.0.0.1)" || die "No answer through $(proxy_url 127.0.0.1). Check that the proxy is running, then run setup again."
+
+  if [ $first = 1 ]; then
+    if [ -z "$ws" ]; then ws=/Users/Shared/cage; [ "$PROFILE" = default ] || ws="/Users/Shared/cage-$PROFILE"; fi
+    put WORKSPACE "$ws"
+    put DESKTOP_PORT "$(free_port 3000)"; put GATEWAY_PORT "$(free_port 3900)"; put NATIVE_PORT "$(free_port 22022)"
+    put WINDOW_PASSWORD "$(rand 16)"; put BOX_HOSTNAME debian
+    put DATA_VOLUME "desktop_config$([ "$PROFILE" = default ] || echo "_$(rand 3)")"
+    put SCALE 2; put CAGE_TZ America/Los_Angeles; put CAGE_LANG en_US.UTF-8; put MEM_LIMIT auto; put MICROPHONE false; put HOST_PORTS ''; put NATIVE off; put NATIVE_GPU off; put NATIVE_TRUST off
+  fi
+  [ -n "$ws" ] && put WORKSPACE "$ws"
+  check_workspace
+  engine_up
+  say "Container engine: $(engine)"
+  docker volume create "$(get DATA_VOLUME)" >/dev/null || die "Could not create the data volume."
+  case "$(engine)" in orbstack|colima) local have want; have=$(( $(docker info --format '{{.MemTotal}}') / 1073741824 )); want=$(want_mem_gb)
+    [ "$((have + 2))" -lt "$want" ] && ask "The engine may use only ${have} GB of memory. Raise it to $want GB (it is only taken when needed)?" && cmd_tune ;; esac
+  image_ok || cmd_build
+  cmd_start
+  cmd_check || true
+  say; step "Ready. Open it with: goldcage$([ "$PROFILE" = default ] || echo " -p $PROFILE") open"
+  say "Files in $(get WORKSPACE) are shared with the cage. Nothing else on your Mac is."
+}
+
+check_workspace() {
+  local w; w="$(get WORKSPACE)"; w="${w%/}"
+  case "$w" in *[\"\'\\\$\`\&\;\|\<\>\(\),:]*) die "Please use a folder name without quotes or symbols: $w" ;; /*) ;; *) die "The shared folder must be a full path." ;; esac
+  case "$w" in "$HOME"|/|/Users|/Users/Shared|/Volumes) die "Sharing $w would hand over far too much. Pick a folder made for this." ;; esac
+  [ -d "$w" ] || { mkdir -p "$w" && chmod 700 "$w"; } || die "Could not create $w"
+  w="$(cd "$w" && pwd -P)"; put WORKSPACE "$w"
+  case "$w" in "$HOME"/*) warn "Note: programs in the cage will be able to read your account name in the path $w" ;; esac
+}
+
+cmd_build() {  # [build options]
+  step "Building (a few minutes the first time; downloads go through your proxy)..."
+  proxy_works "$(proxy_url 127.0.0.1)" || die "No answer through your proxy, $(proxy_url 127.0.0.1)."
+  local p; p="$(proxy_url 127.0.0.1)"
+  if own_engine && [ "$(cat "$ROOT/engine-proxy" 2>/dev/null)" != "${p/#socks5h:/socks5:}" ]; then own_colima stop >/dev/null 2>&1; own_up; fi
+  # Docker's build tool asks the registry for a pass from the Mac itself, so that has to go through your proxy too
+  p="$(proxy_url 127.0.0.1)"; p="${p/#socks5h:/socks5:}"
+  HTTP_PROXY="$p" HTTPS_PROXY="$p" http_proxy="$p" https_proxy="$p" NO_PROXY=localhost,127.0.0.1 no_proxy=localhost,127.0.0.1 dc build "$@" ||
+    die "The build failed. The lines above say why; a slow proxy is the usual reason, and running it again continues where it stopped. What you had before still works."
+}
+
+cmd_start() {
+  need_setup; check_workspace; engine_up
+  docker volume inspect "$(get DATA_VOLUME)" >/dev/null 2>&1 || die "Your data volume $(get DATA_VOLUME) is missing. Restore a backup (goldcage restore FILE), or start over with: goldcage docker volume create $(get DATA_VOLUME)"
+  image_ok || cmd_build
+  proxy_works "$(proxy_url 127.0.0.1)" 5 || warn "Your proxy ($(proxy_url 127.0.0.1)) is not answering. The desktop will start, but stays offline until it does."
+  [ "$(get NATIVE)" = on ] && native_agent_start
+  local port n=0; port="$(get DESKTOP_PORT)"
+  if ! running; then       # the last stop may only just have let go of it, so look twice
+    if port_busy "$port"; then sleep 3; fi
+    if port_busy "$port"; then put DESKTOP_PORT "$(free_port $((port + 1)))"; say "Another program uses port $port, so the window now uses $(get DESKTOP_PORT)."; fi
+  fi
+  if docker run --rm --network none --entrypoint test goldcage-gateway -e /sys/devices/virtual/dmi 2>/dev/null; then HAS_DMI=1; else HAS_DMI=''; fi
+  dc up -d --no-build --wait --wait-timeout 120 >/dev/null 2>"$P/last-error" || { cat "$P/last-error" >&2; die "It did not start. See: goldcage logs"; }
+  until window_ok; do n=$((n + 1)); [ $n -gt 60 ] && die "The desktop runs, but its window does not answer on port $(get DESKTOP_PORT). Try: goldcage restart"; sleep 0.5; done
+  docker exec -u abc "$(box)" test -w /workspace || warn "The desktop cannot write to $(get WORKSPACE). If your engine has a list of shared folders, add it there."
+  say "Running."
+}
+window_ok() { [ "$(printf 'user = "desktop:%s"\n' "$(get WINDOW_PASSWORD)" | curl -s -K - -m 5 --noproxy '*' -o /dev/null -w '%{http_code}' "http://127.0.0.1:$(get DESKTOP_PORT)/")" = 200 ]; }
+cmd_stop() {
+  need_setup; docker info >/dev/null 2>&1 || { say "Already stopped."; return; }
+  running && docker exec "$(box)" /usr/local/lib/cage/quit-apps 2>/dev/null
+  dc stop >/dev/null 2>&1; own_down; say "Stopped."
+}
+inside() {  # inside [-u user] cmd...   with a terminal when there is one
+  running || cmd_start >/dev/null || exit 1
+  local t=-i; [ -t 0 ] && [ -t 1 ] && t=-it
+  docker exec $t -e TERM="${TERM:-xterm-256color}" -e COLORTERM="${COLORTERM:-}" "$@"
+}
+cmd_check() {
+  need_setup; running || cmd_start || return 1
+  docker exec "$(box)" box-check; local rc=$? mine theirs
+  mine="$(curl -s -m 8 --noproxy '*' https://ipinfo.io/ip)"; theirs="$(docker exec "$(box)" curl -s -m 12 https://ipinfo.io/ip)"
+  if [ -n "$mine" ] && [ -n "$theirs" ]; then
+    if [ "$mine" = "$theirs" ]; then warn "The cage and your Mac have the same internet address ($mine). Fine if your VPN covers the whole Mac; otherwise your proxy is not hiding it."
+    else say "Your Mac's own address ($mine) is different from the cage's ($theirs)."; fi
+  fi
+  return $rc
+}
+cmd_status() {
+  [ -f "$CFG" ] || { say "not set up"; return 1; }
+  if ! docker info >/dev/null 2>&1; then say "stopped (the container engine is not running)"; return 1; fi
+  if running; then
+    say "running    profile $PROFILE, engine $(engine), $(docker stats --no-stream --format '{{.CPUPerc}} CPU, {{.MemUsage}}' "$(box)" 2>/dev/null)"
+  else say "stopped    profile $PROFILE"; fi
+  if proxy_works "$(proxy_url 127.0.0.1)" 5; then say "proxy      $(proxy_url 127.0.0.1), working"; else say "proxy      $(proxy_url 127.0.0.1), NOT ANSWERING"; fi
+  say "folder     $(get WORKSPACE)"
+  say "native     $(get NATIVE)$([ "$(get NATIVE_GPU)" = on ] && echo ', with GPU')"
+  running
+}
+cmd_open() {
+  need_setup
+  if [ -d "$APP" ]; then open -a "$APP" "goldcage://$PROFILE"; return; fi   # the app starts it, and shows how far it is
+  running || cmd_start || return 1
+  local u; u="http://desktop:$(get WINDOW_PASSWORD)@127.0.0.1:$(get DESKTOP_PORT)/"
+  if [ -d "/Applications/Google Chrome.app" ]; then open -na "Google Chrome" --args --app="$u"; else open "$u"; fi
+}
+cmd_app_info() { need_setup; printf 'port=%s\npassword=%s\nscale=%s\nfolder=%s\nnative=%s\nlogin=%s\nmicrophone=%s\n' "$(get DESKTOP_PORT)" "$(get WINDOW_PASSWORD)" "$(get SCALE)" "$(get WORKSPACE)" "$(get NATIVE)" "$([ -f "$AGENTS/$LABEL.start.plist" ] && echo on || echo off)" "$(get MICROPHONE)"; }
+
+cmd_config() {
+  need_setup
+  if [ $# -eq 0 ]; then grep -v '^WINDOW_PASSWORD=' "$CFG"; say; say "Change one with: goldcage config NAME VALUE (file: $CFG)"; return; fi
+  [ $# -eq 2 ] || die "Usage: goldcage config NAME VALUE"
+  local moved=0
+  case "$1" in
+    PROXY) set_proxy "$2" ;;
+    SCALE) case "$2" in 1|2) put SCALE "$2" ;; *) die "SCALE is 2 for Retina or 1 for an ordinary monitor" ;; esac ;;
+    CAGE_TZ) [ -e "/usr/share/zoneinfo/$2" ] || die "Unknown time zone: $2"; put CAGE_TZ "$2" ;;
+    MICROPHONE) case "$2" in true|false) put MICROPHONE "$2" ;; *) die "MICROPHONE is true or false" ;; esac ;;
+    WORKSPACE) local old; old="$(get WORKSPACE)"; put WORKSPACE "$2"; ( check_workspace ) || { put WORKSPACE "$old"; exit 1; }
+      [ "$(get NATIVE)" = on ] && { native_write; moved=1; } ;;
+    NATIVE*|DATA_VOLUME|WINDOW_PASSWORD) die "Change that with its own command (see goldcage help), not here." ;;
+    HOST_PORTS) case "$2" in *[!0-9,]*) die "Write ports like 11434 or 11434,5432 (or '' for none)" ;; esac; put HOST_PORTS "$2" ;;
+    DESKTOP_PORT|GATEWAY_PORT) case "$2" in ''|*[!0-9]*) die "That is not a port." ;; esac; port_busy "$2" && die "Port $2 is in use."; put "$1" "$2"; [ "$(get NATIVE)" = on ] && native_write ;;
+    MEM_LIMIT) case "$2" in auto|[1-9]*g|[1-9]*m) put MEM_LIMIT "$2" ;; *) die "MEM_LIMIT is auto, or a size like 12g" ;; esac ;;
+    BOX_HOSTNAME) case "$2" in ''|-*|*[!A-Za-z0-9-]*) die "Host names use letters, digits and -" ;; esac; put BOX_HOSTNAME "$2" ;;
+    DNS_SERVER) case "$2" in ''|*[!0-9.]*) die "Give the IP address of a DNS server that answers over HTTPS, such as 1.1.1.1 or 9.9.9.9" ;; esac; put DNS_SERVER "$2" ;;
+    CAGE_LANG) case "$2" in [a-z][a-z]_[A-Z][A-Z].UTF-8) put CAGE_LANG "$2" ;; *) die "Write it like en_US.UTF-8" ;; esac ;;
+    PROXY_*) die "Use: goldcage config PROXY socks5://127.0.0.1:1080" ;;
+    *) die "No setting called $1. Run: goldcage config" ;;
+  esac
+  if [ "$1" = HOST_PORTS ] && [ -n "$2" ]; then warn "Programs in the cage can now reach port(s) $2 on your Mac directly. Whatever listens there can see and answer them."; fi
+  if running; then docker exec "$(box)" /usr/local/lib/cage/quit-apps 2>/dev/null; cmd_start; [ $moved = 1 ] && native_link; fi
+  return 0
+}
+
+cmd_tune() {
+  local gb cpu; gb="$(want_mem_gb)"; cpu="$(sysctl -n hw.ncpu)"
+  case "$(engine)" in
+    "built in") echo "$gb" > "$ROOT/engine-memory"
+      if running; then docker exec "$(box)" /usr/local/lib/cage/quit-apps 2>/dev/null; own_colima stop >/dev/null 2>&1; cmd_start; else own_down; fi
+      say "The engine can now use $cpu cores and up to $gb GB."; return ;;
+    orbstack) orb config set memory_mib $((gb * 1024)) && orb config set cpu "$cpu" && orb stop && open -ga OrbStack ;;
+    colima) colima stop && colima start --vm-type vz --mount-type virtiofs --cpu "$cpu" --memory "$gb" ;;
+    docker-desktop) say "In Docker Desktop, open Settings > Resources and set CPUs to $cpu and memory to $gb GB, then Apply."; return ;;
+    *) say "This engine has no setting I know of. Aim for $cpu CPUs and $gb GB."; return ;;
+  esac || die "The engine did not accept the new limits."
+  engine_up; say "The engine can now use $cpu cores and up to $gb GB."
+}
+
+cmd_login() {
+  need_setup; local f="$AGENTS/$LABEL.start.plist"
+  case "${1:-}" in
+    on) mkdir -p "$AGENTS"; plist "$LABEL.start" "$f" "$SRC/goldcage" -p "$PROFILE" start; say "It will start when you log in." ;;
+    off) launchctl bootout "gui/$(id -u)/$LABEL.start" 2>/dev/null; [ -f "$f" ] && unlink "$f"; say "It will no longer start when you log in." ;;
+    *) die "Usage: goldcage login on | off" ;;
+  esac
+}
+plist() {  # plist LABEL FILE ARGS...    KEEP=1 restarts it whenever it stops
+  local label="$1" f="$2" a; shift 2
+  { printf '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict>\n'
+    printf '<key>Label</key><string>%s</string>\n<key>RunAtLoad</key><true/>\n<key>ProcessType</key><string>Interactive</string>\n<key>AbandonProcessGroup</key><true/>\n' "$label"
+    [ "${KEEP:-0}" = 1 ] && printf '<key>KeepAlive</key><true/>\n'
+    printf '<key>StandardErrorPath</key><string>%s</string>\n<key>ProgramArguments</key><array>\n' "$P/$label.log"
+    for a in "$@"; do printf '<string>%s</string>\n' "$(printf '%s' "$a" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')"; done
+    printf '</array>\n</dict></plist>\n'; } > "$f"
+}
+
+# ---------- native commands ----------
+native_write() {
+  local w gw port me d; w="$(get WORKSPACE)"; gw="$(get GATEWAY_PORT)"; port="$(get NATIVE_PORT)"; me="$(id -un)"
+  mkdir -p "$N/running"; chmod 700 "$P" "$N"
+  cp "$SRC/native/run" "$SRC/native/selftest" "$SRC/native/node-shim.cjs" "$SRC/native/cage.sb" "$N/"; chmod 755 "$N/run" "$N/selftest"
+  # programs look at every folder on the way down to the shared one
+  d="$(dirname "$w")"; while [ "$d" != / ]; do printf '(allow file-read-metadata (literal "%s"))\n' "$d" >> "$N/cage.sb"; d="$(dirname "$d")"; done
+  { printf 'WORKSPACE=%q\nGATEWAY=%q\nGPU=%q\nTRUSTD=%q\nCAGE_TZ=%q\n' "$w" "$gw" "$(get NATIVE_GPU)" "$(get NATIVE_TRUST)" "$(get CAGE_TZ)"
+    [ -z "${SANDBOX_EXEC:-}" ] || printf 'SANDBOX_EXEC=%q\n' "$SANDBOX_EXEC"; } > "$N/settings"
+  [ -f "$N/client" ] || ssh-keygen -q -t ed25519 -N '' -C '' -f "$N/client" || return 1
+  [ -f "$N/host" ]   || ssh-keygen -q -t ed25519 -N '' -C '' -f "$N/host"   || return 1
+  printf 'restrict,pty %s\n' "$(cat "$N/client.pub")" > "$N/authorized"
+  cat > "$N/sshd_config" <<EOF
+# A private sshd for this user only: not Remote Login, not reachable from the network, and it can only start $N/run
+Port $port
+ListenAddress 127.0.0.1
+HostKey "$N/host"
+AuthorizedKeysFile "$N/authorized"
+PidFile "$N/sshd.pid"
+AllowUsers $me
+AuthenticationMethods publickey
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+UsePAM no
+StrictModes no
+DisableForwarding yes
+PermitUserRC no
+PermitUserEnvironment no
+MaxSessions 100
+ClientAliveInterval 15
+ClientAliveCountMax 4
+LogLevel ERROR
+ForceCommand "$N/run"
+EOF
+  mkdir -p "$AGENTS"; KEEP=1 plist "$LABEL.native" "$AGENTS/$LABEL.native.plist" /usr/sbin/sshd -D -e -f "$N/sshd_config"
+}
+native_agent_start() {
+  port_busy "$(get NATIVE_PORT)" && return
+  launchctl bootstrap "gui/$(id -u)" "$AGENTS/$LABEL.native.plist" 2>/dev/null || launchctl kickstart "gui/$(id -u)/$LABEL.native" 2>/dev/null
+  local i=0; until port_busy "$(get NATIVE_PORT)"; do i=$((i + 1)); [ $i -gt 20 ] && return 1; sleep 0.25; done
+}
+native_agent_stop() { launchctl bootout "gui/$(id -u)/$LABEL.native" 2>/dev/null; [ -f "$AGENTS/$LABEL.native.plist" ] && unlink "$AGENTS/$LABEL.native.plist"; return 0; }
+native_link() {  # hand the key and address to the desktop
+  local b; b="$(box)"
+  { cat "$N/client"; } | docker exec -i -u abc "$b" sh -c 'umask 077; mkdir -p /config/.config/hostrun; cat > /config/.config/hostrun/key' || return 1
+  printf 'mac %s\n' "$(cat "$N/host.pub")" | docker exec -i -u abc "$b" sh -c 'umask 077; cat > /config/.config/hostrun/known_hosts' || return 1
+  printf 'PORT=%q\nMAC_USER=%q\nMAC_DIR=%q\n' "$(get NATIVE_PORT)" "$(id -un)" "$(get WORKSPACE)" | docker exec -i -u abc "$b" sh -c 'umask 077; cat > /config/.config/hostrun/settings' || return 1
+  docker exec "$b" hostrun --refresh-docs
+}
+native_off() {
+  native_agent_stop; put NATIVE off
+  if running; then docker exec "$(box)" sh -c 'cd /config/.config/hostrun 2>/dev/null && for f in key known_hosts settings; do [ -f $f ] && unlink $f; done; hostrun --refresh-docs'; cmd_start >/dev/null; fi
+}
+native_on() {
+  [ -x "${SANDBOX_EXEC:-/usr/bin/sandbox-exec}" ] && [ -x /usr/sbin/sshd ] || die "This Mac has no sandbox-exec or sshd, so native commands cannot be caged. Leaving them off."
+  cat <<EOF
+This lets Claude run commands on the Mac itself, with full CPU speed, inside a macOS sandbox. Those commands:
+  can use    the files in $(get WORKSPACE), and the internet through your proxy only
+  can see    this Mac's name ($(scutil --get LocalHostName 2>/dev/null || hostname)), your account name and full name, and the macOS version
+  cannot     read your other files, serial numbers, network addresses, keychain or clipboard, or control apps
+Claude's desktop will restart.
+EOF
+  ask "Turn it on?" || [ "$YES" = 1 ] || { say "Left off."; return 1; }
+  put NATIVE on
+  native_write || { native_off; die "Could not write the native setup. It is off."; }
+  running && docker exec "$(box)" /usr/local/lib/cage/quit-apps 2>/dev/null
+  cmd_start >/dev/null || { native_off; die "It is off."; }
+  step "Trying to escape from the native sandbox..."
+  if ! "$N/selftest"; then native_off; die "Something got through, or the sandbox does not work on this macOS version. Native commands are off again; everything else works as before."; fi
+  native_agent_start || { native_off; die "The private sshd did not start (see $P/$LABEL.native.log). Native commands are off again."; }
+  native_link || { native_off; die "Could not hand the key to the desktop. Native commands are off again."; }
+  [ "$(docker exec -u abc -w /workspace "$(box)" hostrun -n 'echo works' 2>"$P/last-error")" = works ] || { cat "$P/last-error" >&2; native_off; die "The desktop could not reach the Mac side. Native commands are off again."; }
+  say "On. In the cage, 'hostrun COMMAND' runs on the Mac, and Claude Code has been told about it."
+}
+cmd_native() {
+  need_setup; engine_up
+  case "${1:-status} ${2:-}" in
+    "on ") native_on ;;
+    "off ") native_off; say "Off." ;;
+    "gpu on"|"gpu off"|"trust on"|"trust off")
+      put "NATIVE_$([ "$1" = gpu ] && echo GPU || echo TRUST)" "$2"
+      if [ "$(get NATIVE)" = on ]; then native_write
+        if "$N/selftest"; then say "$1 $2."; else put "NATIVE_$([ "$1" = gpu ] && echo GPU || echo TRUST)" off; native_write; die "The sandbox did not hold with that on, so it is off again."; fi
+      else say "$1 $2. It applies once native commands are on."; fi ;;
+    "test ") [ "$(get NATIVE)" = on ] || die "Native commands are off."; "$N/selftest" ;;
+    "status ") say "native commands: $(get NATIVE), GPU: $(get NATIVE_GPU), Apple certificate checker: $(get NATIVE_TRUST)"
+      [ "$(get NATIVE)" = on ] || return 0
+      if port_busy "$(get NATIVE_PORT)"; then say "Mac side: running"; else say "Mac side: not running, starting it"; native_agent_start || die "It did not start. See $P/$LABEL.native.log"; fi ;;
+    *) die "Usage: goldcage native on | off | status | test | gpu on|off | trust on|off" ;;
+  esac
+}
+
+# ---------- data ----------
+cmd_backup() {
+  need_setup; engine_up; KEEP_ENGINE=1; local out="${1:-$HOME/goldcage-$PROFILE-$(date +%Y%m%d-%H%M%S).tar.gz}" was=0
+  case "$out" in /*) ;; *) out="$PWD/$out" ;; esac
+  [ -e "$out" ] && die "$out already exists."
+  running && { was=1; cmd_stop >/dev/null; }
+  ( umask 077; docker run --rm --network none --entrypoint tar -v "$(get DATA_VOLUME):/d:ro" goldcage-desktop -C /d --exclude=./.XDG --exclude=./.cache --exclude=./ssl -czf - . > "$out" ); local rc=$?
+  if [ $was = 1 ]; then cmd_start >/dev/null; else KEEP_ENGINE=0; own_down; fi
+  [ $rc = 0 ] && gzip -t "$out" 2>/dev/null || die "The backup failed; do not rely on $out"
+  say "Saved $out"; warn "It contains your logins. Keep it somewhere private."
+}
+cmd_restore() {
+  need_setup; engine_up; KEEP_ENGINE=1; image_ok || cmd_build; local f="${1:-}" v old
+  [ -f "$f" ] && gzip -t "$f" 2>/dev/null || die "Usage: goldcage restore FILE.tar.gz"
+  v="desktop_config_$(rand 3)"; old="$(get DATA_VOLUME)"
+  docker volume create "$v" >/dev/null && docker run -i --rm --network none --entrypoint tar -v "$v:/d" goldcage-desktop -C /d -xzpf - < "$f" || die "The restore failed. Nothing was changed."
+  running && cmd_stop >/dev/null
+  put DATA_VOLUME "$v"; cmd_start
+  if [ "$(get NATIVE)" = on ]; then native_link; fi
+  say "Restored. The data from before is still in the Docker volume $old; delete it when you are sure: goldcage docker volume rm $old"
+}
+cmd_profiles() { local d; for d in "$ROOT"/profiles/*/; do [ -f "$d/config" ] && basename "$d"; done; }
+cmd_profile() {
+  case "${1:-}" in
+    new) [ -n "${2:-}" ] || die "Usage: goldcage profile new NAME"; [ -e "$ROOT/profiles/$2" ] && die "There already is a profile called $2."; shift; local n="$1"; shift; exec "$SRC/goldcage" -p "$n" setup "$@" ;;
+    rm) [ -n "${2:-}" ] && [ -f "$ROOT/profiles/$2/config" ] || die "Usage: goldcage profile rm NAME"; exec "$SRC/goldcage" $([ $YES = 1 ] && echo -y) -p "$2" remove-profile ;;
+    *) die "Usage: goldcage profile new NAME | profile rm NAME" ;;
+  esac
+}
+remove_profile() {
+  need_setup; local v w; v="$(get DATA_VOLUME)"; w="$(get WORKSPACE)"
+  ask "Remove the profile $PROFILE? Its containers and settings go; you are asked about its logins next." || return 1
+  native_agent_stop; cmd_login off >/dev/null; own_engine && engine_up; docker info >/dev/null 2>&1 && dc down >/dev/null 2>&1
+  if YES=0 ask "Also delete its logins, browser profile and history for good (volume $v)?"; then docker volume rm "$v" >/dev/null && say "Deleted."; else say "Kept in the Docker volume $v."; fi
+  own_down; mv "$P" "$ROOT/removed-$PROFILE-$(date +%s)"; say "Settings moved to $ROOT/removed-$PROFILE-*. Your files in $w were not touched."
+}
+cmd_uninstall() {
+  local d p
+  ask "Remove GoldCage: its containers, images, app and start-up items?" || return 1
+  for d in "$ROOT"/profiles/*/; do [ -f "$d/config" ] || continue; p="$(basename "$d")"
+    "$SRC/goldcage" -y -p "$p" remove-profile </dev/null; done
+  if own_engine; then own_colima stop >/dev/null 2>&1; else docker image rm goldcage-desktop goldcage-gateway >/dev/null 2>&1; fi
+  for d in /opt/homebrew/bin/goldcage /usr/local/bin/goldcage "$HOME/.local/bin/goldcage"; do [ -L "$d" ] && unlink "$d"; done
+  if own_engine; then say "Done. To remove the rest, delete $APP and $ROOT. That folder also holds the engine and any logins you kept. Your shared folders are yours."
+  else say "Done. Left for you to delete by hand if you want: $APP, $ROOT, your shared folders, and any Docker volumes named above."; fi
+}
+
+cmd="${1:-help}"; [ $# -gt 0 ] && shift
+case "$cmd" in
+  setup) cmd_setup "$@" ;;
+  start) cmd_start ;;
+  stop) cmd_stop ;;
+  restart) KEEP_ENGINE=1; cmd_stop; cmd_start ;;
+  status) cmd_status ;;
+  open) cmd_open ;;
+  claude) need_setup; inside -u abc "$(running || cmd_start >/dev/null; box)" cage-shell claude-code "$@" ;;
+  shell) need_setup; inside -u abc "$(running || cmd_start >/dev/null; box)" cage-shell "$@" ;;
+  check) cmd_check ;;
+  update) need_setup; running || cmd_start; docker exec "$(box)" box-update ;;
+  rebuild) need_setup; engine_up; cmd_build --pull --no-cache; running && docker exec "$(box)" /usr/local/lib/cage/quit-apps; cmd_start ;;
+  upgrade) need_setup; own_renew; engine_up; cmd_build; running && docker exec "$(box)" /usr/local/lib/cage/quit-apps; cmd_start; if [ "$(get NATIVE)" = on ]; then native_agent_stop; YES=1 native_on; fi ;;
+  native) cmd_native "$@" ;;
+  config) cmd_config "$@" ;;
+  tune) engine_up; cmd_tune ;;
+  login) cmd_login "$@" ;;
+  backup) cmd_backup "$@" ;;
+  restore) cmd_restore "$@" ;;
+  profiles) cmd_profiles ;;
+  profile) cmd_profile "$@" ;;
+  remove-profile) remove_profile ;;
+  app-info) cmd_app_info ;;
+  docker) docker "$@" ;;
+  logs) need_setup; dc logs --tail 100 ;;
+  uninstall) cmd_uninstall ;;
+  help|-h|--help) usage ;;
+  *) usage; exit 2 ;;
+esac

@@ -1,0 +1,8 @@
+#!/bin/bash
+# Entry point for `goldcage shell` and `goldcage claude`: a clean login environment for the desktop user.
+. /etc/profile.d/cage-locale.sh
+umask 022
+exec env -i HOME=/config USER=abc LOGNAME=abc SHELL=/bin/bash TERM="${TERM:-xterm-256color}" COLORTERM="${COLORTERM:-truecolor}" \
+  TZ="$TZ" LANG="$LANG" LC_ALL="$LC_ALL" LANGUAGE="$LANGUAGE" DBUS_SESSION_BUS_ADDRESS=unix:path=/config/.XDG/bus \
+  PATH=/config/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+  bash -lc 'cd /workspace 2>/dev/null || cd; exec "$@"' _ "${@:-bash}"

@@ -1,0 +1,11 @@
+#!/bin/bash
+# save    remember the newest app versions your data has been used with
+# older   true if an installed app is older than that
+f=/config/.app-versions
+now() { dpkg-query -W -f='${Package} ${Version}\n' claude-desktop google-chrome-stable chromium 2>/dev/null; }
+case "$1" in
+  save) now > "$f" ;;
+  older) [ -s "$f" ] || { now > "$f"; exit 1; }
+    while read -r p v; do have="$(dpkg-query -W -f='${Version}' "$p" 2>/dev/null)" && [ -n "$have" ] && dpkg --compare-versions "$have" lt "$v" && exit 0; done < "$f"
+    now > "$f"; exit 1 ;;
+esac

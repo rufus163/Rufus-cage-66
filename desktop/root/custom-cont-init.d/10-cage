@@ -1,0 +1,53 @@
+#!/usr/bin/with-contenv bash
+# Runs as root on every start, before the desktop.
+H=/config
+
+# --- machine-id: random, made on first start, kept with your data ---
+if ! grep -Eqx '[0-9a-f]{32}' "$H/.machine-id" 2>/dev/null; then
+  od -An -N16 -tx1 /dev/urandom | tr -d ' \n' > "$H/.machine-id"; echo >> "$H/.machine-id"
+fi
+mkdir -p /var/lib/dbus
+for f in /etc/machine-id /var/lib/dbus/machine-id; do rm -f "$f"; install -m 444 "$H/.machine-id" "$f"; done
+
+# --- time zone and language ---
+TZ="${TZ:-America/Los_Angeles}"; LANG="${LANG:-en_US.UTF-8}"
+if [ -f "/usr/share/zoneinfo/$TZ" ]; then ln -snf "/usr/share/zoneinfo/$TZ" /etc/localtime; echo "$TZ" > /etc/timezone; fi
+loc="${LANG%%.*}"; short="${loc%%_*}"; LANGUAGE="$loc:$short"; [ "$short" = en ] || LANGUAGE="$LANGUAGE:en"
+locale -a 2>/dev/null | grep -Eiqx "$loc\.utf-?8" || localedef -i "$loc" -f UTF-8 "$loc.UTF-8" || true
+printf '%s' "$LANGUAGE" > /run/s6/container_environment/LANGUAGE
+printf 'TZ="%s"\nLANG="%s"\nLC_ALL="%s"\nLANGUAGE="%s"\n' "$TZ" "$LANG" "$LANG" "$LANGUAGE" | tee /etc/environment > /etc/default/locale
+printf 'export TZ="%s" LANG="%s" LC_ALL="%s" LANGUAGE="%s"\n' "$TZ" "$LANG" "$LANG" "$LANGUAGE" > /etc/profile.d/cage-locale.sh
+# what websites see from the browser has to agree with the rest
+for f in /etc/opt/chrome/policies/managed/cage.json /etc/chromium/policies/managed/cage.json; do
+  jq --arg l "${loc/_/-}" --arg s "$short" '.ApplicationLocaleValue = $l | .SpellcheckLanguage = [$l] | .ForcedLanguages = ([$l, $s] + if $s == "en" then [] else ["en-US", "en"] end)' "$f" > "$f.new" \
+    && chmod 644 "$f.new" && mv "$f.new" "$f"
+done
+
+# --- home folder ---
+mkdir -p "$H/.local/bin" "$H/.config" "$H/Desktop"
+[ -e "$H/workspace" ] || ln -s /workspace "$H/workspace"
+grep -qs '\.local/bin' "$H/.profile" || echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$H/.profile"
+[ -s "$H/.config/xfce4/terminal/terminalrc" ] || {
+  mkdir -p "$H/.config/xfce4/terminal"
+  printf '[Configuration]\nMiscMenubarDefault=FALSE\nMiscCopyOnSelect=FALSE\nScrollingUnlimited=TRUE\nFontName=Monospace 11\n' > "$H/.config/xfce4/terminal/terminalrc"
+}
+# Chrome leaves this lock behind if the desktop was stopped with it open, then refuses to start under a new hostname
+rm -f "$H"/.config/{google-chrome,chromium,Claude}/Singleton*
+# Data from another engine or a backup can belong to another user number. Take it over once, then remember whose it is
+me="$(id -u abc)"
+[ "$(cat "$H/.owner" 2>/dev/null || echo 1000)" = "$me" ] || chown -Rh abc:abc "$H"
+echo "$me" > "$H/.owner"
+# First start only: chown'ing a full profile on every boot would be slow
+for d in .local .local/bin .config .config/xfce4 .config/xfce4/terminal .config/xfce4/terminal/terminalrc Desktop .profile workspace; do
+  [ "$(stat -c %U "$H/$d" 2>/dev/null)" = abc ] || chown -h abc:abc "$H/$d"
+done
+
+# Claude Code writes the link to its browser extension for Chrome only; share it with Chromium where that is the browser
+if [ ! -x /usr/bin/google-chrome-stable ] && [ ! -e "$H/.config/chromium/NativeMessagingHosts" ]; then
+  mkdir -p "$H/.config/google-chrome/NativeMessagingHosts" "$H/.config/chromium"
+  ln -s ../google-chrome/NativeMessagingHosts "$H/.config/chromium/NativeMessagingHosts"
+  chown abc:abc "$H/.config/google-chrome" "$H/.config/google-chrome/NativeMessagingHosts" "$H/.config/chromium"
+fi
+
+# --- native Mac commands, if you turned them on ---
+/usr/local/bin/hostrun --refresh-docs >/dev/null 2>&1 || true

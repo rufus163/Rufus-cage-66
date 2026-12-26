@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Update Claude
+Comment=Update Claude Desktop, Claude Code and Chrome
+Exec=xfce4-terminal --title "Update Claude" -x bash -c "box-update; echo; read -rp 'Press Return to close. ' _"
+Icon=system-software-update
+Categories=System;

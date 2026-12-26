@@ -1,0 +1,15 @@
+#!/bin/bash
+# Stands in for /usr/bin/<name> for Claude Desktop and Chrome and adds the options they need here.
+name="${0##*/}"
+lang="${LANG%%.*}"; lang="${lang:-en_US}"
+flags=("--lang=${lang/_/-}" --force-webrtc-ip-handling-policy=disable_non_proxied_udp)
+[ "${GDK_SCALE:-1}" != 1 ] && flags+=("--force-device-scale-factor=$GDK_SCALE")
+
+# Use the browser's own sandbox wherever the kernel allows it, and only then go without
+unshare --user --map-root-user --pid --net --fork chroot / /bin/true 2>/dev/null || flags+=(--no-sandbox --test-type)
+
+case "$name" in
+  claude-desktop) flags+=(--password-store=gnome-libsecret) ;;          # keeps you signed in
+  *) flags+=(--password-store=basic --no-first-run --no-default-browser-check) ;;
+esac
+exec "/usr/bin/$name" "${flags[@]}" "$@"

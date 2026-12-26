@@ -1,0 +1,9 @@
+#!/bin/bash
+# The official installer, run as the desktop user so Claude Code can update itself.
+set -o pipefail
+get() { curl -fsSL --retry 3 https://claude.ai/install.sh | bash; }
+if [ "$(id -u)" = 0 ]; then
+  exec /command/s6-setuidgid abc env -i HOME=/config PATH=/config/.local/bin:/usr/local/bin:/usr/bin:/bin LANG=en_US.UTF-8 "$0"
+fi
+exec 9>/config/.local/.claude-install.lock; flock 9
+[ -x /config/.local/bin/claude ] || get
