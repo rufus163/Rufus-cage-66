@@ -31,7 +31,7 @@ class Sandbox {
     }
 
     /// `bare`: leave out even what every store app may see. `can`: capabilities by name. `Outer`: a job to be in as well.
-    public IntPtr Outer;
+    public IntPtr Outer; public string Desktop;
     public Started Start(string commandLine, string folder, IDictionary<string, string> environment, SafeHandle[] stdio, IntPtr console, bool bare, params string[] can) {
         IntPtr job = CreateJobObject(IntPtr.Zero, null);
         var limits = new byte[IntPtr.Size == 8 ? 144 : 112]; BitConverter.GetBytes(0x2000).CopyTo(limits, 16);      // ends with goldcage.exe
@@ -49,7 +49,7 @@ class Sandbox {
             add(0x20009, security, IntPtr.Size * 2 + 8);
             var both = new[] { Outer, job }.Where(j => j != IntPtr.Zero).ToArray(); IntPtr jobs = room(IntPtr.Size * both.Length); for (int i = 0; i < both.Length; i++) Marshal.WriteIntPtr(jobs, i * IntPtr.Size, both[i]); add(0x2000D, jobs, IntPtr.Size * both.Length);
             if (bare) { IntPtr one = room(4); Marshal.WriteInt32(one, 1); add(0x2000F, one, 4); }
-            var si = new StartupInfoEx(); si.cb = Marshal.SizeOf(typeof(StartupInfoEx)); si.list = list;
+            var si = new StartupInfoEx(); si.cb = Marshal.SizeOf(typeof(StartupInfoEx)); si.list = list; if (Desktop != null) { si.desktop = Marshal.StringToHGlobalUni(Desktop); keep.Add(si.desktop); }
             if (console != IntPtr.Zero) { add(0x20016, console, IntPtr.Size); si.flags = 0x100; }
             else {
                 si.flags = 0x100; si.stdin = stdio[0].DangerousGetHandle(); si.stdout = stdio[1].DangerousGetHandle(); si.stderr = stdio[2].DangerousGetHandle();
@@ -100,6 +100,20 @@ static class Session {
     /// The shared folder as a drive, so programs need not see their way to it. And pipes have to be made in a place of the sandbox's
     /// own; programs that do not know that ask for \\.\pipe\name.
     public static void Names(string drive, string folder) { Name(drive, (@"\??\" + folder).TrimEnd('\\')); Name("pipe", @"\Device\NamedPipe\LOCAL"); }
+    /// A screen that nobody sees. Programs want one even if they show nothing, and yours is closed to the sandbox.
+    public static string Desktop(SecurityIdentifier sid) {
+        var sd = new RawSecurityDescriptor("D:(A;;GA;;;" + WindowsIdentity.GetCurrent().User.Value + ")(A;;GA;;;" + sid.Value + ")"); var b = new byte[sd.BinaryLength]; sd.GetBinaryForm(b, 0);
+        IntPtr p = Marshal.AllocHGlobal(b.Length); Marshal.Copy(b, 0, p, b.Length); var sa = new SecurityAttributes { n = Marshal.SizeOf(typeof(SecurityAttributes)), sd = p };
+        IntPtr station = CreateWindowStation(null, 0, 0x37F | 0x60000, ref sa); if (station == IntPtr.Zero) throw new Win32Exception(); if (!SetProcessWindowStation(station)) throw new Win32Exception();
+        if (CreateDesktop("Default", null, IntPtr.Zero, 0, 0x1FF | 0x60000, ref sa) == IntPtr.Zero) throw new Win32Exception();
+        var name = new StringBuilder(200); int n; if (!GetUserObjectInformation(station, 2, name, 400, out n)) throw new Win32Exception(); return name + "\\Default";
+    }
+    [StructLayout(LayoutKind.Sequential)] struct SecurityAttributes { public int n; public IntPtr sd; public int inherit; }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateWindowStation(string name, int flags, int access, ref SecurityAttributes sa);
+    [DllImport("user32.dll", SetLastError = true)] static extern bool SetProcessWindowStation(IntPtr station);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateDesktop(string name, string device, IntPtr mode, int flags, int access, ref SecurityAttributes sa);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool GetUserObjectInformation(IntPtr h, int what, StringBuilder value, int size, out int need);
+
     static void Name(string name, string target) { if (!DefineDosDevice(1 | 8, name, target)) throw new Win32Exception(); }
 
     /// Starts a program in a new one. The three handles are its input, output and errors.
