@@ -132,6 +132,8 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
             case "rebuild": NeedSetup(); Engine.Up(p, true); Build("--pull", "--no-cache"); QuitApps(); Start(); return 0;
             case "upgrade": NeedSetup(); Engine.Renew(p); BuildWindow(); Engine.Up(p, true); Build(); QuitApps(); if (p.Native) { Ui.Yes = true; NativeOn(); } else Start(); return 0;
             case "native": return NativeCommands(a);
+            case "native-host": return Native.Host(p);
+            case "native-test": Session.Names(Native.Drive, p["WORKSPACE"]); return NativeTries(Console.In.ReadToEnd().Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries).ToList()) ? 0 : 1;
             case "config": Config(a); return 0;
             case "tune": Tune(); return 0;
             case "login": Login(a.FirstOrDefault()); return 0;
@@ -181,12 +183,16 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
         if (File.Exists(to)) File.Move(to, to + "." + Files.Random(3) + ".old");
         File.Copy(file, to);
     }
-    /// The program that runs within the sandbox around native commands.
+    /// The programs that run within the sandbox around native commands.
     static void BuildInside() {
-        string src = Path.Combine(Place.Src, "app"), made = Path.Combine(Place.Home, "inside.exe");
-        var r = Run.Get(Run.Info(Path.Combine(System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory(), "csc.exe"), "/nologo", "/optimize+", "/codepage:65001", "/out:" + made, Path.Combine(src, "Inside.cs"), Path.Combine(src, "Relay.cs")));
-        if (!r.Ok) throw new Problem("Could not build inside.exe:\n" + r.Text.Trim());
-        Replace(made, Path.Combine(Place.App, "inside.exe")); File.Delete(made); File.Copy(Path.Combine(src, "node-shim.cjs"), Path.Combine(Place.App, "node-shim.cjs"), true);
+        string src = Path.Combine(Place.Src, "app"), made = Path.Combine(Place.Home, "made");
+        Action<string, string[]> build = (name, sources) => {
+            var r = Run.Get(Run.Info(Path.Combine(System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory(), "csc.exe"), new[] { "/nologo", "/optimize+", "/codepage:65001", name.EndsWith(".dll") ? "/target:library" : "/target:exe", "/out:" + made }.Concat(sources.Select(s => Path.Combine(src, s))).ToArray()));
+            if (!r.Ok) throw new Problem("Could not build " + name + ":\n" + r.Text.Trim());
+            Replace(made, Path.Combine(Place.App, "sandbox", name)); File.Delete(made);
+        };
+        build("inside.exe", new[] { "Inside.cs", "Relay.cs" }); build(@"bin\powershell.exe", new[] { "PowerShell.cs", "Shims.cs" }); build("dotnet-shim.dll", new[] { "Shims.cs" });
+        File.Copy(Path.Combine(src, "node-shim.cjs"), Path.Combine(Place.App, "sandbox", "node-shim.cjs"), true);
     }
     static void OnPath(bool on) {
         using (var k = Registry.CurrentUser.CreateSubKey("Environment")) {

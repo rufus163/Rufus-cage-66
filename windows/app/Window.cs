@@ -236,6 +236,11 @@ class Cage : Form {
     void About() {
         MessageBox.Show(this, "Claude Cage " + Assembly.GetExecutingAssembly().GetName().Version.ToString(2) + "\n\nClaude in a sealed desktop. A personal version of GoldCage by jidouqie, free for noncommercial use.", "About Claude Cage", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
+    const string NATIVE = "For work that needs Windows itself, such as .NET or .exe files. They run in a sandbox.\n\n"
+        + "They can use:  the files in your shared folder, and the internet through your proxy only.\n\n"
+        + "They can see:  the Windows version, its programs, processor and time zone, servers running on this PC, and two numbers that stay the same until Windows is installed anew: the drive's volume number and your account's (SID).\n\n"
+        + "They cannot:  read your other files, serial numbers, network addresses, saved passwords or clipboard, or control programs.\n\n"
+        + "Claude Cage first tries to break out of that sandbox, and leaves this off if anything gets through. Windows asks for your permission once, and the desktop restarts.";
     void Native() {
         if (native.Checked) { Show("Native Windows Commands", "native", "off"); return; }
         if (MessageBox.Show(this, NATIVE, "Let Claude run commands on Windows itself?", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK) Show("Native Windows Commands", "-y", "native", "on");

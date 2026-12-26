@@ -21,7 +21,7 @@ windows\install.cmd
 
 It asks you to confirm your VPN's port. If your PC has no WSL 2 yet, which is Windows' own support for Linux, it asks to install that; Windows then wants your permission and one restart. Everything else it fetches itself, through your VPN, and checks: a small Linux system with Docker, Claude, Claude Code and Chrome. Then it tests the desktop for leaks and puts **Claude Cage** in the Start menu.
 
-Nothing else needs an administrator. Everything is in `%LOCALAPPDATA%\ClaudeCage`. The window and the command are compiled on your PC from the source in [`app`](app), by the C# compiler that is part of Windows. Running a newer version's `install.cmd` upgrades and keeps your files, logins and apps.
+Nothing else needs an administrator, except the [native commands](#native-commands-off-until-you-turn-them-on) if you turn them on. Everything is in `%LOCALAPPDATA%\ClaudeCage`. The window and the command are compiled on your PC from the source in [`app`](app), by the C# compiler that is part of Windows. Running a newer version's `install.cmd` upgrades and keeps your files, logins and apps.
 
 ## Use
 
@@ -36,7 +36,8 @@ Or stay in the terminal (open a new one after installing):
 | `goldcage files` | your files, in Explorer |
 | `goldcage apps` | the apps you added |
 | `goldcage update` | update Claude Desktop, Claude Code, Chrome and the apps you added |
-| `goldcage profile new work` | a second desktop with its own logins, folder and proxy |
+| `goldcage native on` | let Claude run commands on Windows itself |
+| `goldcage profile new work` | a second desktop with its own logins, folder, proxy and identity |
 | `goldcage backup` / `restore FILE` | logins, settings and your app list, in one file. Desktop, Documents, Downloads and Pictures are not in it: they are on the PC |
 | `goldcage help` | everything else |
 
@@ -72,7 +73,18 @@ Two things do not go through your proxy: Windows' own download of WSL, and the q
 
 Programs run on the real processor and can use every core. WSL may use up to half of the PC's memory and gives it back when you stop the desktop; `goldcage tune` raises that. There is no graphics card inside, so web pages with heavy 3D are slow, and picture encoding uses the CPU while things move and next to nothing when they don't.
 
-The macOS version's native commands (`goldcage native`) are not in this one. On a Mac they run in a sandbox that hides who you are; Windows has none that does. Programs in its AppContainer sandbox can still read the PC's permanent ID and name.
+### Native commands (off until you turn them on)
+
+The desktop already uses the real processor, so for speed you do not need these. They are for work that needs Windows itself: .NET, MSBuild, `.exe` files. `goldcage native on` lets Claude run commands there with `hostrun`, in a sandbox that allows the shared folder and your proxy, nothing else. Before switching it on, Claude Cage tries to break out of that sandbox, and leaves it off if anything gets through.
+
+- The sandbox is Windows' own AppContainer in its strictest form, which starts out with no access at all. What ordinary tools need is opened for it from [a short list](app/Doors.cs), so the PC's serial numbers and name, Windows' machine and product IDs, network addresses and account names stay hidden. Windows asks for your permission for that, once.
+- Those commands can see the Windows version, the programs installed for everyone, the processor, the time zone, and servers running on this PC.
+- **Two numbers stay readable, and Windows has no way to hide them:** the drive's volume number and your account's number (its SID, which contains one for this installation of Windows). A program that looks for them can recognise this PC by them until Windows is installed anew. If that matters more than native commands, leave them off; nothing in the desktop can see either.
+- They see the shared folder as drive `W:`.
+- They can use programs that are installed for all users. Claude cannot install any for all users; it can put its own in the shared folder.
+- Git Bash and other MSYS or Cygwin programs do not start in there. Shell scripts are better run in the desktop anyway.
+- `goldcage native gpu on` opens what the graphics card's drivers need. NVIDIA cards tell their own ID number to any program that asks, so Claude Cage insists on this setting if it finds that to be so.
+- `goldcage native trust on` helps if programs fail with certificate errors.
 
 ## If something is wrong
 
@@ -83,11 +95,11 @@ The macOS version's native commands (`goldcage native`) are not in this one. On 
 - **Too big, too small or blurry:** `goldcage config SCALE 1.5`, the same as the display scale in Windows' settings (1, 1.25, 1.5, 1.75 or 2).
 - **Smart App Control blocks it:** that Windows 11 feature refuses programs without a paid signature, and these are made on your PC without one.
 
-Remove it with `goldcage uninstall`. Your shared folder is left alone.
+Remove it with `goldcage uninstall`. It asks before deleting any logins, and leaves your shared folder alone.
 
 ## Different from the original's Windows scripts
 
-- No Docker Desktop, and no `sshd` or open firewall port on the PC. The original installs both and gives Claude an unrestricted shell on Windows by default.
+- No Docker Desktop, and no `sshd` or open firewall port on the PC. The original installs both and gives Claude an unrestricted shell on Windows by default. Here that shell is off, and sandboxed when you turn it on.
 - The network is absent rather than redirected, and your proxy app can stay on 127.0.0.1.
 - Chrome keeps its own sandbox. The window has a password.
 - Not included: wallpapers, and forging the serial numbers of another PC maker. The PC's own never reach the desktop, so there is nothing to forge.
@@ -97,7 +109,8 @@ Remove it with `goldcage uninstall`. Your shared folder is left alone.
 | | |
 |---|---|
 | `install.cmd` | compiles `goldcage.exe` and lets it do the rest |
-| `app/` | the command (`Goldcage.cs`, `Engine.cs`), the Windows end of the pipe (`Relay.cs`) and the window (`Window.cs`) |
+| `app/` | the command (`Goldcage.cs`, `Engine.cs`), the Windows end of the pipe (`Relay.cs`), the window (`Window.cs`) and native commands (`Native.cs` and the files it names) |
+| `desktop/hostrun` | their other end, in the desktop |
 | `engine/engine` | the Linux end of the pipe; starts Docker in a network of its own |
 | `engine.list` | what is downloaded, with checksums |
 | `test/` | what [the workflow](../.github/workflows/windows.yml) runs on a real Windows |

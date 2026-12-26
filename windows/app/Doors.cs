@@ -29,11 +29,11 @@ static class Doors {
         using (var log = new StreamWriter(Log)) {
             Say = s => { log.WriteLine(s); }; Action<string, Action> step = (what, act) => { try { act(); log.WriteLine(what + ": done"); } catch (Exception e) { log.WriteLine(what + ": " + e); bad = true; } };
             step("settings", () => { if (Registry(sid, open) == 0 && open && !Readable(sid)) throw new Exception("none could be changed"); }); step("folders", () => { Folders(sid, open); Tools(sid, open); });
-step("connections within this PC", () => Loopback.Set(sid, open));
+            step("network", () => Network.Close(sid, open));
             int left = 0; step("list", () => { using (var k = Microsoft.Win32.Registry.LocalMachine.CreateSubKey(Known)) { if (open) k.SetValue(sid.Value, ""); else k.DeleteValue(sid.Value, false); left = k.ValueCount; } });
             string copy = Path.Combine(Safe, "goldcage.exe");
             if (open) {
-                step("programs", () => { foreach (string f in new[] { "inside.exe", "node-shim.cjs" }) File.Copy(Path.Combine(Me, f), Path.Combine(Safe, f), true); });
+                step("programs", () => { Directory.CreateDirectory(Path.Combine(Safe, "bin")); foreach (string f in new[] { "inside.exe", @"bin\powershell.exe", "dotnet-shim.dll", "node-shim.cjs" }) File.Copy(Path.Combine(Me, "sandbox", f), Path.Combine(Safe, f), true); });
                 step("devices", () => Devices(sid));
                 step("again after a restart", () => {
                     File.Copy(System.Reflection.Assembly.GetExecutingAssembly().Location, copy, true);
@@ -53,14 +53,14 @@ step("connections within this PC", () => Loopback.Set(sid, open));
         @"SYSTEM\CurrentControlSet\Services\WinSock2\*", @"SYSTEM\CurrentControlSet\Services\Winsock\*", @"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Winsock", @"SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters\Winsock", @"SYSTEM\CurrentControlSet\Services\AFD\Parameters",
         // languages, time zones, encryption methods, certificates
         @"SYSTEM\CurrentControlSet\Control\Nls\*", @"SYSTEM\CurrentControlSet\Control\TimeZoneInformation", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Time Zones\*", @"SYSTEM\CurrentControlSet\Control\Cryptography\*", @"SYSTEM\CurrentControlSet\Control\SecurityProviders\*",
-        @"SOFTWARE\Microsoft\Cryptography\Defaults\*", @"SOFTWARE\Microsoft\Cryptography\OID\*", @"SOFTWARE\Microsoft\SystemCertificates\ROOT\*", @"SOFTWARE\Microsoft\SystemCertificates\AuthRoot\*", @"SOFTWARE\Microsoft\SystemCertificates\CA\*", @"SOFTWARE\Microsoft\SystemCertificates\Disallowed\*",
+        @"SOFTWARE\Microsoft\Cryptography\Defaults\*", @"SOFTWARE\Microsoft\Cryptography\OID\*", @"SOFTWARE\Microsoft\Cryptography\Providers\*", @"SOFTWARE\Microsoft\SystemCertificates\ROOT\*", @"SOFTWARE\Microsoft\SystemCertificates\AuthRoot\*", @"SOFTWARE\Microsoft\SystemCertificates\CA\*", @"SOFTWARE\Microsoft\SystemCertificates\Disallowed\*",
         // where programs, .NET, PowerShell and compilers are
         @"SOFTWARE\Microsoft\Windows\CurrentVersion", @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion", @"SOFTWARE\Microsoft\.NETFramework\*", @"SOFTWARE\WOW6432Node\Microsoft\.NETFramework\*", @"SOFTWARE\Microsoft\NET Framework Setup\*", @"SOFTWARE\Microsoft\Fusion\*", @"SOFTWARE\dotnet\*", @"SOFTWARE\WOW6432Node\dotnet\*",
         @"SOFTWARE\Microsoft\PowerShell\*", @"SOFTWARE\Microsoft\PowerShellCore\*", @"SOFTWARE\Microsoft\MSBuild\*", @"SOFTWARE\Microsoft\Windows Kits\*", @"SOFTWARE\WOW6432Node\Microsoft\Windows Kits\*", @"SOFTWARE\WOW6432Node\Microsoft\Microsoft SDKs\*", @"SOFTWARE\Microsoft\VisualStudio\*", @"SOFTWARE\WOW6432Node\Microsoft\VisualStudio\*",
         @"SOFTWARE\Python\*", @"SOFTWARE\Node.js\*", @"SOFTWARE\GitForWindows", @"SOFTWARE\JavaSoft\*",
         // how the processor and memory are to be used
         @"SYSTEM\CurrentControlSet\Control\Session Manager", @"SYSTEM\CurrentControlSet\Control\Session Manager\Environment", @"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management", @"HARDWARE\DESCRIPTION\System\CentralProcessor\*",
-        @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\*", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\GRE_Initialize", @"SOFTWARE\Policies\Microsoft\Windows\Safer\CodeIdentifiers\*", @"SYSTEM\CurrentControlSet\Control\FileSystem", @"SOFTWARE\Microsoft\Windows\CurrentVersion\SideBySide", @"SOFTWARE\Microsoft\Windows\CurrentVersion\SMI\WinSxs Settings\*", @"SOFTWARE\Microsoft\Windows\CurrentVersion\KnownPackageManagers\*",
+        @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\*", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\GRE_Initialize", @"SOFTWARE\Policies\Microsoft\Windows\Safer\CodeIdentifiers\*", @"SYSTEM\CurrentControlSet\Control\FileSystem", @"SOFTWARE\Microsoft\Windows\CurrentVersion\SideBySide\*", @"SOFTWARE\Classes\Installer\Assemblies\Global", @"SYSTEM\CurrentControlSet\Control\MUI\Settings", @"SYSTEM\CurrentControlSet\Control\Srp\GP\*", @"SOFTWARE\Microsoft\AMSI\*", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Server\*", @"SYSTEM\CurrentControlSet\Control\ProductOptions", @"SYSTEM\CurrentControlSet\Services\EventLog\*", @"SOFTWARE\Microsoft\Windows\CurrentVersion\WSMAN\*", @"SOFTWARE\Policies\Microsoft\Windows\System", @"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\FolderDescriptions\*", @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Explorer\FolderDescriptions\*", @"SOFTWARE\Microsoft\Windows\CurrentVersion\SMI\WinSxs Settings\*", @"SOFTWARE\Microsoft\Windows\CurrentVersion\KnownPackageManagers\*",
         @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Windows", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Console\*", @"SOFTWARE\Microsoft\Command Processor", @"SYSTEM\CurrentControlSet\Control\Lsa", @"SYSTEM\CurrentControlSet\Control\Lsa\FipsAlgorithmPolicy", @"SOFTWARE\Policies\Microsoft\Cryptography\*", @"SOFTWARE\Microsoft\Rpc\SecurityService",
         @"SOFTWARE\Microsoft\Ole", @"SOFTWARE\Microsoft\Rpc", @"SOFTWARE\Microsoft\COM3" };
 
@@ -82,7 +82,8 @@ step("connections within this PC", () => Loopback.Set(sid, open));
         using (k) {
             int size = 0; RegGetKeySecurity(k, 4, null, ref size); var b = new byte[size];
             if (RegGetKeySecurity(k, 4, b, ref size) == 0) { b = Change(b, sid, open ? 0x20019 : 0); if (b != null && RegSetKeySecurity(k, 4, b) == 0) n++; }
-            if (below) for (int i = 0; ; i++) { var name = new System.Text.StringBuilder(256); int length = 256; if (RegEnumKeyEx(k, i, name, ref length, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero) != 0) break; n += Key(path + "\\" + name, true, sid, open); }
+            bool parts = path.EndsWith(@"\SideBySide\Winners");       // of the tens of thousands here, those that programs name: Windows' controls and the C++ libraries
+            if (below) for (int i = 0; ; i++) { var name = new System.Text.StringBuilder(256); int length = 256; if (RegEnumKeyEx(k, i, name, ref length, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero) != 0) break; if (!parts || name.ToString().Contains("_6595b64144ccf1df_") || name.ToString().Contains("_1fc8b3b9a1e18e3b_")) n += Key(path + "\\" + name, true, sid, open); }
         }
         return n;
     }

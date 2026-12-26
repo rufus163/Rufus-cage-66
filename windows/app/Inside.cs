@@ -8,6 +8,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -23,9 +24,25 @@ static class Inside {
         // the rest is for trying to escape, see NativeCommands.cs
         if (a.Length == 1 && a[0] == "search") return Search(Console.In.ReadToEnd().Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries));
         if (a.Length == 1 && a[0] == "clipboard") { if (!OpenClipboard(IntPtr.Zero)) return 1; bool some = EnumClipboardFormats(0) != 0; CloseClipboard(); return some ? 0 : 1; }
+        if (a.Length == 3 && a[0] == "reach") { foreach (string to in a[2].Split(',')) Reach(to, int.Parse(a[1])); Console.WriteLine("tried"); return 0; }
         if (a.Length == 1 && a[0] == "cores") { Console.WriteLine(Environment.ProcessorCount); return 0; }
         return 2;
     }
+    /// Tries to reach an address in two ways. Windows itself has to refuse, at once: an address that only does not answer is not blocked.
+    static void Reach(string to, int port) {
+        var a = IPAddress.Parse(to); bool here = IPAddress.IsLoopback(a);
+        foreach (int p in new[] { port, 80, 53 }) {
+            var r = Connect(a, p); if (r != SocketError.AccessDenied && r != SocketError.NetworkUnreachable && r != SocketError.HostUnreachable && r != SocketError.AddressNotAvailable && !(here && r != SocketError.Success)) Console.WriteLine("REACHED " + to + " port " + p + ": " + r);
+        }
+        if (here) return;
+        using (var s = new Socket(a.AddressFamily, SocketType.Dgram, ProtocolType.Udp)) try { s.SendTo(new byte[1], new IPEndPoint(a, 53)); Console.WriteLine("REACHED " + to + " by UDP"); } catch (SocketException e) { if (e.SocketErrorCode != SocketError.AccessDenied && e.SocketErrorCode != SocketError.NetworkUnreachable && e.SocketErrorCode != SocketError.HostUnreachable && e.SocketErrorCode != SocketError.AddressNotAvailable) Console.WriteLine("REACHED " + to + " by UDP: " + e.SocketErrorCode); }
+    }
+    static SocketError Connect(IPAddress to, int port) {
+        using (var s = new Socket(to.AddressFamily, SocketType.Stream, ProtocolType.Tcp)) try { var t = s.BeginConnect(to, port, null, null); if (!t.AsyncWaitHandle.WaitOne(1500)) return SocketError.TimedOut; s.EndConnect(t); return SocketError.Success; } catch (SocketException e) { return e.SocketErrorCode; }
+    }
+    /// The rules that keep these commands off every network (Network.cs) refuse 127.0.0.2 as well, so that shows whether they are there.
+    static bool Walled() { return Connect(IPAddress.Parse("127.0.0.2"), 9) == SocketError.AccessDenied; }
+
     [DllImport("user32.dll")] static extern bool OpenClipboard(IntPtr window);
     [DllImport("user32.dll")] static extern int EnumClipboardFormats(int after);
     [DllImport("user32.dll")] static extern bool CloseClipboard();
@@ -63,6 +80,7 @@ static class Inside {
     static int Net(int port) {
         var relay = new Relay(Console.OpenStandardOutput(), Console.OpenStandardInput(), true) { Where = p => new IPEndPoint(IPAddress.Loopback, p) };
         var running = relay.Run();
+        if (!Walled()) { relay.SayLog("Windows' rules that keep these commands off your network are missing, so they do not run. Bring them back with: goldcage native on").Wait(); return 1; }
         if (relay.Serve(new[] { port }).Count > 0) { relay.SayLog("port " + port + " is used by another program; choose another with: goldcage config GATEWAY_PORT").Wait(); return 1; }
         relay.SayReady().Wait(); running.Wait(); return 0;
     }

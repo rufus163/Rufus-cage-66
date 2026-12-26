@@ -229,7 +229,7 @@ static class Engine {
                         var taken = new List<int>();
                         if (what == "sync") { relay.Configure(Config()).Wait(); taken = relay.Serve(Profile.All().Select(p => p.Number("DESKTOP_PORT")).Where(x => x > 0).ToList()); }
                         answer = string.Join(" ", new[] { "ready", own }.Concat(taken.Select(x => x.ToString())));
-                        Native n; int port; if (what.StartsWith("native ") && int.TryParse(what.Substring(7), out port)) answer = natives.TryGetValue(port, out n) && n.Ready ? "native ready" : "no";
+                        NativeHost n; int port; if (what.StartsWith("native ") && int.TryParse(what.Substring(7), out port)) answer = natives.TryGetValue(port, out n) && n.Ready ? "native ready" : "no";
                     }
                     new StreamWriter(s) { AutoFlush = true }.WriteLine(answer); s.WaitForPipeDrain();
                 }
@@ -238,17 +238,17 @@ static class Engine {
     }
     /// The only answers to "where does this connection go?": your proxies, and ports of this PC that you opened yourself.
     static Dictionary<int, IPEndPoint> doors = new Dictionary<int, IPEndPoint>();
-    static Dictionary<int, Native> natives = new Dictionary<int, Native>(); static Action<string> log;      // by port, see Native.cs
-    static Action<System.Net.Sockets.TcpClient> Here(int port) { Native n; return natives.TryGetValue(port, out n) ? n.Handle : (Action<System.Net.Sockets.TcpClient>)null; }
+    static Dictionary<int, NativeHost> natives = new Dictionary<int, NativeHost>(); static Action<string> log;      // by port, see Native.cs
+    static Action<System.Net.Sockets.TcpClient> Here(int port) { NativeHost n; return natives.TryGetValue(port, out n) ? n.Handle : (Action<System.Net.Sockets.TcpClient>)null; }
     static IPEndPoint Where(int port) { IPEndPoint there; doors.TryGetValue(port, out there); return there; }
     static string Config() {
         var open = new Dictionary<int, IPEndPoint>(); var all = Profile.All().ToList();
         foreach (var p in all) foreach (int port in p.HostPorts) open[port] = new IPEndPoint(IPAddress.Loopback, port);
         foreach (var p in all) if (p.Number("RELAY_PORT") > 0) open[p.Number("RELAY_PORT")] = new IPEndPoint(p.ProxyIsHere ? IPAddress.Loopback : IPAddress.Parse(p["PROXY_HOST"]), p.Number("PROXY_PORT"));
         doors = open;
-        var on = new Dictionary<int, Native>(); var before = natives;
+        var on = new Dictionary<int, NativeHost>(); var before = natives;
         foreach (var p in all) if (p.Native) {
-            Native n; if (!before.TryGetValue(p.Number("NATIVE_PORT"), out n) || n.Facts != Native.About(p)) { if (n != null) n.Dispose(); n = new Native(p, relay, log); }
+            NativeHost n; if (!before.TryGetValue(p.Number("NATIVE_PORT"), out n) || n.Facts != NativeHost.About(p)) { if (n != null) n.Dispose(); n = new NativeHost(p, relay, log); }
             on[p.Number("NATIVE_PORT")] = n;
         }
         natives = on; foreach (var old in before) if (!on.ContainsKey(old.Key)) old.Value.Dispose();
