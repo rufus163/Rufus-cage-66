@@ -51,6 +51,7 @@ static class P {
   [DllImport("computenetwork.dll", CharSet=CharSet.Unicode)] static extern int HcnCreateNamespace(ref Guid id, string settings, out IntPtr ns, out IntPtr error);
   [DllImport("computenetwork.dll", CharSet=CharSet.Unicode)] static extern int HcnQueryNamespaceProperties(IntPtr ns, string query, out IntPtr properties, out IntPtr error);
   [DllImport("iphlpapi.dll")] static extern int SetJobCompartmentId(IntPtr job, int compartment);
+  [DllImport("iphlpapi.dll")] static extern int ConvertCompartmentGuidToId(ref Guid g, out int id);
   [DllImport("iphlpapi.dll")] static extern int GetJobCompartmentId(IntPtr job);
   [DllImport("iphlpapi.dll")] static extern int SetCurrentThreadCompartmentId(int compartment);
   [DllImport("iphlpapi.dll")] static extern int SetCurrentThreadCompartmentScope(int scope);
@@ -61,7 +62,7 @@ static class P {
   static void Devs() {
     using (var k = Registry.CurrentUser.CreateSubKey(@"Software\ClaudeCageProbe")) { var x = k.GetAccessControl(); x.AddAccessRule(new RegistryAccessRule(box.Sid, RegistryRights.FullControl, InheritanceFlags.ContainerInherit, PropagationFlags.None, AccessControlType.Allow)); k.SetAccessControl(x); }
     var id = Guid.NewGuid(); IntPtr ns, e, props = IntPtr.Zero; int rc = HcnCreateNamespace(ref id, "{\"SchemaVersion\":{\"Major\":2,\"Minor\":0},\"Type\":\"Host\"}", out ns, out e); Console.WriteLine("create namespace " + rc.ToString("x") + " " + Marshal.PtrToStringUni(e)); if (rc != 0) return;
-    rc = HcnQueryNamespaceProperties(ns, "{\"SchemaVersion\":{\"Major\":2,\"Minor\":0}}", out props, out e); string text = Marshal.PtrToStringUni(props); Console.WriteLine("properties " + rc.ToString("x") + " " + text); compartment = int.Parse(Regex.Match(text ?? "", "\"NamespaceId\":(\\d+)").Groups[1].Value);
+    rc = HcnQueryNamespaceProperties(ns, "{\"SchemaVersion\":{\"Major\":2,\"Minor\":0}}", out props, out e); string text = Marshal.PtrToStringUni(props); Console.WriteLine("properties " + rc.ToString("x") + " " + text); var m = Regex.Match(text ?? "", "\"(NamespaceId|CompartmentId)\" *: *(\\d+)"); if (m.Success) compartment = int.Parse(m.Groups[2].Value); else { int c; int rc2 = ConvertCompartmentGuidToId(ref id, out c); Console.WriteLine("by its GUID: " + rc2 + " " + c); compartment = c; }
     job = CreateJobObject(IntPtr.Zero, @"Global\ClaudeCageProbe"); Console.WriteLine("job " + job + ", set " + SetJobCompartmentId(job, compartment) + ", now " + GetJobCompartmentId(job)); File.WriteAllText(share + @"\compartment", compartment.ToString()); }
   static string Said(Func<string> f) { try { return f(); } catch (Exception e) { while (e.InnerException != null) e = e.InnerException; var s = e as System.Net.Sockets.SocketException; return s != null ? s.SocketErrorCode.ToString() : e.GetType().Name + " " + e.Message.Split('\n')[0]; } }
   static int Small() {
