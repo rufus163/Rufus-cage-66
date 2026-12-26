@@ -25,3 +25,10 @@ if [ ! -e "$panel.bin" ]; then
 fi
 
 /usr/local/lib/cage/make-launchers
+
+# From here on, apps that get installed are yours: remember them (see lib/cage/apps). A hook that fails must never stop apt
+/usr/local/lib/cage/apps base
+/usr/local/lib/cage/files base
+a=/usr/local/lib/cage/apps
+echo "DPkg::Pre-Install-Pkgs { \"$a keep || true\"; }; DPkg::Post-Invoke { \"$a save || true\"; };" > /etc/apt/apt.conf.d/90cage-apps
+printf 'pre-invoke=%s dpkg before || true\npost-invoke=%s dpkg after || true\n' "$a" "$a" > /etc/dpkg/dpkg.cfg.d/cage-apps

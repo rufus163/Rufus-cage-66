@@ -19,7 +19,7 @@ COPY keysync/im-keysync.c /src/
 RUN gcc -shared -fPIC -O2 -Wall -Werror -o /src/im-keysync.so /src/im-keysync.c $(pkg-config --cflags --libs gtk+-3.0 x11)
 
 FROM base
-LABEL org.opencontainers.image.title="GoldCage for macOS" \
+LABEL org.opencontainers.image.title="Claude Cage for macOS" \
       org.opencontainers.image.description="Personal macOS version of GoldCage by jidouqie" \
       org.opencontainers.image.source="https://github.com/jidouqie/goldcage" \
       org.opencontainers.image.licenses="PolyForm-Noncommercial-1.0.0"

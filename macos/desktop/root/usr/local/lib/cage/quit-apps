@@ -1,5 +1,6 @@
 #!/bin/bash
-# Lets Chrome and Claude Desktop save and close before the desktop stops, instead of being cut off.
+# Lets Chrome and Claude Desktop save and close before the desktop stops, instead of being cut off. Then keeps your files.
+trap '/usr/local/lib/cage/files keep' EXIT
 names='chrome|chromium|claude-desktop|claude'
 main() { ps -eo pid=,ppid=,user=,comm= | awk -v n="^($names)$" '$3=="abc" && $4 ~ n {c[$1]=$4; p[$1]=$2} END {for (i in c) if (!(p[i] in c)) print i}'; }
 pids="$(main)"; [ -n "$pids" ] || exit 0

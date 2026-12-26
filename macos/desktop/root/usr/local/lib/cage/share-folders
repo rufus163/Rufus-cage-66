@@ -1,0 +1,22 @@
+#!/bin/bash
+# Desktop, Documents, Downloads and Pictures live in the shared folder, so what you save there is on your Mac at once.
+# Folders that already have files in them are copied, compared byte by byte, and only then replaced by a link. The
+# originals are never deleted: they are set aside in ~/.before-sharing.
+H=/config; W=/workspace; end=$((SECONDS + 80))        # a very large folder continues at the next start
+as() { timeout "$((end > SECONDS ? end - SECONDS : 1))" /command/s6-setuidgid abc "$@"; }
+folders="Desktop Documents Downloads Pictures"
+if ! as test -w "$W"; then for d in $folders; do [ -L "$H/$d" ] || as mkdir -p "$H/$d"; done; exit 0; fi
+for d in $folders; do
+  if [ -L "$H/$d" ]; then [ "$(readlink "$H/$d")" != "$W/$d" ] || as mkdir -p "$W/$d"; continue; fi
+  as mkdir -p "$W/$d" || continue
+  if [ -d "$H/$d" ] && ! rmdir "${H:?}/${d:?}" 2>/dev/null; then
+    chown -Rh abc:abc "$H/$d"
+    # another file with the same name on the Mac: leave this folder as it is
+    clash="$(as rsync -rlcn --existing --out-format=%n "$H/$d/" "$W/$d/")" && [ -z "$clash" ] || { echo "[cage] $d stays inside the desktop: the shared folder has other files with the same names"; continue; }
+    as rsync -rlpt "$H/$d/" "$W/$d/" && left="$(as rsync -rlcn --out-format=%n "$H/$d/" "$W/$d/")" && [ -z "$left" ] ||
+      { echo "[cage] $d could not be moved to the shared folder completely; it stays as it was, and the next start goes on"; continue; }
+    mkdir -p "$H/.before-sharing" && [ ! -e "$H/.before-sharing/$d" ] && mv "$H/$d" "$H/.before-sharing/$d" && echo "[cage] $d is now in the shared folder"
+  fi
+  [ -e "$H/$d" ] || { ln -s "$W/$d" "$H/$d"; chown -h abc:abc "$H/$d"; }
+done
+exit 0

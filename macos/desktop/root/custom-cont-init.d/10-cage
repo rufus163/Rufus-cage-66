@@ -24,7 +24,7 @@ for f in /etc/opt/chrome/policies/managed/cage.json /etc/chromium/policies/manag
 done
 
 # --- home folder ---
-mkdir -p "$H/.local/bin" "$H/.config" "$H/Desktop"
+mkdir -p "$H/.local/bin" "$H/.config"
 [ -e "$H/workspace" ] || ln -s /workspace "$H/workspace"
 grep -qs '\.local/bin' "$H/.profile" || echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$H/.profile"
 [ -s "$H/.config/xfce4/terminal/terminalrc" ] || {
@@ -38,7 +38,7 @@ me="$(id -u abc)"
 [ "$(cat "$H/.owner" 2>/dev/null || echo 1000)" = "$me" ] || chown -Rh abc:abc "$H"
 echo "$me" > "$H/.owner"
 # First start only: chown'ing a full profile on every boot would be slow
-for d in .local .local/bin .config .config/xfce4 .config/xfce4/terminal .config/xfce4/terminal/terminalrc Desktop .profile workspace; do
+for d in .local .local/bin .config .config/xfce4 .config/xfce4/terminal .config/xfce4/terminal/terminalrc .profile workspace; do
   [ "$(stat -c %U "$H/$d" 2>/dev/null)" = abc ] || chown -h abc:abc "$H/$d"
 done
 
@@ -48,6 +48,12 @@ if [ ! -x /usr/bin/google-chrome-stable ] && [ ! -e "$H/.config/chromium/NativeM
   ln -s ../google-chrome/NativeMessagingHosts "$H/.config/chromium/NativeMessagingHosts"
   chown abc:abc "$H/.config/google-chrome" "$H/.config/google-chrome/NativeMessagingHosts" "$H/.config/chromium"
 fi
+
+# --- your folders, shared with the Mac ---
+/usr/local/lib/cage/share-folders
+
+# --- package sources you added; the apps themselves follow in the background ---
+/usr/local/lib/cage/apps sources
 
 # --- native Mac commands, if you turned them on ---
 /usr/local/bin/hostrun --refresh-docs >/dev/null 2>&1 || true

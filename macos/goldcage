@@ -5,7 +5,7 @@ set -uo pipefail
 self="$0"; while [ -L "$self" ]; do l="$(readlink "$self")"; case "$l" in /*) self="$l" ;; *) self="$(dirname "$self")/$l" ;; esac; done
 SRC="$(cd "$(dirname "$self")" && pwd -P)"
 ROOT="${GOLDCAGE_HOME:-$HOME/.goldcage}"
-APP="$HOME/Applications/GoldCage.app"
+APP="$HOME/Applications/Claude Cage.app"
 AGENTS="$HOME/Library/LaunchAgents"
 export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.orbstack/bin:/Applications/OrbStack.app/Contents/MacOS/xbin:/Applications/Docker.app/Contents/Resources/bin:/usr/sbin:/sbin"
 
@@ -13,10 +13,12 @@ usage() { cat <<'EOF'
 goldcage setup                 first-time setup (asks for your proxy)
 goldcage open                  start it if needed and open the window
 goldcage start | stop | restart | status
+goldcage files                 your files in Finder: the desktop's Desktop, Documents, Downloads and Pictures
 goldcage claude                Claude Code right here in Terminal, inside the cage, no window needed
 goldcage shell                 a shell inside the cage
 goldcage check                 privacy check: tries to leak, and shows what programs can see
-goldcage update                update Claude Desktop, Claude Code and Chrome
+goldcage update                update Claude Desktop, Claude Code, Chrome and your own apps
+goldcage apps                  the apps you installed yourself; they come back after an update (apps forget NAME: not this one)
 goldcage rebuild               build a fresh image (your data stays)
 goldcage native on | off       let Claude run commands on the Mac itself at full speed, sandboxed
 goldcage native gpu on | off   also allow the GPU and media engine there
@@ -26,7 +28,7 @@ goldcage login on | off        start when you log in to the Mac
 goldcage backup [FILE] | restore FILE
 goldcage profiles | profile new NAME | profile rm NAME
 goldcage logs | uninstall
-goldcage docker ...           Docker commands for GoldCage's own engine
+goldcage docker ...           Docker commands for Claude Cage's own engine
 
 Add -p NAME before a command to use another profile: its own logins, folder, proxy and identity.
 EOF
@@ -64,7 +66,7 @@ free_port() {  # first port from $1 that nothing uses and no profile has claimed
 }
 
 # ---------- engine ----------
-# macOS cannot run containers by itself. If the Mac has OrbStack, Docker Desktop or Colima, that is used. Otherwise GoldCage
+# macOS cannot run containers by itself. If the Mac has OrbStack, Docker Desktop or Colima, that is used. Otherwise Claude Cage
 # keeps a small engine of its own in ~/.goldcage: a Linux machine on Apple's virtualization that sees the shared folders only.
 ENG="$ROOT/engine"; VM="$ROOT/vm"
 own_engine() { [ -x "$ENG/bin/colima" ]; }
@@ -91,7 +93,7 @@ engine_up() {
 own_install() {
   local a=amd64 t chip sum part url f
   if [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then a=arm64; fi
-  step "Setting up GoldCage's own engine (about 150 MB, plus 350 MB for its Linux system)..."
+  step "Setting up Claude Cage's own engine (about 150 MB, plus 350 MB for its Linux system)..."
   mkdir -p "$ROOT"; for t in "$ROOT"/engine-new.*; do [ -d "$t" ] && rm -rf "${t:?}"; done      # an earlier try that failed
   t="$(mktemp -d "$ROOT/engine-new.XXXXXX")" || die "Could not write to $ROOT"
   mkdir -p "$t/bin" "$t/docker/cli-plugins"
@@ -112,7 +114,7 @@ own_install() {
   cp "$SRC/engine.list" "$t/"; [ -d "$ENG" ] && rm -rf "${ENG:?}"
   mv "$t" "$ENG"; use_own
 }
-own_renew() {  # a newer GoldCage can bring newer engine parts; the machine and your data stay
+own_renew() {  # a newer Claude Cage can bring newer engine parts; the machine and your data stay
   own_engine && ! cmp -s "$SRC/engine.list" "$ENG/engine.list" || return 0
   running && docker exec "$(box)" /usr/local/lib/cage/quit-apps 2>/dev/null
   own_colima stop >/dev/null 2>&1; own_install
@@ -266,7 +268,7 @@ EOF
       [ -t 0 ] && read -r -p "Proxy address (e.g. 1080 or socks5://127.0.0.1:1080): " proxy
     fi
   fi
-  [ -n "$proxy" ] || [ $first = 0 ] || die "GoldCage has no way out without a proxy, on purpose. Set one up, then run: goldcage setup --proxy PORT"
+  [ -n "$proxy" ] || [ $first = 0 ] || die "Claude Cage has no way out without a proxy, on purpose. Set one up, then run: goldcage setup --proxy PORT"
   [ -n "$proxy" ] && set_proxy "$proxy"
   proxy_works "$(proxy_url 127.0.0.1)" || die "No answer through $(proxy_url 127.0.0.1). Check that the proxy is running, then run setup again."
 
@@ -312,22 +314,39 @@ cmd_build() {  # [build options]
     die "The build failed. The lines above say why; a slow proxy is the usual reason, and running it again continues where it stopped. What you had before still works."
 }
 
+keep_mine() {  # before the desktop is replaced by a newer one: your files outside the home folder, and which apps you added
+  local c; c="$(docker ps -aq --filter "label=com.docker.compose.project=$PROJ" --filter "label=com.docker.compose.service=desktop" | head -1)"
+  [ -n "$c" ] || return 0
+  if docker cp "$c:/usr/local/lib/cage/files" - >/dev/null 2>&1; then
+    ! running || docker exec "$c" /usr/local/lib/cage/files keep || warn "Some files outside your home folder could not be kept; see above."; return 0
+  fi
+  # made before this was built in: lend it the tools
+  running || dc start >/dev/null 2>&1
+  docker run --rm --network none --entrypoint tar goldcage-desktop -C /usr/local/lib/cage -c apps files base-packages base-sources base-files |
+    docker exec -i "$c" tar -C /usr/local/lib/cage -x 2>/dev/null && docker exec "$c" sh -c 'touch /var/lib/cage-files; cd /usr/local/lib/cage; ./apps save; ./files keep' ||
+    die "Could not save the apps and files you added to the old desktop, so it was left as it is. Try again, or see: goldcage logs"
+}
 cmd_start() {
   need_setup; check_workspace; engine_up
   docker volume inspect "$(get DATA_VOLUME)" >/dev/null 2>&1 || die "Your data volume $(get DATA_VOLUME) is missing. Restore a backup (goldcage restore FILE), or start over with: goldcage docker volume create $(get DATA_VOLUME)"
   image_ok || cmd_build
   proxy_works "$(proxy_url 127.0.0.1)" 5 || warn "Your proxy ($(proxy_url 127.0.0.1)) is not answering. The desktop will start, but stays offline until it does."
   [ "$(get NATIVE)" = on ] && native_agent_start
-  local port n=0; port="$(get DESKTOP_PORT)"
+  local port n=0 back kept; port="$(get DESKTOP_PORT)"
   if ! running; then       # the last stop may only just have let go of it, so look twice
     if port_busy "$port"; then sleep 3; fi
     if port_busy "$port"; then put DESKTOP_PORT "$(free_port $((port + 1)))"; say "Another program uses port $port, so the window now uses $(get DESKTOP_PORT)."; fi
   fi
   if docker run --rm --network none --entrypoint test goldcage-gateway -e /sys/devices/virtual/dmi 2>/dev/null; then HAS_DMI=1; else HAS_DMI=''; fi
+  keep_mine
   dc up -d --no-build --wait --wait-timeout 120 >/dev/null 2>"$P/last-error" || { cat "$P/last-error" >&2; die "It did not start. See: goldcage logs"; }
   until window_ok; do n=$((n + 1)); [ $n -gt 60 ] && die "The desktop runs, but its window does not answer on port $(get DESKTOP_PORT). Try: goldcage restart"; sleep 0.5; done
   docker exec -u abc "$(box)" test -w /workspace || warn "The desktop cannot write to $(get WORKSPACE). If your engine has a list of shared folders, add it there."
   say "Running."
+  back="$(docker exec "$(box)" /usr/local/lib/cage/apps missing 2>/dev/null | paste -sd' ' -)"
+  kept="$(docker exec "$(box)" sh -c 'cd /config; for d in Desktop Documents Downloads Pictures; do [ -L $d ] || printf "$d "; done' 2>/dev/null)"
+  [ -z "$kept" ] || warn "Not moved to the shared folder, so still inside the desktop: $kept(the reason is in: goldcage logs)"
+  [ -n "$back" ] && say "Your own apps are being put back in the background: $back"; return 0
 }
 window_ok() { [ "$(printf 'user = "desktop:%s"\n' "$(get WINDOW_PASSWORD)" | curl -s -K - -m 5 --noproxy '*' -o /dev/null -w '%{http_code}' "http://127.0.0.1:$(get DESKTOP_PORT)/")" = 200 ]; }
 cmd_stop() {
@@ -381,6 +400,7 @@ cmd_config() {
     CAGE_TZ) [ -e "/usr/share/zoneinfo/$2" ] || die "Unknown time zone: $2"; put CAGE_TZ "$2" ;;
     MICROPHONE) case "$2" in true|false) put MICROPHONE "$2" ;; *) die "MICROPHONE is true or false" ;; esac ;;
     WORKSPACE) local old; old="$(get WORKSPACE)"; put WORKSPACE "$2"; ( check_workspace ) || { put WORKSPACE "$old"; exit 1; }
+      [ "$(get WORKSPACE)" = "$old" ] || say "Your files so far are still in $old. Move them over in Finder if you want them in the new folder."
       [ "$(get NATIVE)" = on ] && { native_write; moved=1; } ;;
     NATIVE*|DATA_VOLUME|WINDOW_PASSWORD) die "Change that with its own command (see goldcage help), not here." ;;
     HOST_PORTS) case "$2" in *[!0-9,]*) die "Write ports like 11434 or 11434,5432 (or '' for none)" ;; esac; put HOST_PORTS "$2" ;;
@@ -530,7 +550,7 @@ cmd_backup() {
   ( umask 077; docker run --rm --network none --entrypoint tar -v "$(get DATA_VOLUME):/d:ro" goldcage-desktop -C /d --exclude=./.XDG --exclude=./.cache --exclude=./ssl -czf - . > "$out" ); local rc=$?
   if [ $was = 1 ]; then cmd_start >/dev/null; else KEEP_ENGINE=0; own_down; fi
   [ $rc = 0 ] && gzip -t "$out" 2>/dev/null || die "The backup failed; do not rely on $out"
-  say "Saved $out"; warn "It contains your logins. Keep it somewhere private."
+  say "Saved $out"; say "Desktop, Documents, Downloads and Pictures are not in it: they are on your Mac already, in $(get WORKSPACE)."; warn "It contains your logins. Keep it somewhere private."
 }
 cmd_restore() {
   need_setup; engine_up; KEEP_ENGINE=1; image_ok || cmd_build; local f="${1:-}" v old
@@ -559,7 +579,7 @@ remove_profile() {
 }
 cmd_uninstall() {
   local d p
-  ask "Remove GoldCage: its containers, images, app and start-up items?" || return 1
+  ask "Remove Claude Cage: its containers, images, app and start-up items?" || return 1
   for d in "$ROOT"/profiles/*/; do [ -f "$d/config" ] || continue; p="$(basename "$d")"
     "$SRC/goldcage" -y -p "$p" remove-profile </dev/null; done
   if own_engine; then own_colima stop >/dev/null 2>&1; else docker image rm goldcage-desktop goldcage-gateway >/dev/null 2>&1; fi
@@ -576,10 +596,12 @@ case "$cmd" in
   restart) KEEP_ENGINE=1; cmd_stop; cmd_start ;;
   status) cmd_status ;;
   open) cmd_open ;;
+  files) need_setup; check_workspace; open "$(get WORKSPACE)" ;;
   claude) need_setup; inside -u abc "$(running || cmd_start >/dev/null; box)" cage-shell claude-code "$@" ;;
   shell) need_setup; inside -u abc "$(running || cmd_start >/dev/null; box)" cage-shell "$@" ;;
   check) cmd_check ;;
   update) need_setup; running || cmd_start; docker exec "$(box)" box-update ;;
+  apps) need_setup; running || cmd_start >/dev/null; docker exec "$(box)" /usr/local/lib/cage/apps "${@:-show}" ;;
   rebuild) need_setup; engine_up; cmd_build --pull --no-cache; running && docker exec "$(box)" /usr/local/lib/cage/quit-apps; cmd_start ;;
   upgrade) need_setup; own_renew; engine_up; cmd_build; running && docker exec "$(box)" /usr/local/lib/cage/quit-apps; cmd_start; if [ "$(get NATIVE)" = on ]; then native_agent_stop; YES=1 native_on; fi ;;
   native) cmd_native "$@" ;;

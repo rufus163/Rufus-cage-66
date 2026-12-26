@@ -7,6 +7,8 @@ for v in $(compgen -e); do
   esac
 done
 unset v
+# Apps built on Chrome's engine only use the keyring, and so only remember your login, on a desktop they know by name
+export XDG_CURRENT_DESKTOP="${XDG_CURRENT_DESKTOP:-selkies}"; case ":$XDG_CURRENT_DESKTOP:" in *:GNOME:*) ;; *) XDG_CURRENT_DESKTOP="$XDG_CURRENT_DESKTOP:GNOME" ;; esac
 # The session's DPI already enlarges text; without this GTK would enlarge it a second time on Retina
 [ "${GDK_SCALE:-1}" = 2 ] && export GDK_DPI_SCALE=0.5
 cd /workspace 2>/dev/null || cd /config

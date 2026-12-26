@@ -1,6 +1,8 @@
 #!/bin/bash
 # Stands in for /usr/bin/<name> for Claude Desktop and Chrome and adds the options they need here.
-name="${0##*/}"
+# As `run-app PROGRAM ...` it does the same for other apps built on Chrome's engine (see make-launchers).
+name="${0##*/}"; app="/usr/bin/$name"; [ "$name" = run-app ] && { app="$1"; shift; }
+[ "$name" = run-app ] || export XDG_CURRENT_DESKTOP=selkies    # these are told about the keyring below, and keep their own look
 lang="${LANG%%.*}"; lang="${lang:-en_US}"
 flags=("--lang=${lang/_/-}" --force-webrtc-ip-handling-policy=disable_non_proxied_udp)
 [ "${GDK_SCALE:-1}" != 1 ] && flags+=("--force-device-scale-factor=$GDK_SCALE")
@@ -9,7 +11,8 @@ flags=("--lang=${lang/_/-}" --force-webrtc-ip-handling-policy=disable_non_proxie
 unshare --user --map-root-user --pid --net --fork chroot / /bin/true 2>/dev/null || flags+=(--no-sandbox --test-type)
 
 case "$name" in
+  run-app) ;;
   claude-desktop) flags+=(--password-store=gnome-libsecret) ;;          # keeps you signed in
   *) flags+=(--password-store=basic --no-first-run --no-default-browser-check) ;;
 esac
-exec "/usr/bin/$name" "${flags[@]}" "$@"
+exec "$app" "${flags[@]}" "$@"

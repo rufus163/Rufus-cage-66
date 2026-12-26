@@ -1,12 +1,12 @@
 #!/bin/bash
-# Installs (or upgrades) GoldCage for macOS. Everything goes into ~/.goldcage and ~/Applications; nothing needs sudo.
+# Installs (or upgrades) Claude Cage for macOS. Everything goes into ~/.goldcage and ~/Applications; nothing needs sudo.
 #   bash install.sh [--proxy PORT] [--workspace FOLDER]
 set -euo pipefail
 cd "$(dirname "$0")"
 [ "$(uname -s)" = Darwin ] || { echo "This is for macOS." >&2; exit 1; }
 [ "$(id -u)" != 0 ] || { echo "Please run this without sudo." >&2; exit 1; }
-[ "$(sw_vers -productVersion | cut -d. -f1)" -ge 13 ] || { echo "GoldCage needs macOS 13 or newer." >&2; exit 1; }
-home="${GOLDCAGE_HOME:-$HOME/.goldcage}"; src="$home/src"; app="$HOME/Applications/GoldCage.app"
+[ "$(sw_vers -productVersion | cut -d. -f1)" -ge 13 ] || { echo "Claude Cage needs macOS 13 or newer." >&2; exit 1; }
+home="${GOLDCAGE_HOME:-$HOME/.goldcage}"; src="$home/src"; app="$HOME/Applications/Claude Cage.app"
 mkdir -p "$home"; chmod 700 "$home"
 
 if [ "$(pwd -P)" != "$( [ -d "$src" ] && cd "$src" && pwd -P )" ]; then
@@ -25,8 +25,14 @@ if ! xcode-select -p >/dev/null 2>&1 && [ -t 0 ]; then   # Apple's compiler, for
   until xcode-select -p >/dev/null 2>&1; do if read -r -t 5 _; then break; fi; done
 fi
 if xcode-select -p >/dev/null 2>&1; then
-  echo "Building GoldCage.app..."
-  bash "$src/app/build.sh" "$src/goldcage" "$app" || echo "The app could not be built; the desktop will open in a browser window instead."
+  echo "Building the Claude Cage app..."
+  if bash "$src/app/build.sh" "$src/goldcage" "$app"; then
+    was="$HOME/Applications/GoldCage.app"     # what the app was called before; the desktop itself is not affected
+    if [ -d "$was" ] && [ "$(defaults read "$was/Contents/Info" CFBundleIdentifier 2>/dev/null)" = local.goldcage.app ]; then
+      pkill -u "$(id -u)" -x GoldCage || true
+      mv "$was" "$(mktemp -d)/" && echo "GoldCage is now called Claude Cage. If its old icon is still in your Dock, drag it out and add the new one."
+    fi
+  else echo "The app could not be built; the desktop will open in a browser window instead."; fi
 else
   echo "Apple's command line tools are not installed, so the desktop will open in a browser window for now."
   echo "For the native app: run  xcode-select --install  and then this installer again."

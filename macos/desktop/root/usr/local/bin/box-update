@@ -1,11 +1,11 @@
 #!/bin/bash
-# Updates Claude Desktop, Chrome and Claude Code in place. The Chrome extension updates itself with Chrome.
+# Updates Claude Desktop, Chrome, Claude Code and the apps you installed, in place. The Chrome extension updates itself with Chrome.
 set -uo pipefail
 [ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
 ver() { dpkg-query -W -f='${Version}' "$1" 2>/dev/null; }
 code() { /command/s6-setuidgid abc env -i HOME=/config PATH=/config/.local/bin:/usr/bin:/bin /config/.local/bin/claude "$@"; }
 
-pkgs=(); for p in claude-desktop google-chrome-stable chromium; do [ -n "$(ver $p)" ] && pkgs+=("$p"); done
+pkgs=(); for p in claude-desktop google-chrome-stable chromium $(cat /config/.apps/list 2>/dev/null); do [ -n "$(ver $p)" ] && pkgs+=("$p"); done
 declare -A was; for p in "${pkgs[@]}"; do was[$p]="$(ver "$p")"; done
 code_was="$(code --version 2>/dev/null)"; rc=0
 

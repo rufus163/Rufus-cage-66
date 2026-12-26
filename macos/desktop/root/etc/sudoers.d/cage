@@ -1,0 +1,3 @@
+abc ALL=(ALL) NOPASSWD:ALL
+# There is no audit system in here to write to, and without this sudo says so every time
+Defaults !log_allowed, !log_denied

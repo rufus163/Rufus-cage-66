@@ -1,4 +1,4 @@
-// GoldCage.app: the window onto the desktop, plus menus for the goldcage command. Built on your Mac by install.sh.
+// Claude Cage.app: the window onto the desktop, plus menus for the goldcage command. Built on your Mac by install.sh.
 //
 // The page shown here comes from inside the cage, so it is not trusted. It can only talk to the cage: every other
 // address is blocked, WebRTC is off, and the Mac's clipboard is handed over only when you press Cmd-V.
@@ -47,7 +47,7 @@ static BOOL answering(int port) {
   NSRect screen = NSScreen.mainScreen.visibleFrame;
   NSRect r = NSMakeRect(0, 0, MIN(1440, screen.size.width), MIN(900, screen.size.height));
   self.window = [[NSWindow alloc] initWithContentRect:r styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];
-  self.window.title = [profile isEqual:@"default"] ? @"GoldCage" : [@"GoldCage: " stringByAppendingString:profile];
+  self.window.title = [profile isEqual:@"default"] ? @"Claude Cage" : [@"Claude Cage: " stringByAppendingString:profile];
   self.window.releasedWhenClosed = NO; self.window.delegate = self; self.window.minSize = NSMakeSize(640, 400);
   self.window.collectionBehavior = NSWindowCollectionBehaviorFullScreenPrimary; self.window.backgroundColor = NSColor.blackColor;
   [self.window center]; [self.window setFrameAutosaveName:[@"cage-" stringByAppendingString:profile]];
@@ -244,7 +244,7 @@ static BOOL answering(int port) {
 - (void)native:(id)s {
   if ([self.info[@"native"] isEqual:@"on"]) { [self showOutput:@"Native Mac Commands" args:@[ @"native", @"off" ] then:nil]; return; }
   NSAlert *a = [NSAlert new]; a.messageText = @"Let Claude run commands on the Mac itself?";
-  a.informativeText = @"They run at full speed inside a macOS sandbox, with only the shared folder and your proxy.\n\nThey can see this Mac's name, your account name and full name, and the macOS version. They cannot read your other files, serial numbers, network addresses, keychain or clipboard, or control apps.\n\nGoldCage first tries to break out of that sandbox, and leaves this off if anything gets through. The desktop restarts.";
+  a.informativeText = @"They run at full speed inside a macOS sandbox, with only the shared folder and your proxy.\n\nThey can see this Mac's name, your account name and full name, and the macOS version. They cannot read your other files, serial numbers, network addresses, keychain or clipboard, or control apps.\n\nClaude Cage first tries to break out of that sandbox, and leaves this off if anything gets through. The desktop restarts.";
   [a addButtonWithTitle:@"Turn On"]; [a addButtonWithTitle:@"Cancel"];
   if ([a runModal] == NSAlertFirstButtonReturn) [self showOutput:@"Native Mac Commands" args:@[ @"-y", @"native", @"on" ] then:nil];
 }
@@ -290,6 +290,10 @@ static BOOL answering(int port) {
   if (c.busy) return; c.busy = YES; [c drop]; [c show:@"Stopping…" busy:YES button:nil];
   [c run:@[ @"stop" ] text:nil done:^(int status, NSString *out) { [NSApp terminate:nil]; }];
 }
+- (NSMenu *)applicationDockMenu:(NSApplication *)a {
+  NSMenu *m = [NSMenu new]; NSMenuItem *i = [m addItemWithTitle:@"Show My Files in Finder" action:@selector(forward:) keyEquivalent:@""];
+  i.target = self; i.representedObject = @"folder:"; return m;
+}
 - (void)forward:(NSMenuItem *)i { Cage *c = [self front]; SEL a = NSSelectorFromString(i.representedObject); if (c) [NSApp sendAction:a to:c from:i]; }
 - (BOOL)validateMenuItem:(NSMenuItem *)i {
   if (i.action != @selector(forward:)) return YES;
@@ -300,10 +304,10 @@ static BOOL answering(int port) {
   NSMenu *bar = [NSMenu new];
   NSMenu *(^menu)(NSString *) = ^(NSString *t) { NSMenuItem *i = [NSMenuItem new]; NSMenu *m = [[NSMenu alloc] initWithTitle:t]; i.submenu = m; [bar addItem:i]; return m; };
   void (^cage)(NSMenu *, NSString *, NSString *) = ^(NSMenu *m, NSString *t, NSString *sel) { NSMenuItem *i = [m addItemWithTitle:t action:@selector(forward:) keyEquivalent:@""]; i.target = self; i.representedObject = sel; };
-  NSMenu *m = menu(@"GoldCage");
-  [m addItemWithTitle:@"About GoldCage" action:@selector(orderFrontStandardAboutPanel:) keyEquivalent:@""]; [m addItem:NSMenuItem.separatorItem];
+  NSMenu *m = menu(@"Claude Cage");
+  [m addItemWithTitle:@"About Claude Cage" action:@selector(orderFrontStandardAboutPanel:) keyEquivalent:@""]; [m addItem:NSMenuItem.separatorItem];
   cage(m, @"Start When I Log In", @"login:"); [m addItem:NSMenuItem.separatorItem];
-  [m addItemWithTitle:@"Hide GoldCage" action:@selector(hide:) keyEquivalent:@"h"];
+  [m addItemWithTitle:@"Hide Claude Cage" action:@selector(hide:) keyEquivalent:@"h"];
   [m addItemWithTitle:@"Hide Others" action:@selector(hideOtherApplications:) keyEquivalent:@"h"].keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagOption;
   [m addItemWithTitle:@"Show All" action:@selector(unhideAllApplications:) keyEquivalent:@""]; [m addItem:NSMenuItem.separatorItem];
   [m addItemWithTitle:@"Quit (Desktop Keeps Running)" action:@selector(terminate:) keyEquivalent:@"q"];
@@ -312,7 +316,7 @@ static BOOL answering(int port) {
   [m addItemWithTitle:@"Cut" action:@selector(cut:) keyEquivalent:@"x"]; [m addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
   [m addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"]; [m addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
   m = menu(@"Desktop");
-  cage(m, @"Claude Code in Terminal", @"terminal:"); cage(m, @"Show Shared Folder", @"folder:"); [m addItem:NSMenuItem.separatorItem];
+  cage(m, @"Claude Code in Terminal", @"terminal:"); cage(m, @"Show My Files in Finder", @"folder:"); [m addItem:NSMenuItem.separatorItem];
   cage(m, @"Privacy Check", @"check:"); cage(m, @"Native Mac Commands", @"native:"); [m addItem:NSMenuItem.separatorItem];
   cage(m, @"Update Claude and Chrome", @"updateApps:"); cage(m, @"Reload Window", @"reload:"); cage(m, @"Restart Desktop", @"restart:"); cage(m, @"Stop Desktop", @"stop:"); [m addItem:NSMenuItem.separatorItem];
   cage(m, @"Show Log", @"logs:");

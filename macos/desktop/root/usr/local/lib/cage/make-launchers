@@ -4,6 +4,7 @@ A=/usr/local/share/applications
 for name in claude-desktop google-chrome google-chrome-stable chromium; do
   if [ -x "/usr/bin/$name" ]; then ln -sfn /usr/local/lib/cage/run-app "/usr/local/bin/$name"; else rm -f "/usr/local/bin/$name"; fi
 done
+grep -lsx 'X-Cage=yes' "$A"/*.desktop | xargs -r rm -f
 for f in /usr/share/applications/*.desktop; do
   case "${f##*/}" in
     *[Cc]laude*|google-chrome.desktop|com.google.Chrome.desktop|chromium.desktop)
@@ -12,6 +13,10 @@ for f in /usr/share/applications/*.desktop; do
         printf '[Desktop Entry]\nType=Application\nName=Chromium\nHidden=true\n' > "$A/chromium.desktop"; continue
       fi
       sed -E 's#^(Try)?Exec=/usr/bin/#\1Exec=/usr/local/bin/#; s#^(Try)?Exec=/(opt|usr/lib)/[^ ]*/(claude-desktop|google-chrome)#\1Exec=/usr/local/bin/\3#' "$f" > "$A/${f##*/}" ;;
+    *)  # Your own apps: those built on Chrome's engine (VS Code, Slack, Obsidian...) would be drawn twice too big on Retina
+      p="$(sed -n 's/^Exec="\{0,1\}\([^" ]*\).*/\1/p' "$f" | head -n1)"; real="$(readlink -f "$(command -v -- "$p" 2>/dev/null)" 2>/dev/null)"
+      [ -n "$real" ] && [ -f "${real%/*}/icudtl.dat" ] || continue
+      sed -e "s#^Exec=\(\"\{0,1\}$p\)#Exec=/usr/local/lib/cage/run-app \1#" -e 's/^\[Desktop Entry\]$/&\nX-Cage=yes/' "$f" > "$A/${f##*/}" ;;
   esac
 done
 # Chrome ships the same entry under two names
