@@ -157,7 +157,7 @@ static class Session {
     public static void Mark(SecurityIdentifier sid) {
         Doors.Privilege("SeTcbPrivilege");
         foreach (var x in System.Diagnostics.Process.GetProcessesByName("goldcage")) using (x) {
-            System.Threading.EventWaitHandle answer; try { if (!System.Threading.EventWaitHandle.TryOpenExisting(Question(sid, x.Id), out answer)) continue; } catch (UnauthorizedAccessException) { continue; }
+            System.Threading.EventWaitHandle answer; try { if (!System.Threading.EventWaitHandle.TryOpenExisting(Question(sid, x.Id), EventWaitHandleRights.ReadPermissions | EventWaitHandleRights.Modify, out answer)) continue; } catch (UnauthorizedAccessException) { continue; }
             using (answer) {
                 SafeFileHandle token; if (!OpenProcessToken(x.Handle, 0x8A, out token)) throw new Win32Exception();
                 using (token) using (var who = new WindowsIdentity(token.DangerousGetHandle())) {

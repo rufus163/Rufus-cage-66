@@ -62,7 +62,7 @@ static class Harness {
             var a = k.GetAccessControl(System.Security.AccessControl.AccessControlSections.Access); a.AddAccessRule(new System.Security.AccessControl.RegistryAccessRule(who, System.Security.AccessControl.RegistryRights.ReadKey, System.Security.AccessControl.InheritanceFlags.ContainerInherit, System.Security.AccessControl.PropagationFlags.None, System.Security.AccessControl.AccessControlType.Allow)); k.SetAccessControl(a); Console.WriteLine("opened " + path + ": " + string.Join(" ", k.GetSubKeyNames())); } } catch (Exception e) { Console.WriteLine(path + ": " + e.Message); }
     }
     static void Diagnose() {
-        foreach (string f in new[] { "names.py", "certs.py" }) File.Copy(Path.Combine("windows\\test\\probe", f), Path.Combine(p["WORKSPACE"], f), true);
+        foreach (string f in new[] { "names.py", "certs.py", "leak.ps1", "leaf.pem" }) File.Copy(Path.Combine("windows\\test\\probe", f), Path.Combine(p["WORKSPACE"], f), true);
         var sid = Native.Sid(p); const string C = @"SOFTWARE\Microsoft\SystemCertificates"; Action<string> look = c => { One(c, "words", "python", "certs.py"); One(c, "words", "pwsh", "-NoProfile", "-Command", "(Invoke-WebRequest https://example.com).StatusCode"); };
         One("", "script", "\"C:\\Program Files\\Claude Cage\\inside.exe\" services & reg query HKLM\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters /v Hostname"); One("", "words", "python", "certs.py"); File.WriteAllText(Native.Extra, "lpacIdentityServices lpacCryptoServices"); look("both");
         foreach (string s in new[] { "trust", "TrustedPeople", "TrustedPublisher", "SmartCardRoot", "TrustedDevices", "ClientAuthIssuer", "FlightRoot", "TestSignRoot" }) Open(Microsoft.Win32.Registry.LocalMachine, C + "\\" + s, sid); look("machine's stores");
@@ -71,12 +71,13 @@ static class Harness {
         One("", "words", "powershell", "-NoProfile", "-Command", "(Invoke-WebRequest -UseBasicParsing https://example.com).StatusCode");
         One("", "script", "rmdir /s /q cs 2>NUL & mkdir cs && cd cs && dotnet new console --force >NUL && dotnet add package Humanizer.Core 2>&1 | findstr /i \"error info.*added PackageReference\"");
         File.WriteAllText(Native.Extra, "lpacIdentityServices"); look("identity only"); File.Delete(Native.Extra); look("none");
+        Sniff(); foreach (string c in new[] { "", "lpacCryptoServices", "lpacIdentityServices", "lpacIdentityServices lpacCryptoServices" }) { File.WriteAllText(Native.Extra, c); Say("past the proxy? " + c); One(c, "words", "pwsh", "-NoProfile", "-File", "leak.ps1"); Thread.Sleep(3000); } File.Delete(Native.Extra);
     }
-    static int multicast, packets;
+    static readonly HashSet<string> heard = new HashSet<string>(); static int multicast, packets;
     static void Sniff() {
         var mine = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().SelectMany(n => n.GetIPProperties().UnicastAddresses).Select(x => x.Address).Where(x => x.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(x)).ToList();
         foreach (var m in mine) { var ear = new Socket(AddressFamily.InterNetwork, SocketType.Raw, ProtocolType.IP); try { ear.Bind(new IPEndPoint(m, 0)); ear.IOControl(IOControlCode.ReceiveAll, new byte[] { 1, 0, 0, 0 }, null); } catch (SocketException e) { Say("sniffing " + m + ": " + e.Message); continue; }
-            new Thread(() => { var b = new byte[70000]; while (true) { int n; try { n = ear.Receive(b); } catch { continue; } packets++; if (n > 20 && b[16] == 239 && b[17] == 255 && b[9] == 17 && b[23] == 53) multicast++; } }) { IsBackground = true }.Start(); }
+            new Thread(() => { var b = new byte[70000]; while (true) { int n; try { n = ear.Receive(b); } catch { continue; } packets++; if (n > 20 && b[16] == 239 && b[17] == 255 && b[9] == 17 && b[23] == 53) multicast++; string t = Encoding.ASCII.GetString(b, 0, n); int at = t.IndexOf("cagetest", StringComparison.OrdinalIgnoreCase); if (at > 0) { string w = "HEARD " + (b[9] == 17 ? "udp" : b[9] == 6 ? "tcp" : b[9].ToString()) + " to " + b[16] + "." + b[17] + "." + b[18] + "." + b[19] + ":" + (b[22] * 256 + b[23]) + " " + new string(t.Substring(Math.Max(0, at - 20), Math.Min(70, n - Math.Max(0, at - 20))).Select(c => c < 32 || c > 126 ? '.' : c).ToArray()); lock (heard) if (heard.Add(w)) Say(w); } } }) { IsBackground = true }.Start(); }
         using (var u = new UdpClient(new IPEndPoint(mine[0], 0))) u.Send(new byte[1], 1, new IPEndPoint(IPAddress.Parse("239.255.255.250"), 53)); Thread.Sleep(500); Say("sniffing " + string.Join(" ", mine) + "; one of my own was heard: " + multicast); multicast = 0;
     }
     /// Where in the registry this PC's own numbers are, as an administrator sees it; then tries to read exactly those from inside.
