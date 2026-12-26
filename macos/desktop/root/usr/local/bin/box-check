@@ -1,5 +1,5 @@
 #!/bin/bash
-# Privacy check, run as root so it finds what root could find. Exits 1 if anything is wrong. `goldcage check` runs this.
+# Privacy check, run as root so it finds what root could find. Exits 1 if anything is wrong. `claudecage check` runs this.
 [ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
 bad=0
 ok()   { printf '  \033[32mok\033[0m    %s\n' "$*"; }

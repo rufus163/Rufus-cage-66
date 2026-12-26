@@ -1,9 +1,10 @@
-// Claude Cage.app: the window onto the desktop, plus menus for the goldcage command. Built on your Mac by install.sh.
+// Claude Cage.app: the window onto the desktop, plus menus for the claudecage command. Built on your Mac by install.sh.
 //
 // The page shown here comes from inside the cage, so it is not trusted. It can only talk to the cage: every other
 // address is blocked, WebRTC is off, and the Mac's clipboard is handed over only when you press Cmd-V.
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
+#import <AVFoundation/AVFoundation.h>
 #import <arpa/inet.h>
 #import <sys/socket.h>
 #import <sys/time.h>
@@ -35,7 +36,7 @@ static BOOL answering(int port) {
 @property (strong) NSTextView *outputText;
 @property (strong) NSDictionary<NSString *, NSString *> *info;
 @property (strong) NSTimer *watch;
-@property BOOL live, busy;
+@property BOOL live, busy, declined;
 @property int misses;
 @end
 
@@ -64,7 +65,7 @@ static BOOL answering(int port) {
   return self;
 }
 
-// ---------- the goldcage command ----------
+// ---------- the claudecage command ----------
 - (void)run:(NSArray<NSString *> *)args text:(void (^)(NSString *))text done:(void (^)(int, NSString *))done {
   NSTask *task = [NSTask new]; NSPipe *pipe = [NSPipe pipe];
   task.executableURL = [NSURL fileURLWithPath:@"/bin/bash"];
@@ -135,19 +136,30 @@ static BOOL answering(int port) {
   }];
 }
 - (void)loadWith:(WKContentRuleList *)list {
-  [self drop];
+  [self drop]; self.declined = NO;
   WKWebViewConfiguration *c = [WKWebViewConfiguration new];
   c.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone;
+  [self unlock:c.preferences];
   if ([c.preferences respondsToSelector:NSSelectorFromString(@"_setPeerConnectionEnabled:")]) [c.preferences setValue:@NO forKey:@"peerConnectionEnabled"];
   [c.userContentController addContentRuleList:list];
   [c.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"clipboard"];
   NSString *js = [NSString stringWithContentsOfURL:[NSBundle.mainBundle URLForResource:@"page" withExtension:@"js"] encoding:NSUTF8StringEncoding error:nil];
   js = [js stringByReplacingOccurrencesOfString:@"SCALE" withString:[self.info[@"scale"] isEqual:@"1"] ? @"1" : @"2"];
+  js = [js stringByReplacingOccurrencesOfString:@"WAYLAND" withString:[self.info[@"wayland"] isEqual:@"false"] ? @"false" : @"true"];
   if (js) [c.userContentController addUserScript:[[WKUserScript alloc] initWithSource:js injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:NO]];
   self.web = [[WKWebView alloc] initWithFrame:self.window.contentView.bounds configuration:c];
   self.web.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable; self.web.navigationDelegate = self; self.web.UIDelegate = self; self.web.hidden = YES;
   [self.window.contentView addSubview:self.web positioned:NSWindowBelow relativeTo:self.cover];
   [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:[NSString stringWithFormat:@"http://127.0.0.1:%@/", self.info[@"port"]]] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:20]];
+}
+// WebKit draws pages at about 60 pictures a second even on a 120 Hz screen, unless this preference is off. It has no public
+// name, so look it up, and carry on without it where it is missing.
+- (void)unlock:(WKPreferences *)p {
+  SEL list = NSSelectorFromString(@"_features"), set = NSSelectorFromString(@"_setEnabled:forFeature:");
+  if (![WKPreferences respondsToSelector:list] || ![p respondsToSelector:set]) return;
+  NSArray *all = ((NSArray *(*)(id, SEL))[WKPreferences methodForSelector:list])(WKPreferences.class, list);
+  for (id f in all) if ([f respondsToSelector:@selector(key)] && [[f valueForKey:@"key"] isEqual:@"PreferPageRenderingUpdatesNear60FPSEnabled"])
+    ((void (*)(id, SEL, BOOL, id))[p methodForSelector:set])(p, set, NO, f);
 }
 - (void)drop {
   [self.watch invalidate]; self.watch = nil; self.live = NO; self.misses = 0;
@@ -190,7 +202,29 @@ static BOOL answering(int port) {
   done(ok ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
 }
 - (void)webView:(WKWebView *)w requestMediaCapturePermissionForOrigin:(WKSecurityOrigin *)o initiatedByFrame:(WKFrameInfo *)f type:(WKMediaCaptureType)t decisionHandler:(void (^)(WKPermissionDecision))done {
-  done(t == WKMediaCaptureTypeMicrophone && [self.info[@"microphone"] isEqual:@"true"] ? WKPermissionDecisionGrant : WKPermissionDecisionDeny);
+  if (t != WKMediaCaptureTypeMicrophone || self.declined) { done(WKPermissionDecisionDeny); return; }
+  void (^hear)(BOOL) = ^(BOOL remember) { [self hear:^(BOOL ok) { done(ok ? WKPermissionDecisionGrant : WKPermissionDecisionDeny); if (ok && remember) [self setMicrophone:YES]; }]; };
+  if ([self.info[@"microphone"] isEqual:@"true"]) { hear(NO); return; }
+  NSAlert *a = [NSAlert new]; a.messageText = @"Let the cage use your microphone?";
+  a.informativeText = @"You pressed the microphone button, or a program in the cage wants to listen. Desktop > Microphone turns it off again.";
+  [a addButtonWithTitle:@"Allow"]; [a addButtonWithTitle:@"Don\u2019t Allow"];
+  [a beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse r) {
+    if (r == NSAlertFirstButtonReturn) hear(YES); else { self.declined = YES; done(WKPermissionDecisionDeny); }     // not again until the window is reopened
+  }];
+}
+// macOS asks once by itself; after a no there, only System Settings can change it
+- (void)hear:(void (^)(BOOL))then {
+  [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio completionHandler:^(BOOL granted) { dispatch_async(dispatch_get_main_queue(), ^{
+    then(granted); if (granted) return;
+    self.declined = YES;
+    NSAlert *a = [NSAlert new]; a.messageText = @"macOS is keeping the microphone from Claude Cage";
+    a.informativeText = @"Turn on Claude Cage under System Settings > Privacy & Security > Microphone, then choose Desktop > Microphone.";
+    [a addButtonWithTitle:@"Open System Settings"]; [a addButtonWithTitle:@"Cancel"];
+    if ([a runModal] == NSAlertFirstButtonReturn) [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"]];
+  }); }];
+}
+- (void)setMicrophone:(BOOL)on {
+  [self run:@[ @"config", @"MICROPHONE", on ? @"true" : @"false" ] text:nil done:^(int status, NSString *out) { [self readInfo:^(BOOL ok) { if (ok && self.live && !on) [self load]; }]; }];     // reloading stops what is listening now
 }
 // Something was copied in the cage. Only accepted while you are looking at it.
 - (void)userContentController:(WKUserContentController *)u didReceiveScriptMessage:(WKScriptMessage *)m replyHandler:(void (^)(id, NSString *))reply {
@@ -236,9 +270,13 @@ static BOOL answering(int port) {
 - (void)logs:(id)s { [self showOutput:@"Log" args:@[ @"logs" ] then:nil]; }
 - (void)folder:(id)s { if (self.info[@"folder"]) [NSWorkspace.sharedWorkspace openURL:[NSURL fileURLWithPath:self.info[@"folder"] isDirectory:YES]]; }
 - (void)terminal:(id)s {
-  NSString *f = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"goldcage-%@.command", self.profile]];
+  NSString *f = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"claudecage-%@.command", self.profile]];
   NSString *body = [NSString stringWithFormat:@"#!/bin/bash\nclear; exec '%@' -p %@ claude\n", [command() stringByReplacingOccurrencesOfString:@"'" withString:@"'\\''"], self.profile];
   if ([body writeToFile:f atomically:YES encoding:NSUTF8StringEncoding error:nil] && [NSFileManager.defaultManager setAttributes:@{ NSFilePosixPermissions : @0700 } ofItemAtPath:f error:nil]) [NSWorkspace.sharedWorkspace openURL:[NSURL fileURLWithPath:f]];
+}
+- (void)microphone:(id)s {
+  if ([self.info[@"microphone"] isEqual:@"true"]) { [self setMicrophone:NO]; return; }
+  self.declined = NO; [self hear:^(BOOL ok) { if (ok) [self setMicrophone:YES]; }];
 }
 - (void)login:(id)s { [self run:@[ @"login", [self.info[@"login"] isEqual:@"on"] ? @"off" : @"on" ] text:nil done:^(int status, NSString *out) { [self readInfo:^(BOOL ok) {}]; }]; }
 - (void)native:(id)s {
@@ -250,6 +288,7 @@ static BOOL answering(int port) {
 }
 - (BOOL)validateMenuItem:(NSMenuItem *)i {
   if (i.action == @selector(native:)) i.state = [self.info[@"native"] isEqual:@"on"] ? NSControlStateValueOn : NSControlStateValueOff;
+  if (i.action == @selector(microphone:)) i.state = [self.info[@"microphone"] isEqual:@"true"] ? NSControlStateValueOn : NSControlStateValueOff;
   if (i.action == @selector(login:)) i.state = [self.info[@"login"] isEqual:@"on"] ? NSControlStateValueOn : NSControlStateValueOff;
   return self.info != nil && !self.busy;
 }
@@ -317,7 +356,7 @@ static BOOL answering(int port) {
   [m addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"]; [m addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
   m = menu(@"Desktop");
   cage(m, @"Claude Code in Terminal", @"terminal:"); cage(m, @"Show My Files in Finder", @"folder:"); [m addItem:NSMenuItem.separatorItem];
-  cage(m, @"Privacy Check", @"check:"); cage(m, @"Native Mac Commands", @"native:"); [m addItem:NSMenuItem.separatorItem];
+  cage(m, @"Privacy Check", @"check:"); cage(m, @"Microphone", @"microphone:"); cage(m, @"Native Mac Commands", @"native:"); [m addItem:NSMenuItem.separatorItem];
   cage(m, @"Update Claude and Chrome", @"updateApps:"); cage(m, @"Reload Window", @"reload:"); cage(m, @"Restart Desktop", @"restart:"); cage(m, @"Stop Desktop", @"stop:"); [m addItem:NSMenuItem.separatorItem];
   cage(m, @"Show Log", @"logs:");
   m = menu(@"Window");
@@ -330,6 +369,8 @@ static BOOL answering(int port) {
 
 int main(void) {
   @autoreleasepool {
+    // Holding a key down repeats it, as on a PC, instead of offering accents (hold Option for those)
+    [NSUserDefaults.standardUserDefaults registerDefaults:@{ @"ApplePressAndHoldEnabled" : @NO }];
     static App *app; app = [App new];
     [NSApplication sharedApplication].delegate = app; [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular]; [NSApp run];
   }

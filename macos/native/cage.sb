@@ -65,7 +65,7 @@
   (sysctl-name "vm.loadavg") (sysctl-name "vm.swapusage"))
 (allow sysctl-write (sysctl-name "kern.tcsm_enable"))
 
-; --- GPU and media engine (opt-in: `goldcage native gpu on`)
+; --- GPU and media engine (opt-in: `claudecage native gpu on`)
 (when (equal? (param "GPU") "on")
   (allow iokit-open
     (iokit-connection "IOAccelerator")

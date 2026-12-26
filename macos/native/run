@@ -3,13 +3,13 @@
 # It runs the requested command inside cage.sb with a clean environment. (macOS bash 3.2)
 #   @run <id> <script>   run a zsh script          @kill <id>   stop one
 here="$(cd "$(dirname "$0")" && pwd)"
-# WORKSPACE GATEWAY GPU TRUSTD CAGE_TZ, written by `goldcage native on`
+# WORKSPACE GATEWAY GPU TRUSTD CAGE_TZ, written by `claudecage native on`
 . "$here/settings"
 req="${SSH_ORIGINAL_COMMAND:-}"
 running="$here/running"; mkdir -p "$running"
 
 verb="${req%% *}"; rest="${req#* }"; id="${rest%%[!0-9a-f]*}"; script="${rest#"$id"}"; script="${script# }"
-[ "${#id}" = 16 ] || { echo "goldcage: bad request" >&2; exit 125; }
+[ "${#id}" = 16 ] || { echo "claudecage: bad request" >&2; exit 125; }
 pidfile="$running/$id"
 
 if [ "$verb" = "@kill" ]; then
@@ -17,7 +17,7 @@ if [ "$verb" = "@kill" ]; then
   case "$pg" in ''|0|1|*[!0-9]*) exit 0 ;; esac
   kill -TERM -- "-$pg" 2>/dev/null; sleep 2; kill -KILL -- "-$pg" 2>/dev/null; exit 0
 fi
-[ "$verb" = "@run" ] || { echo "goldcage: bad request" >&2; exit 125; }
+[ "$verb" = "@run" ] || { echo "claudecage: bad request" >&2; exit 125; }
 
 home="$WORKSPACE/.mac/home"; tmp="$WORKSPACE/.mac/tmp"; mkdir -p "$home" "$tmp"
 proxy="http://127.0.0.1:$GATEWAY"

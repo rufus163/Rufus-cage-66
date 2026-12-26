@@ -1,4 +1,4 @@
-# GoldCage for macOS. Started by the `goldcage` command, which fills in the values; see README.md.
+# GoldCage for macOS. Started by the `claudecage` command, which fills in the values; see README.md.
 #
 #   gateway   owns the network: firewall + sing-box. The only way out is your proxy.
 #   desktop   Claude Desktop, Claude Code and Chrome. Has no network of its own, only the gateway's.
@@ -47,11 +47,12 @@ services:
       LANG: ${CAGE_LANG:-en_US.UTF-8}
       LC_ALL: ${CAGE_LANG:-en_US.UTF-8}
       TITLE: Desktop
+      SELKIES_WAYLAND: "${WAYLAND:-true}"     # false: the older X11, if an app does not get along with it (claudecage config SMOOTH off)
       CUSTOM_USER: desktop
       PASSWORD: ${WINDOW_PASSWORD:?}
       GDK_SCALE: ${SCALE:-2}
       SELKIES_SCALING_DPI: ${DPI:-192}
-      SELKIES_MICROPHONE_ENABLED: ${MICROPHONE:-false}
+      SELKIES_MICROPHONE_ENABLED: "${MIC:-false}"
       SELKIES_MICROPHONE_ON_START: demand
     volumes:
       - data:/config

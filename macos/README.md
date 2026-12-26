@@ -2,7 +2,7 @@
 
 Claude Desktop, Claude Code and Chrome (with the Claude extension) in a sealed desktop on your Mac. Everything inside reaches the internet only through your proxy, and sees a made-up computer instead of yours.
 
-A macOS version of [jidouqie/goldcage](https://github.com/jidouqie/goldcage). The app is called Claude Cage; its Terminal command is still `goldcage`.
+A macOS version of [jidouqie/goldcage](https://github.com/jidouqie/goldcage). The Terminal command is `claudecage`; its old name, `goldcage`, keeps working where you had it.
 
 ## You need
 
@@ -19,7 +19,7 @@ Connect your VPN, then:
 bash install.sh
 ```
 
-It asks you to confirm your VPN's port and, if they are missing, to install Apple's command line tools. Everything else it fetches itself, through your VPN: a small container engine, Claude, Claude Code and Chrome. Then it tests the desktop for leaks and puts **Claude Cage** in `~/Applications`. No sudo. Running a newer version's `install.sh` upgrades and keeps your files, logins and apps.
+It asks you to confirm your VPN's port and, if they are missing, to install Apple's command line tools. Everything else it fetches itself, through your VPN: a small container engine, Claude, Claude Code and Chrome. Then it tests the desktop for leaks and puts **Claude Cage** in your Applications folder (the one in your home folder if your account may not change the main one). No sudo. The download can go to the Trash afterwards; leave the hidden folder `~/.goldcage` alone, it holds everything. Running a newer version's `install.sh` upgrades and keeps your files, logins and apps.
 
 macOS cannot run containers by itself, which is what the engine is for: a small Linux machine on Apple's own virtualization, kept in `~/.goldcage`. It sees the shared folder and nothing else of yours. If you already have OrbStack, Docker Desktop or Colima, Claude Cage uses that instead.
 
@@ -27,19 +27,21 @@ macOS cannot run containers by itself, which is what the engine is for: a small 
 
 Open **Claude Cage**. Mac shortcuts work inside: Cmd-C, Cmd-V, Cmd-T, Cmd-W. Closing the window stops the video stream; your apps keep running. The Desktop menu has the rest.
 
+**Microphone:** off until you allow it. Press the microphone button at the side of the window, or let a program such as Claude's voice input ask, and choose Allow. Asked for by a program, it listens only while that program records; switched on with the button, until you press it again. The window has to be open, also for Claude Code in your own Terminal. **Desktop > Microphone** turns it off again.
+
 Or stay in Terminal:
 
 | | |
 |---|---|
-| `goldcage claude` | Claude Code in your own Terminal, running inside the cage |
-| `goldcage check` | try to leak, and show what programs can see |
-| `goldcage files` | your files, in Finder |
-| `goldcage apps` | the apps you added |
-| `goldcage update` | update Claude Desktop, Claude Code, Chrome and the apps you added |
-| `goldcage native on` | let Claude use the Mac itself for heavy work |
-| `goldcage profile new work` | a second desktop with its own logins, folder, proxy and identity |
-| `goldcage backup` / `restore FILE` | logins, settings and your app list, in one file. Desktop, Documents, Downloads and Pictures are not in it: they are on the Mac |
-| `goldcage help` | everything else |
+| `claudecage claude` | Claude Code in your own Terminal, running inside the cage |
+| `claudecage check` | try to leak, and show what programs can see |
+| `claudecage files` | your files, in Finder |
+| `claudecage apps` | the apps you added |
+| `claudecage update` | update Claude Desktop, Claude Code, Chrome and the apps you added |
+| `claudecage native on` | let Claude use the Mac itself for heavy work |
+| `claudecage profile new work` | a second desktop with its own logins, folder, proxy and identity |
+| `claudecage backup` / `restore FILE` | logins, settings and your app list, in one file. Desktop, Documents, Downloads and Pictures are not in it: they are on the Mac |
+| `claudecage help` | everything else |
 
 ### Your files
 
@@ -56,7 +58,7 @@ Install what you like in the desktop's terminal: `sudo apt update`, then `sudo a
 An update replaces the Linux system, then brings back what is yours:
 
 - **Logins** and settings of Claude, Claude Code, Chrome and your own apps, as well as everything in the home folder.
-- **Apps** installed with `apt` or `dpkg`, with the package sources you added. They are downloaded again in the background after the first start. `goldcage apps` lists them, and `goldcage apps forget NAME` drops one that no longer exists.
+- **Apps** installed with `apt` or `dpkg`, with the package sources you added. They are downloaded again in the background after the first start. `claudecage apps` lists them, and `claudecage apps forget NAME` drops one that no longer exists.
 - **Files** anywhere else, such as `/opt`, `/usr/local` or a folder of your own like `/data`.
 
 Not kept: `/tmp`, changes to system settings in `/etc`, and databases of server programs in `/var/lib`.
@@ -68,32 +70,33 @@ Not kept: `/tmp`, changes to system settings in `/etc`, and databases of server 
 - **Your network.** The desktop cannot reach your router, other devices, or anything running on the Mac.
 - **The window.** It has a random password and listens only on this Mac. The page in it cannot contact any other address, and it receives your clipboard only when you press Cmd-V.
 
-Some things still show: that it is Linux in a container, the number of cores and amount of memory, on Apple silicon that the processor is Apple's, and whatever you type or sign in to. With Claude Cage's own engine or Colima, files also carry your Mac's user number, usually 501, which hints at a Mac but is the same on most of them. Your account, payment details and habits are yours to manage. To match the time zone and language to your proxy's location: `goldcage config CAGE_TZ Europe/Berlin`, `goldcage config CAGE_LANG de_DE.UTF-8`.
+Some things still show: that it is Linux in a container, the number of cores and amount of memory, on Apple silicon that the processor is Apple's, and whatever you type or sign in to. With Claude Cage's own engine or Colima, files also carry your Mac's user number, usually 501, which hints at a Mac but is the same on most of them. Your account, payment details and habits are yours to manage. To match the time zone and language to your proxy's location: `claudecage config CAGE_TZ Europe/Berlin`, `claudecage config CAGE_LANG de_DE.UTF-8`.
 
 With Claude Cage's own engine, every download goes through your proxy, and the engine has a second firewall of its own: from the first moment of its start it can reach your Mac, where the proxy is, and nothing else. (That second one is left out if you use a proxy on another machine by its name rather than its number.) OrbStack, Docker Desktop and Colima fetch the base images over the Mac's normal connection; the software installed on top still comes through your proxy.
 
 ## Speed
 
-Programs run on the real processor (Apple silicon stays arm64), can use every core, and get memory when they need it. The built-in engine may use up to half of the Mac's memory, and gives it back when you stop the desktop; `goldcage tune` raises that to three quarters. There is no emulated graphics card, so web pages with heavy 3D are slow, and picture encoding uses the CPU while things move and next to nothing when they don't.
+Scrolling follows your fingers directly, and the picture keeps pace with your screen, up to 120 times a second. Programs run on the real processor (Apple silicon stays arm64), can use every core, and get memory when they need it. The built-in engine may use up to half of the Mac's memory, and gives it back when you stop the desktop; `claudecage tune` raises that to three quarters. There is no emulated graphics card, so web pages with heavy 3D are slow, and picture encoding uses the CPU while things move and next to nothing when they don't.
 
 ### Native commands (off until you turn them on)
 
-`goldcage native on` lets Claude run builds, tests and scripts directly on macOS, with no virtual machine in between. They run in a macOS sandbox that allows the shared folder and your proxy, nothing else. Before switching it on, Claude Cage tries to break out of that sandbox, and leaves it off if anything gets through.
+`claudecage native on` lets Claude run builds, tests and scripts directly on macOS, with no virtual machine in between. They run in a macOS sandbox that allows the shared folder and your proxy, nothing else. Before switching it on, Claude Cage tries to break out of that sandbox, and leaves it off if anything gets through.
 
 - Those commands can see the Mac's name, your account name and full name, and the macOS version. If that matters more than speed, leave it off.
 - Install tools such as Homebrew packages yourself, from Terminal. Claude can use them but not add them.
 - `/tmp` is closed; programs use `$TMPDIR`.
-- `goldcage native gpu on` adds the GPU and media engine.
-- `goldcage native trust on` helps if Go or Swift programs fail with certificate errors.
+- `claudecage native gpu on` adds the GPU and media engine.
+- `claudecage native trust on` helps if Go or Swift programs fail with certificate errors.
 
 ## If something is wrong
 
-- **No internet inside:** `goldcage status` says whether the proxy answers. Changed ports? `goldcage config PROXY 7890`.
-- **Does not start:** `goldcage logs`. If the engine itself will not start, its log is `~/.goldcage/engine.log`.
-- **A web app in the desktop needs something on your Mac**, such as a local model on port 11434: `goldcage config HOST_PORTS 11434`. That opens only this port.
-- **Blurry or too big on an ordinary monitor:** `goldcage config SCALE 1`.
+- **No internet inside:** `claudecage status` says whether the proxy answers. Changed ports? `claudecage config PROXY 7890`.
+- **Does not start:** `claudecage logs`. If the engine itself will not start, its log is `~/.goldcage/engine.log`.
+- **A web app in the desktop needs something on your Mac**, such as a local model on port 11434: `claudecage config HOST_PORTS 11434`. That opens only this port.
+- **An app looks or behaves oddly:** `claudecage config SMOOTH off` goes back to Linux's older display system, with less fluid scrolling. `on` returns.
+- **Blurry or too big on an ordinary monitor:** `claudecage config SCALE 1`.
 
-Remove it with `goldcage uninstall`. Your shared folder is left alone.
+Remove it with `claudecage uninstall`. Your shared folder is left alone.
 
 ## Different from the original
 

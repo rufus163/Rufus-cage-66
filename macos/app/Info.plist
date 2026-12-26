@@ -7,12 +7,12 @@
 <key>CFBundleExecutable</key><string>ClaudeCage</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.1</string>
-<key>CFBundleVersion</key><string>2</string>
+<key>CFBundleShortVersionString</key><string>1.2</string>
+<key>CFBundleVersion</key><string>3</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSPrincipalClass</key><string>NSApplication</string>
-<key>NSMicrophoneUsageDescription</key><string>Only used if you turned the microphone on for the desktop (goldcage config MICROPHONE true).</string>
+<key>NSMicrophoneUsageDescription</key><string>For programs in the cage that listen, such as voice input. Only while Desktop > Microphone is on.</string>
 <!-- The window only ever opens the desktop on this Mac, over plain http on 127.0.0.1; main.m blocks every other address. -->
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/><key>NSAllowsArbitraryLoadsInWebContent</key><true/></dict>
 <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>local.goldcage.app</string><key>CFBundleURLSchemes</key><array><string>goldcage</string></array></dict></array>

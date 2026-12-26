@@ -2,7 +2,7 @@
 # Last build step. Kept as a script so the tests can run the very same thing.
 set -euo pipefail
 
-chmod 755 /custom-cont-init.d/* /custom-services.d/* /usr/local/bin/* /usr/local/lib/cage/* /defaults/startwm.sh
+chmod 755 /custom-cont-init.d/* /custom-services.d/* /usr/local/bin/* /usr/local/lib/cage/* /defaults/startwm.sh /defaults/startwm_wayland.sh
 chmod 440 /etc/sudoers.d/cage
 
 if [ -f /tmp/im-keysync.so ]; then

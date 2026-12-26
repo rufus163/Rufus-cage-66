@@ -30,7 +30,7 @@ RUN set -eux; \
     apt-get update; \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       ca-certificates curl gnupg sudo locales tzdata procps jq git ripgrep openssh-client \
-      gnome-keyring libsecret-1-0 libsecret-tools xfce4-terminal socat x11-xserver-utils \
+      gnome-keyring libsecret-1-0 libsecret-tools xfce4-terminal socat x11-xserver-utils sox libsox-fmt-pulse \
       fonts-noto-cjk fonts-noto-color-emoji libgtk-3-0t64 libgtk-3-bin; \
     curl -fsSL --retry 3 -o /usr/share/keyrings/claude-desktop.asc https://downloads.claude.ai/claude-desktop/key.asc; \
     gpg --show-keys --with-colons /usr/share/keyrings/claude-desktop.asc | grep -q "fpr:::::::::${CLAUDE_SIGNER}:"; \
