@@ -81,6 +81,7 @@ class Native {
     public static string[] Capabilities = { "lpacInstrumentation", "lpacCom", "privateNetworkClientServer" };
 
     static Started Launch(Sandbox box, Profile p, SafeHandle[] stdio, IntPtr console, params string[] words) {
+        Session.Marked(box.Sid);
         for (int left = 3; ; left--) {
             var net = Network.Mine(box.Sid);
             try { return box.Start(Run.Quote(new[] { Path.Combine(Doors.Safe, "inside.exe") }.Concat(words)), Environment.SystemDirectory, Surroundings(p), stdio, console, true, net, Rights(p)); }

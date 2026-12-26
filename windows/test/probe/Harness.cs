@@ -57,22 +57,20 @@ static class Harness {
         using (var k = Microsoft.Win32.Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Claude Cage\Try\" + name)) k.SetValue("told", name);
         using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Claude Cage\Try\" + name, Microsoft.Win32.RegistryKeyPermissionCheck.ReadWriteSubTree, System.Security.AccessControl.RegistryRights.ChangePermissions)) { IntPtr sd; if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, 1, out sd, IntPtr.Zero)) { Console.WriteLine(name + ": bad rule, " + Marshal.GetLastWin32Error()); return; } int rc = RegSetKeySecurity(k.Handle, 4, sd); if (rc != 0) Console.WriteLine(name + ": " + rc); }
     }
+    static void Open(Microsoft.Win32.RegistryKey root, string path, System.Security.Principal.SecurityIdentifier who) {
+        try { using (var k = root.OpenSubKey(path, Microsoft.Win32.RegistryKeyPermissionCheck.ReadWriteSubTree, System.Security.AccessControl.RegistryRights.ReadKey | System.Security.AccessControl.RegistryRights.ChangePermissions)) { if (k == null) { Console.WriteLine("none: " + path); return; }
+            var a = k.GetAccessControl(System.Security.AccessControl.AccessControlSections.Access); a.AddAccessRule(new System.Security.AccessControl.RegistryAccessRule(who, System.Security.AccessControl.RegistryRights.ReadKey, System.Security.AccessControl.InheritanceFlags.ContainerInherit, System.Security.AccessControl.PropagationFlags.None, System.Security.AccessControl.AccessControlType.Allow)); k.SetAccessControl(a); Console.WriteLine("opened " + path + ": " + string.Join(" ", k.GetSubKeyNames())); } } catch (Exception e) { Console.WriteLine(path + ": " + e.Message); }
+    }
     static void Diagnose() {
-        foreach (string f in new[] { "names.py", "ntlm.ps1" }) File.Copy(Path.Combine("windows\\test\\probe", f), Path.Combine(p["WORKSPACE"], f), true);
-        string pkg = Native.Sid(p).Value, cap; { IntPtr c = Sandbox.Capability("claudeCage"); cap = new System.Security.Principal.SecurityIdentifier(c).Value; }
-        string rest = "(A;;KA;;;BA)(A;;KA;;;SY)(A;;KR;;;WD)(A;;KR;;;" + pkg + ")";
-        Lock("open", "D:" + rest); Lock("memberPackage", "D:(XD;;KR;;;WD;(Member_of {SID(" + pkg + ")}))" + rest); Lock("memberCapability", "D:(XD;;KR;;;WD;(Member_of {SID(" + cap + ")}))" + rest); Lock("plainCapability", "D:(D;;KR;;;" + cap + ")" + rest); Lock("plainPackage", "D:(D;;KR;;;" + pkg + ")" + rest);
-        Lock("attribute", "D:(XD;;KR;;;WD;(Exists CLAUDECAGE://BOX))" + rest); Lock("lpac", "D:(XD;;KR;;;WD;(Exists WIN://NOALLAPPPKG))" + rest);
-        string all = "for %a in (open memberPackage memberCapability plainCapability plainPackage attribute lpac) do @reg query \"HKLM\\SOFTWARE\\Claude Cage\\Try\\%a\" /v told 2>&1 | findstr /i \"told denied unable\"";
-        File.WriteAllText(Native.Extra, "plain claudeCage"); One("plain", "script", all);
-        Run.Get(Run.Info(Run.System32("schtasks.exe"), "/create", "/f", "/tn", "cage-mark", "/sc", "once", "/st", "00:00", "/ru", "SYSTEM", "/tr", "cmd /c \"" + Assembly.GetExecutingAssembly().Location + "\" mark > C:\\Users\\Public\\mark.txt 2>&1")); var t = Run.Get(Run.Info(Run.System32("schtasks.exe"), "/run", "/tn", "cage-mark")); Thread.Sleep(4000); Console.WriteLine(t.Text + t.Errors + File.ReadAllText("C:\\Users\\Public\\mark.txt"));
-        One("plain, marked", "script", all); Run.Get(Run.Info(Run.System32("reg.exe"), "query", "HKLM\\SOFTWARE\\Claude Cage\\Try\\attribute")); try { using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Claude Cage\Try\attribute")) Console.WriteLine("here, marked too: " + k.GetValue("told")); } catch (Exception e) { Console.WriteLine("here, marked too: " + e.Message); }
-        foreach (string c in new[] { "plain", "plain lpacIdentityServices", "plain lpacIdentityServices lpacCryptoServices" }) {
-            File.WriteAllText(Native.Extra, c); Tls(c); One(c, "words", "pwsh", "-NoProfile", "-File", "ntlm.ps1"); if (c == "plain") continue; One(c, "words", "python", "names.py");
-            One(c, "words", "powershell", "-NoProfile", "-Command", "(Invoke-WebRequest -UseBasicParsing https://example.com).StatusCode");
-            One(c, "script", "rmdir /s /q cs 2>NUL & mkdir cs && cd cs && dotnet new console --force >NUL && dotnet add package Humanizer.Core 2>&1 | findstr /i \"error info.*added PackageReference\"");
-        }
-        File.Delete(Native.Extra); One("", "script", "pip download --no-deps -d w six 2>&1");
+        foreach (string f in new[] { "names.py", "certs.py" }) File.Copy(Path.Combine("windows\\test\\probe", f), Path.Combine(p["WORKSPACE"], f), true);
+        var sid = Native.Sid(p); const string C = @"SOFTWARE\Microsoft\SystemCertificates"; Action<string> look = c => { One(c, "words", "python", "certs.py"); One(c, "words", "pwsh", "-NoProfile", "-Command", "(Invoke-WebRequest https://example.com).StatusCode"); };
+        One("", "script", "\"C:\\Program Files\\Claude Cage\\inside.exe\" services & reg query HKLM\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters /v Hostname"); One("", "words", "python", "certs.py"); File.WriteAllText(Native.Extra, "lpacIdentityServices lpacCryptoServices"); look("both");
+        foreach (string s in new[] { "trust", "TrustedPeople", "TrustedPublisher", "SmartCardRoot", "TrustedDevices", "ClientAuthIssuer", "FlightRoot", "TestSignRoot" }) Open(Microsoft.Win32.Registry.LocalMachine, C + "\\" + s, sid); look("machine's stores");
+        foreach (string s in new[] { "Root", "CA", "trust", "Disallowed", "TrustedPeople", "TrustedPublisher", "SmartCardRoot" }) Open(Microsoft.Win32.Registry.CurrentUser, C + "\\" + s, sid); look("user's stores");
+        foreach (string s in new[] { "" }) { Open(Microsoft.Win32.Registry.LocalMachine, C, sid); Open(Microsoft.Win32.Registry.CurrentUser, C, sid); Open(Microsoft.Win32.Registry.CurrentUser, @"Software\Policies\Microsoft\SystemCertificates", sid); } look("all stores");
+        One("", "words", "powershell", "-NoProfile", "-Command", "(Invoke-WebRequest -UseBasicParsing https://example.com).StatusCode");
+        One("", "script", "rmdir /s /q cs 2>NUL & mkdir cs && cd cs && dotnet new console --force >NUL && dotnet add package Humanizer.Core 2>&1 | findstr /i \"error info.*added PackageReference\"");
+        File.WriteAllText(Native.Extra, "lpacIdentityServices"); look("identity only"); File.Delete(Native.Extra); look("none");
     }
     static int multicast, packets;
     static void Sniff() {

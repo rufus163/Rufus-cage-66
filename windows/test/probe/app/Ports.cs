@@ -1,7 +1,7 @@
 // Windows' own services have ports that programs on this PC talk to them through. Ten or so are open to every sandbox with a network,
 // even one with nothing in it, and some of those services then act on the real network for it: the DNS service sends questions to all
 // devices at home, the DHCP one asks the router, another tells the names of your networks. This closes them to one sandbox, by its mark
-// (see Token in Sandbox.cs). Windows has no list of such ports by name to change, so this finds them where they are: in the services.
+// (see Session.Mark in Sandbox.cs). Windows has no list of such ports by name to change, so this finds them where they are: in the services.
 // Lasts until the service or Windows restarts, so it is done again whenever native commands start, and inside.exe does not run
 // anything while the DNS service answers it. As SYSTEM.
 using System;
@@ -16,7 +16,7 @@ static class Ports {
     static readonly string[] Networks = { "S-1-15-3-1", "S-1-15-3-2", "S-1-15-3-3" };        // the three permissions to use a network
     public static string Only = ""; public static readonly SortedDictionary<string, string> Seen = new SortedDictionary<string, string>();
     /// Returns the names of those it closed now, or opened again.
-    public static List<string> Shut(SecurityIdentifier mark, bool on) {
+    public static List<string> Shut(SecurityIdentifier sid, bool on) {
         var changed = new List<string>(); Doors.Privilege("SeDebugPrivilege"); var kinds = new Dictionary<int, bool>(); var seen = new HashSet<long>(); int n = 1 << 22, need; IntPtr all = Marshal.AllocHGlobal(n);
         try {
             while (NtQuerySystemInformation(64, all, n, out need) == unchecked((int)0xC0000004)) { Marshal.FreeHGlobal(all); n = Math.Max(n * 2, need + (1 << 20)); all = Marshal.AllocHGlobal(n); }
@@ -30,7 +30,7 @@ static class Ports {
                     string name = Text(h, 1); if (string.IsNullOrEmpty(name) ) continue;
                     int size; GetKernelObjectSecurity(h, 4, null, 0, out size); var b = new byte[size]; if (size == 0 || !GetKernelObjectSecurity(h, 4, b, size, out size)) continue;
                     Seen[name] = new RawSecurityDescriptor(b, 0).GetSddlForm(AccessControlSections.Access); var acl = new RawSecurityDescriptor(b, 0).DiscretionaryAcl; if (!name.Contains(Only)) continue; if (acl == null || !acl.OfType<CommonAce>().Any(a => Networks.Contains(a.SecurityIdentifier.Value))) continue;
-                    b = Doors.Change(b, mark, on ? 0x1F0001 : 0, true); if (b != null && SetKernelObjectSecurity(h, 4, b)) changed.Add(name);
+                    b = Doors.Change(b, sid, on ? 0x1F0001 : 0, true); if (b != null && SetKernelObjectSecurity(h, 4, b)) changed.Add(name);
                 }
             }
             if (process != null) process.Dispose(); return changed;

@@ -21,7 +21,7 @@ static class Doors {
 
     public static int Do(string[] a) {
         if (a.Length == 1 && a[0] == "again") {
-            using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(Known)) if (k != null) foreach (string id in k.GetValueNames()) try { var one = new SecurityIdentifier(id); Close(one, true); Devices(one); Network.Make(one); Ports.Shut(Sandbox.Mark(one), true); } catch (Exception e) { File.WriteAllText(Path.Combine(Safe, "again.txt"), DateTime.Now + " " + e); }
+            using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(Known)) if (k != null) foreach (string id in k.GetValueNames()) try { var one = new SecurityIdentifier(id); Close(one, true); Devices(one); Network.Make(one); Ports.Shut(one, true); Session.Mark(one); } catch (Exception e) { File.WriteAllText(Path.Combine(Safe, "again.txt"), DateTime.Now + " " + e); }
             return 0;
         }
         SecurityIdentifier sid; if (a.Length != 2 || (a[0] != "open" && a[0] != "close") || !a[1].StartsWith("S-1-15-2-", StringComparison.Ordinal) || a[1].Split('-').Length != 11) return 2;
@@ -29,7 +29,7 @@ static class Doors {
         using (var log = new StreamWriter(Log)) {
             Say = s => { log.WriteLine(s); }; Action<string, Action> step = (what, act) => { var time = Stopwatch.StartNew(); try { act(); log.WriteLine(what + ", " + time.ElapsedMilliseconds / 1000 + " s: done"); } catch (Exception e) { log.WriteLine(what + ": " + e); bad = true; } };
             step("settings", () => { if (Registry(sid, open) == 0 && open && !Readable(sid)) throw new Exception("none could be changed"); }); step("folders", () => { Folders(sid, open); Tools(sid, open); });
-            if (!open) { step("network", () => Network.Remove(sid)); step("services", () => Ports.Shut(Sandbox.Mark(sid), false)); }
+            if (!open) { step("network", () => Network.Remove(sid)); step("services", () => Ports.Shut(sid, false)); }
             int left = 0; step("list", () => { using (var k = Microsoft.Win32.Registry.LocalMachine.CreateSubKey(Known)) { if (open) k.SetValue(sid.Value, ""); else k.DeleteValue(sid.Value, false); left = k.ValueCount; } });
             string copy = Path.Combine(Safe, "goldcage.exe");
             if (open) {
@@ -92,12 +92,14 @@ static class Doors {
         foreach (string s in Settings) { var time = Stopwatch.StartNew(); int one = Key(s.TrimEnd('*').TrimEnd('\\'), s.EndsWith("*"), sid, open); n += one; if (time.ElapsedMilliseconds > 2000) Say(s + ": " + one + " settings in " + time.ElapsedMilliseconds / 1000 + " s"); }
         return n + Close(sid, open);
     }
-    static int Close(SecurityIdentifier sid, bool on) { return Shut.Sum(s => Key(s, true, Sandbox.Mark(sid), on, true)); }
+    static int Close(SecurityIdentifier sid, bool on) { return Shut.Sum(s => Key(s, true, sid, on, true)); }
+    static bool Tells(byte[] b) { return new[] { System.Text.Encoding.ASCII, System.Text.Encoding.Unicode }.Any(e => Enumerable.Range(0, 2).Any(i => e.GetString(b, i, b.Length - i).IndexOf(Environment.MachineName, StringComparison.OrdinalIgnoreCase) >= 0)); }
     public static int Key(string path, bool below, SecurityIdentifier sid, bool open, bool shut = false) {
         if (shut && Settings.Any(s => path.Equals(s.TrimEnd('*').TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))) return 0;
         SafeRegistryHandle k; if (RegOpenKeyEx((IntPtr)unchecked((int)0x80000002), path, 4, 0x60119, out k) != 0) return 0;     // as a backup program: some keys belong to Windows' installer
         int n = 0;
         using (k) {
+            if (open && !shut && path.Contains(@"\Certificates\")) { var made = Microsoft.Win32.RegistryKey.FromHandle(k).GetValue("Blob") as byte[]; if (made != null && Tells(made)) open = false; }      // Hyper-V and others make one in this PC's name
             int size = 0; RegGetKeySecurity(k, 4, null, ref size); var b = new byte[size];
             if (RegGetKeySecurity(k, 4, b, ref size) == 0) { b = Change(b, sid, !open ? 0 : !shut ? 0x20019 : path.EndsWith(@"\Parameters\Interfaces") ? 8 : 0xF003F, shut, open && shut ? 0xF003F : 0); if (b != null && RegSetKeySecurity(k, 4, b) == 0) n++; }
             bool parts = path.EndsWith(@"\SideBySide\Winners");       // of the tens of thousands here, those that programs name: Windows' controls and the C++ libraries
@@ -109,10 +111,10 @@ static class Doors {
     /// made there later. Null if that is how they are already.
     public static byte[] Change(byte[] was, SecurityIdentifier sid, int access, bool refuse = false, int below = 0) {
         var sd = new RawSecurityDescriptor(was, 0); var acl = sd.DiscretionaryAcl; if (acl == null) return null;
-        for (int i = acl.Count - 1; i >= 0; i--) { var a = acl[i] as CommonAce; if (a != null && a.SecurityIdentifier == sid && (refuse || (a.AceFlags & AceFlags.Inherited) == 0)) acl.RemoveAce(i); }
+        for (int i = acl.Count - 1; i >= 0; i--) { var a = acl[i] as CommonAce; if (refuse ? Session.Refuses(acl[i], sid) : a != null && a.SecurityIdentifier == sid && (a.AceFlags & AceFlags.Inherited) == 0) acl.RemoveAce(i); }
         int at = 0; while (!refuse && at < acl.Count && (acl[at].AceFlags & AceFlags.Inherited) == 0) at++;
-        if (access != 0) acl.InsertAce(at, new CommonAce(AceFlags.None, refuse ? AceQualifier.AccessDenied : AceQualifier.AccessAllowed, access, sid, false, null));
-        if (below != 0) acl.InsertAce(0, new CommonAce(AceFlags.ContainerInherit | AceFlags.InheritOnly, AceQualifier.AccessDenied, below, sid, false, null));
+        if (access != 0) acl.InsertAce(at, refuse ? Session.Refuse(sid, access, AceFlags.None) : new CommonAce(AceFlags.None, AceQualifier.AccessAllowed, access, sid, false, null));
+        if (below != 0) acl.InsertAce(0, Session.Refuse(sid, below, AceFlags.ContainerInherit | AceFlags.InheritOnly));
         var b = new byte[sd.BinaryLength]; sd.GetBinaryForm(b, 0); return b.SequenceEqual(was) ? null : b;
     }
 
