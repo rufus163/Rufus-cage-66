@@ -25,7 +25,7 @@ static class Inside {
         if (a.Length == 1 && a[0] == "search") return Search(Console.In.ReadToEnd().Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries));
         if (a.Length == 1 && a[0] == "clipboard") { if (!OpenClipboard(IntPtr.Zero)) return 1; bool some = EnumClipboardFormats(0) != 0; CloseClipboard(); return some ? 0 : 1; }
         if (a.Length == 3 && a[0] == "reach") { foreach (string to in a[2].Split(',')) Reach(to, int.Parse(a[1])); Console.WriteLine("tried"); return 0; }
-        if (a.Length == 1 && a[0] == "services") { foreach (string s in new[] { "DNSResolver", "dhcpcsvc", "dhcpcsvc6", "nlaapi", "lsasspirpc", "lsacap", "LSARPC_ENDPOINT", "lsapolicylookup", "samss lpc", "protected_storage", "SidKey Local End Point", "keysvc" }) { int rc = Answers(s); if (true) Console.WriteLine("REACHED " + s + ": " + rc.ToString("x")); } Console.WriteLine("tried"); return 0; }
+        if (a.Length == 1 && a[0] == "services") { foreach (string s in new[] { "DNSResolver", "dhcpcsvc", "dhcpcsvc6", "nlaapi" }) { int rc = Answers(s); if (rc != Refused && rc != Missing) Console.WriteLine("REACHED " + s + ": " + rc.ToString("x")); } Console.WriteLine("tried"); return 0; }
         if (a.Length == 1 && a[0] == "cores") { Console.WriteLine(Environment.ProcessorCount); return 0; }
         return 2;
     }

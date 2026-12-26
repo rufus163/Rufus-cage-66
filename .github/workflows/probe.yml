@@ -16,7 +16,7 @@ jobs:
           & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:library /out:$env:RUNNER_TEMP\hook.dll windows\test\probe\shim\Shims.cs
           & "$env:RUNNER_TEMP\probe.exe" "$env:RUNNER_TEMP\inside.exe"; exit 0
   native:
-    strategy: { fail-fast: false, matrix: { part: [ full, user ] } }
+    strategy: { fail-fast: false, matrix: { part: [ admin ] } }
     runs-on: windows-2025
     timeout-minutes: 14
     env: { GOLDCAGE_ALLOW_ADMIN: '1', ONLY: '1' }

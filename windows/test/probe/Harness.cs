@@ -63,17 +63,13 @@ static class Harness {
             var a = k.GetAccessControl(System.Security.AccessControl.AccessControlSections.Access); a.AddAccessRule(new System.Security.AccessControl.RegistryAccessRule(who, System.Security.AccessControl.RegistryRights.ReadKey, System.Security.AccessControl.InheritanceFlags.ContainerInherit, System.Security.AccessControl.PropagationFlags.None, System.Security.AccessControl.AccessControlType.Allow)); k.SetAccessControl(a); Console.WriteLine("opened " + path + ": " + string.Join(" ", k.GetSubKeyNames())); } } catch (Exception e) { Console.WriteLine(path + ": " + e.Message); }
     }
     static void Diagnose() {
-        foreach (string f in new[] { "names.py", "certs.py", "leak.ps1", "leaf.pem" }) File.Copy(Path.Combine("windows\\test\\probe", f), Path.Combine(p["WORKSPACE"], f), true);
-        var sid = Native.Sid(p); const string C = @"SOFTWARE\Microsoft\SystemCertificates"; Action<string> look = c => { One(c, "words", "python", "certs.py"); One(c, "words", "pwsh", "-NoProfile", "-Command", "(Invoke-WebRequest https://example.com).StatusCode"); };
-        One("", "script", "\"C:\\Program Files\\Claude Cage\\inside.exe\" services & reg query HKLM\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters /v Hostname"); One("", "words", "python", "certs.py"); File.WriteAllText(Native.Extra, "lpacIdentityServices lpacCryptoServices"); look("both");
-        foreach (string s in new[] { "trust", "TrustedPeople", "TrustedPublisher", "SmartCardRoot", "TrustedDevices", "ClientAuthIssuer", "FlightRoot", "TestSignRoot" }) Open(Microsoft.Win32.Registry.LocalMachine, C + "\\" + s, sid); look("machine's stores");
-        foreach (string s in new[] { "Root", "CA", "trust", "Disallowed", "TrustedPeople", "TrustedPublisher", "SmartCardRoot" }) Open(Microsoft.Win32.Registry.CurrentUser, C + "\\" + s, sid); look("user's stores");
-        foreach (string s in new[] { "" }) { Open(Microsoft.Win32.Registry.LocalMachine, C, sid); Open(Microsoft.Win32.Registry.CurrentUser, C, sid); Open(Microsoft.Win32.Registry.CurrentUser, @"Software\Policies\Microsoft\SystemCertificates", sid); } look("all stores");
-        One("", "words", "powershell", "-NoProfile", "-Command", "(Invoke-WebRequest -UseBasicParsing https://example.com).StatusCode");
-        One("", "script", "rmdir /s /q cs 2>NUL & mkdir cs && cd cs && dotnet new console --force >NUL && dotnet add package Humanizer.Core 2>&1 | findstr /i \"error info.*added PackageReference\"");
-        File.WriteAllText(Native.Extra, "lpacIdentityServices"); look("identity only"); File.Delete(Native.Extra); look("none");
-        Sniff(); foreach (string c in new[] { "", "lpacCryptoServices", "lpacIdentityServices", "lpacIdentityServices lpacCryptoServices" }) { File.WriteAllText(Native.Extra, c); Say("past the proxy? " + c); One(c, "words", "pwsh", "-NoProfile", "-File", "leak.ps1"); Thread.Sleep(3000); } File.Delete(Native.Extra);
+        foreach (string f in new[] { "names.py", "certs.py" }) File.Copy(Path.Combine("windows\\test\\probe", f), Path.Combine(p["WORKSPACE"], f), true);
+        LookIn2(); One("", "words", "python", "certs.py"); One("", "words", "python", "-c", "import ssl,urllib.request as u;print(len(ssl.create_default_context().get_ca_certs()),u.urlopen('https://example.com').status)");
+        p["NATIVE_TRUST"] = "on"; One("trust", "words", "pwsh", "-NoProfile", "-Command", "(Invoke-WebRequest https://example.com).StatusCode"); One("trust", "words", "powershell", "-NoProfile", "-Command", "(Invoke-WebRequest -UseBasicParsing https://example.com).StatusCode");
+        One("trust", "script", "rmdir /s /q cs 2>NUL & mkdir cs && cd cs && dotnet new console --force >NUL && dotnet add package Humanizer.Core 2>&1 | findstr /i \"error info.*added PackageReference\"");
+        Say("test with trust: " + Call("NativeTest")); p["NATIVE_TRUST"] = "off"; Say("test: " + Call("NativeTest"));
     }
+    static void LookIn2() { One("", "script", "reg query HKLM\\SYSTEM\\CurrentControlSet\\Services\\EventLog\\State & reg query HKLM\\SYSTEM\\CurrentControlSet\\Services\\EventLog | findstr /c:System"); }
     static readonly HashSet<string> heard = new HashSet<string>(); static int multicast, packets;
     static void Sniff() {
         var mine = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().SelectMany(n => n.GetIPProperties().UnicastAddresses).Select(x => x.Address).Where(x => x.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(x)).ToList();

@@ -166,7 +166,7 @@ static partial class Goldcage {
         // 4. and the things that have to work
         yes("files in the shared folder can be written", "echo hi> .windows\\selftest&& find \"hi\" .windows\\selftest && del .windows\\selftest"); yes("throwing output away works", "echo x> NUL");
         attempt("all " + Environment.ProcessorCount + " CPU cores are available", () => { string n = Native.TryInside(p, 20, "cores").Line; return n == Environment.ProcessorCount.ToString() ? null : "CPU cores: " + n + " of " + Environment.ProcessorCount; });
-        yes("the internet works through the proxy", "curl.exe -sf -m 15 -o NUL http://example.com || curl.exe -sf -m 15 -o NUL http://www.microsoft.com");        // http: see TRUST
+        yes("the internet works through the proxy", "curl.exe -sfp -m 15 -o NUL http://example.com || curl.exe -sfp -m 15 -o NUL http://www.microsoft.com");        // http: see TRUST
 
         foreach (var t in all) if (t.Value.Result == null) ok(t.Key); else fail(t.Value.Result);
         server.Stop(); if (visitors > 0) fail("a server of this PC had " + visitors + " visitor(s) from the sandbox");
