@@ -16,7 +16,7 @@ jobs:
           & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:library /out:$env:RUNNER_TEMP\hook.dll windows\test\probe\shim\Shims.cs
           & "$env:RUNNER_TEMP\probe.exe" "$env:RUNNER_TEMP\inside.exe"; exit 0
   native:
-    strategy: { fail-fast: false, matrix: { part: [ admin ] } }
+    strategy: { fail-fast: false, matrix: { part: [ admin, user ] } }
     runs-on: windows-2025
     timeout-minutes: 14
     env: { GOLDCAGE_ALLOW_ADMIN: '1', ONLY: '1' }
@@ -37,6 +37,6 @@ jobs:
           $cred = New-Object PSCredential('cageuser', $sec); icacls $d /grant 'cageuser:(OI)(CI)RX' /q | Out-Null
           if ('${{ matrix.part }}' -eq 'admin') { & "$d\goldcage.exe"; "exit $LASTEXITCODE"; exit 0 }
           mkdir C:\out -Force | Out-Null; icacls C:\out /grant 'cageuser:(OI)(CI)M' /q | Out-Null; $env:CAGE_PROFILE = 'second'; & "$d\goldcage.exe" sid | Tee-Object -Variable sid; & "$d\goldcage.exe" doors open "$sid".Trim(); "doors for the user: $LASTEXITCODE"
-          Set-Content C:\out\go.cmd "@set CAGE_PROFILE=second`r`n@set GOLDCAGE_HOME=C:\out\home`r`n@$d\goldcage.exe"; $u = Start-Process cmd.exe '/c C:\out\go.cmd' -LoadUserProfile -Credential $cred -WorkingDirectory C:\out -PassThru -RedirectStandardOutput C:\out\o.txt -RedirectStandardError C:\out\e.txt; if (-not $u.WaitForExit(170000)) { 'too long'; $u.Kill() }
+          Set-Content C:\out\go.cmd "@set CAGE_PROFILE=second`r`n@set ONLY=`r`n@set GOLDCAGE_HOME=C:\out\home`r`n@$d\goldcage.exe"; $u = Start-Process cmd.exe '/c C:\out\go.cmd' -LoadUserProfile -Credential $cred -WorkingDirectory C:\out -PassThru -RedirectStandardOutput C:\out\o.txt -RedirectStandardError C:\out\e.txt; if (-not $u.WaitForExit(170000)) { 'too long'; $u.Kill() }
           Get-Content C:\out\o.txt, C:\out\e.txt; Get-Content "$env:RUNNER_TEMP\proxy.log" | Group-Object | Format-Table Count, Name
           Get-Content 'C:\Program Files\Claude Cage\again.txt' -ErrorAction SilentlyContinue; exit 0

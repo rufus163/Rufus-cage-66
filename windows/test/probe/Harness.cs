@@ -40,11 +40,12 @@ static class Harness {
     }
     static void Diagnose() {
         foreach (string f in new[] { "names.py", "ntlm.ps1" }) File.Copy(Path.Combine("windows\\test\\probe", f), Path.Combine(p["WORKSPACE"], f), true);
-        var had = Native.Capabilities; Ports.Only = "nothing at all"; Ports.Shut(Sandbox.Mark(Native.Sid(p)), true); Ports.Only = ""; foreach (var x in Ports.Seen.Where(x => System.Text.RegularExpressions.Regex.IsMatch(x.Key, "lsa|LSA|sam|protected|security|SidKey|audit|LRPC|crypt|key", System.Text.RegularExpressions.RegexOptions.IgnoreCase))) Console.WriteLine("PORT " + x.Key + " " + x.Value);
-        foreach (int way in new[] { 2, 0 }) foreach (string c in new[] { "", "lpacIdentityServices", "lpacIdentityServices lpacCryptoServices", "enterpriseAuthentication", "lpacIdentityServices enterpriseAuthentication" }) {
-            Sandbox.Without = way; Native.Capabilities = had.Concat(c.Split(' ').Where(x => x != "")).ToArray(); string note = (way == 0 ? "strict, " : "plain, ") + c; One(note, "script", "\"C:\\Program Files\\Claude Cage\\inside.exe\" services"); Tls(note); One(note, "words", "python", "names.py"); if (c.StartsWith("lpacI")) One(note, "words", "pwsh", "-NoProfile", "-File", "ntlm.ps1");
+        foreach (string c in new[] { "", "lpacCryptoServices", "lpacIdentityServices", "lpacIdentityServices lpacCryptoServices", "lpacIdentityServices lpacCryptoServices enterpriseAuthentication" }) {
+            File.WriteAllText(Native.Extra, c); One(c, "script", "\"C:\\Program Files\\Claude Cage\\inside.exe\" services"); Tls(c); One(c, "words", "python", "names.py"); One(c, "words", "pwsh", "-NoProfile", "-File", "ntlm.ps1"); One(c, "script", "whoami & whoami /user");
+            One(c, "words", "powershell", "-NoProfile", "-Command", "(Invoke-WebRequest -UseBasicParsing https://example.com).StatusCode");
+            One(c, "script", "rmdir /s /q cs 2>NUL & mkdir cs && cd cs && dotnet new console --force >NUL && dotnet add package Humanizer.Core 2>&1 | findstr /i \"error info.*added PackageReference\"");
         }
-        Sandbox.Without = 0; Native.Capabilities = had;
+        File.Delete(Native.Extra); One("", "script", "pip download --no-deps -d w six 2>&1"); One("", "words", "python", "-c", "import http.server as h,threading,urllib.request as u; s=h.HTTPServer(('localhost',0),h.SimpleHTTPRequestHandler); threading.Thread(target=s.serve_forever,daemon=True).start(); print(u.urlopen('http://localhost:%d/names.py'%s.server_port).status)");
     }
     static int multicast, packets;
     static void Sniff() {

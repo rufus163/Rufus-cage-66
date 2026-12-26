@@ -73,7 +73,8 @@ class Native {
         if (p["NATIVE_GPU"] != "on") e["CUDA_VISIBLE_DEVICES"] = e["HIP_VISIBLE_DEVICES"] = "-1";
         return e;
     }
-    static string[] Rights(Profile p) { return Capabilities.Concat(p["NATIVE_TRUST"] == "on" ? new[] { "lpacCryptoServices" } : new string[0]).ToArray(); }
+    public const string Extra = @"C:\Users\Public\cage-extra.txt";
+    static string[] Rights(Profile p) { return Capabilities.Concat(File.Exists(Extra) ? File.ReadAllText(Extra).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries) : new string[0]).Concat(p["NATIVE_TRUST"] == "on" ? new[] { "lpacCryptoServices" } : new string[0]).ToArray(); }
     /// PowerShell does not start without the first, nor .NET 11 without the second, and without the third Windows allows not even
     /// 127.0.0.1. There is nothing else on its network, see Network.cs.
     public static string[] Capabilities = { "lpacInstrumentation", "lpacCom", "privateNetworkClientServer" };

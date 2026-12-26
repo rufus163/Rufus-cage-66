@@ -13,15 +13,18 @@ using Microsoft.Win32.SafeHandles;
 class Sandbox {
     // ---------- who the programs are ----------
     public readonly SecurityIdentifier Sid;
-    /// Creates the identity on first use. It belongs to your account and needs no administrator.
+    static readonly Dictionary<string, SecurityIdentifier> known = new Dictionary<string, SecurityIdentifier>();
+    /// Creates the identity on first use. It belongs to your account and needs no administrator. One at a time: Windows fails when two do it at once.
     public Sandbox(string name) {
-        IntPtr sid;
-        int rc = CreateAppContainerProfile(name, "Claude Cage", "Commands that Claude runs on Windows", null, 0, out sid);
-        if (rc == unchecked((int)0x800700B7)) rc = DeriveAppContainerSidFromAppContainerName(name, out sid);
-        if (rc != 0) throw new Win32Exception(rc);
-        Sid = new SecurityIdentifier(sid); FreeSid(sid);
+        lock (known) if (!known.TryGetValue(name, out Sid)) {
+            IntPtr sid;
+            int rc = CreateAppContainerProfile(name, "Claude Cage", "Commands that Claude runs on Windows", null, 0, out sid);
+            if (rc == unchecked((int)0x800700B7)) rc = DeriveAppContainerSidFromAppContainerName(name, out sid);
+            if (rc != 0) throw new Win32Exception(rc);
+            known[name] = Sid = new SecurityIdentifier(sid); FreeSid(sid);
+        }
     }
-    public static void Forget(string name) { DeleteAppContainerProfile(name); }
+    public static void Forget(string name) { lock (known) known.Remove(name); DeleteAppContainerProfile(name); }
 
     public static IntPtr Capability(string name) {
         if (name.StartsWith("S-1-")) { var s = new SecurityIdentifier(name); var b = new byte[s.BinaryLength]; s.GetBinaryForm(b, 0); IntPtr p = Marshal.AllocHGlobal(b.Length); Marshal.Copy(b, 0, p, b.Length); return p; }

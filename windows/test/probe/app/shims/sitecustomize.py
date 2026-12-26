@@ -42,11 +42,34 @@ for _name in ("connect", "connect_ex", "bind", "sendto"):
     _wrap_method(_name)
 
 
-# pip and many others ask Windows where to keep things with "platformdirs", and take "you may not know that" for a crash. The
-# environment variables say it as well, and platformdirs can use those. So whenever a copy of it is loaded, it does.
-class _Folders:
+# Some modules take "you may not know that" for a crash. Whenever one of them is loaded, that is put right.
+def _folders(module):       # pip and many others ask Windows where to keep things. The environment variables say it as well
+    if hasattr(module, "get_win_folder_from_env_vars"):
+        module.get_win_folder = module.get_win_folder_from_env_vars
+
+
+def _types(module):         # Python's own web server asks Windows' settings which kinds of files there are. It knows the usual ones itself
+    real = module.MimeTypes.read_windows_registry
+
+    def read_windows_registry(self, strict=True):
+        try:
+            real(self, strict)
+        except OSError:
+            pass
+    module.MimeTypes.read_windows_registry = read_windows_registry
+
+
+def _pip(module):           # pip asks Windows whether a certificate is good. It also brings its own list, and uses that without this
+    if hasattr(module, "_create_truststore_ssl_context"):
+        module._create_truststore_ssl_context = lambda: None
+
+
+class _Repairs:
+    names = {"platformdirs.windows": _folders, "mimetypes": _types, "pip._internal.cli.index_command": _pip, "pip._internal.cli.req_command": _pip}
+
     def find_spec(self, name, path=None, target=None):
-        if name != "platformdirs.windows" and not name.endswith(".platformdirs.windows"):
+        repair = self.names.get(name) or (_folders if name.endswith(".platformdirs.windows") else None)
+        if not repair:
             return None
         for finder in sys.meta_path:
             spec = None if finder is self or not hasattr(finder, "find_spec") else finder.find_spec(name, path, target)
@@ -55,14 +78,16 @@ class _Folders:
 
                 def exec_module(module):
                     load(module)
-                    if hasattr(module, "get_win_folder_from_env_vars"):
-                        module.get_win_folder = module.get_win_folder_from_env_vars
+                    try:
+                        repair(module)
+                    except AttributeError:      # another version of it
+                        pass
                 spec.loader.exec_module = exec_module
                 return spec
         return None
 
 
-sys.meta_path.insert(0, _Folders())
+sys.meta_path.insert(0, _Repairs())
 
 # Another file of this name may be there, of the Python in use. It has its turn now.
 import os
