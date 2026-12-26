@@ -146,6 +146,7 @@ static class Session {
     static string Name(SecurityIdentifier sid) { return "CLAUDECAGE://" + string.Join("-", sid.Value.Split('-').Skip(4)); }
     static string Question(SecurityIdentifier sid, int id) { return @"Global\ClaudeCage " + sid.Value + " mark " + id; }
     static readonly HashSet<string> marked = new HashSet<string>();
+    public static bool Has(SecurityIdentifier sid) { return marked.Contains(sid.Value); }
     public static void Marked(SecurityIdentifier sid) {
         lock (marked) {
             if (marked.Contains(sid.Value)) return;

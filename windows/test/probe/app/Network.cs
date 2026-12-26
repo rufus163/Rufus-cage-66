@@ -46,6 +46,7 @@ static class Network {
 
     static SafeHandle mine; static readonly object one = new object();
     /// The job for this goldcage.exe to start programs in. Only one that Windows itself made counts, and only with a network of its own.
+    /// (With the mark, see Session, it cannot ask about that. inside.exe looks at it as well, in the sandbox, before it runs anything.)
     public static SafeHandle Mine(SecurityIdentifier sid) {
         lock (one) {
             string why = "it is not there";
@@ -53,7 +54,7 @@ static class Network {
                 var h = Open(sid, i, 0x20005); if (h == null) { int e = Marshal.GetLastWin32Error(); if (e != 2) why = new Win32Exception(e).Message; continue; }
                 int all, now; Count(h, out all, out now); if (all > 0) { why = "all are in use"; h.Dispose(); continue; }
                 int n; GetKernelObjectSecurity(h, 1, null, 0, out n); var b = new byte[n]; string by = n > 0 && GetKernelObjectSecurity(h, 1, b, n, out n) ? new RawSecurityDescriptor(b, 0).Owner.Value : "nobody"; int number = GetJobCompartmentId(h);
-                if (by == "S-1-5-18" && number > 1) mine = h; else { h.Dispose(); why = "it is not as it should be: number " + number + ", made by " + by; }
+                if (by == "S-1-5-18" && (number > 1 || Session.Has(sid))) mine = h; else { h.Dispose(); why = "it is not as it should be: number " + number + ", made by " + by; }
             }
             if (mine == null) throw new Problem("the sandbox's own network cannot be used: " + why); return mine;
         }
