@@ -14,9 +14,9 @@ static class Harness {
         var engine = new Relay(up, downr) { Log = Say }; var gateway = new Relay(down, upr, true) { Log = Say, Where = port => port == 3900 ? new IPEndPoint(IPAddress.Loopback, 1080) : null }; engine.Run(); gateway.Run();
         host = new NativeHost(p, engine, Say); for (int i = 0; i < 300 && !host.Ready; i++) Thread.Sleep(100); Say("ready: " + host.Ready);
         using (var o = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable)) using (var x = Session.Start("\"" + Assembly.GetExecutingAssembly().Location + "\" why", o.ClientSafePipeHandle, o.ClientSafePipeHandle, o.ClientSafePipeHandle)) { o.DisposeLocalCopyOfClientHandle(); Say("why:\n" + new StreamReader(o).ReadToEnd()); }
+        if (Environment.GetEnvironmentVariable("ONLY") != null) { Diagnose(); Environment.Exit(0); }
         if (doors) { Where(); Sniff(); }
         Say("test: " + Call("NativeTest")); if (doors) Say("multicast packets on the real network: " + multicast + ", heard in all: " + packets);
-        if (doors) Diagnose();
         string py = "import http.server as h,threading,urllib.request as u; s=h.HTTPServer(('localhost',0),h.SimpleHTTPRequestHandler); threading.Thread(target=s.serve_forever,daemon=True).start(); print(u.urlopen('http://localhost:%d/a.js' % s.server_port).status)";
         var all = new List<Task<string>>(); Action<string, string[]> go = (mode, w) => all.Add(Task.Factory.StartNew(() => Ask(mode, w), TaskCreationOptions.LongRunning));
         go("", new[] { "script", "echo a & echo b >&2 & exit 7" }); go("", new[] { "words", "node", "-p", "process.argv.slice(1).join('|')", "a b", "say \"hi\"", "back\\", "%PATH%", "x&y" }); go("", new[] { "words", "node", "a.js" }); go("", new[] { "words", "python", "-c", py });
@@ -40,14 +40,11 @@ static class Harness {
     }
     static void Diagnose() {
         foreach (string f in new[] { "names.py", "ntlm.ps1" }) File.Copy(Path.Combine("windows\\test\\probe", f), Path.Combine(p["WORKSPACE"], f), true);
-        var had = Native.Capabilities; var sid = Native.Sid(p); Doors.Privilege("SeRestorePrivilege"); Doors.Privilege("SeBackupPrivilege");
-        var keys = new[] { @"SOFTWARE\Policies\Microsoft\SystemCertificates", @"SOFTWARE\Microsoft\EnterpriseCertificates", @"SYSTEM\CurrentControlSet\Services\crypt32" };
-        foreach (string k in keys) { Doors.Key(k, true, sid, true); One("key " + k, "words", "python", "-c", "import ssl;print(len(ssl.enum_certificates('CA')),len(ssl.enum_certificates('ROOT')))"); Doors.Key(k, true, sid, false); }
-        foreach (string k in keys) Doors.Key(k, true, sid, true);
-        foreach (string c in new[] { "", "lpacCryptoServices", "lpacIdentityServices", "lpacIdentityServices lpacCryptoServices" }) {
-            Native.Capabilities = had.Concat(c.Split(' ').Where(x => x != "")).ToArray(); Tls("keys + " + c); One(c, "words", "python", "names.py"); foreach (string t in new[] { "whoami", "whoami /user", "net user", "klist", "hostname" }) One(c, "script", t); One(c, "words", "pwsh", "-NoProfile", "-File", "ntlm.ps1");
+        var had = Native.Capabilities; Ports.Only = "nothing at all"; Ports.Shut(Sandbox.Mark(Native.Sid(p)), true); Ports.Only = ""; foreach (var x in Ports.Seen.Where(x => System.Text.RegularExpressions.Regex.IsMatch(x.Key, "lsa|LSA|sam|protected|security|SidKey|audit|LRPC|crypt|key", System.Text.RegularExpressions.RegexOptions.IgnoreCase))) Console.WriteLine("PORT " + x.Key + " " + x.Value);
+        foreach (int way in new[] { 2, 0 }) foreach (string c in new[] { "", "lpacIdentityServices", "lpacIdentityServices lpacCryptoServices", "enterpriseAuthentication", "lpacIdentityServices enterpriseAuthentication" }) {
+            Sandbox.Without = way; Native.Capabilities = had.Concat(c.Split(' ').Where(x => x != "")).ToArray(); string note = (way == 0 ? "strict, " : "plain, ") + c; One(note, "script", "\"C:\\Program Files\\Claude Cage\\inside.exe\" services"); Tls(note); One(note, "words", "python", "names.py"); if (c.StartsWith("lpacI")) One(note, "words", "pwsh", "-NoProfile", "-File", "ntlm.ps1");
         }
-        Native.Capabilities = had; One("", "words", "powershell", "-NoProfile", "-Command", "(Invoke-WebRequest -UseBasicParsing https://example.com).StatusCode; [Environment]::UserName"); One("", "script", "pip --version & pip download --no-deps -d w six 2>&1 | findstr /v Traceback");
+        Sandbox.Without = 0; Native.Capabilities = had;
     }
     static int multicast, packets;
     static void Sniff() {

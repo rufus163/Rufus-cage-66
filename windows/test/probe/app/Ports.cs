@@ -14,7 +14,7 @@ using Microsoft.Win32.SafeHandles;
 
 static class Ports {
     static readonly string[] Networks = { "S-1-15-3-1", "S-1-15-3-2", "S-1-15-3-3" };        // the three permissions to use a network
-    public static string Only = "";
+    public static string Only = ""; public static readonly SortedDictionary<string, string> Seen = new SortedDictionary<string, string>();
     /// Returns the names of those it closed now, or opened again.
     public static List<string> Shut(SecurityIdentifier mark, bool on) {
         var changed = new List<string>(); Doors.Privilege("SeDebugPrivilege"); var kinds = new Dictionary<int, bool>(); var seen = new HashSet<long>(); int n = 1 << 22, need; IntPtr all = Marshal.AllocHGlobal(n);
@@ -27,9 +27,9 @@ static class Ports {
                 SafeFileHandle h; if (!DuplicateHandle(process, (IntPtr)Marshal.ReadInt64(at, 16), GetCurrentProcess(), out h, 0x60000, false, 0)) continue;
                 using (h) {
                     if (!kinds.TryGetValue(kind, out port)) kinds[kind] = port = Text(h, 2) == "ALPC Port"; if (!port) continue;
-                    string name = Text(h, 1); if (string.IsNullOrEmpty(name) || !name.Contains(Only)) continue;
+                    string name = Text(h, 1); if (string.IsNullOrEmpty(name) ) continue;
                     int size; GetKernelObjectSecurity(h, 4, null, 0, out size); var b = new byte[size]; if (size == 0 || !GetKernelObjectSecurity(h, 4, b, size, out size)) continue;
-                    var acl = new RawSecurityDescriptor(b, 0).DiscretionaryAcl; if (acl == null || !acl.OfType<CommonAce>().Any(a => Networks.Contains(a.SecurityIdentifier.Value))) continue;
+                    Seen[name] = new RawSecurityDescriptor(b, 0).GetSddlForm(AccessControlSections.Access); var acl = new RawSecurityDescriptor(b, 0).DiscretionaryAcl; if (!name.Contains(Only)) continue; if (acl == null || !acl.OfType<CommonAce>().Any(a => Networks.Contains(a.SecurityIdentifier.Value))) continue;
                     b = Doors.Change(b, mark, on ? 0x1F0001 : 0, true); if (b != null && SetKernelObjectSecurity(h, 4, b)) changed.Add(name);
                 }
             }

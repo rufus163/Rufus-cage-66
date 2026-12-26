@@ -75,9 +75,10 @@ static class Doors {
         @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Windows", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Console\*", @"SOFTWARE\Microsoft\Command Processor", @"SYSTEM\CurrentControlSet\Control\Lsa", @"SYSTEM\CurrentControlSet\Control\Lsa\FipsAlgorithmPolicy", @"SOFTWARE\Policies\Microsoft\Cryptography\*", @"SOFTWARE\Microsoft\Rpc\SecurityService",
         @"SOFTWARE\Microsoft\Ole", @"SOFTWARE\Microsoft\Ole\AppCompat", @"SOFTWARE\Microsoft\Rpc", @"SOFTWARE\Microsoft\Rpc\Extensions", @"SOFTWARE\Microsoft\COM3" };
 
-    /// Windows shows these to every sandbox with a network, even one with nothing in it: this PC's name, its addresses. Not to this one.
+    /// Windows shows these to every sandbox, or to every one with a network, even one with nothing in it: this PC's name, its addresses, a
+    /// number for Microsoft's statistics. Not to this one.
     /// (Of Interfaces only its list and what is below: programs that ask for the network cards of their own network start there.)
-    static readonly string[] Shut = { @"SYSTEM\CurrentControlSet\Services\Tcpip", @"SYSTEM\CurrentControlSet\Services\Tcpip6", @"SYSTEM\CurrentControlSet\Services\Dnscache", @"SYSTEM\CurrentControlSet\Control\Nsi", @"SOFTWARE\Microsoft\SQMClient" };
+    static readonly string[] Shut = { @"SYSTEM\CurrentControlSet\Services\Tcpip", @"SYSTEM\CurrentControlSet\Services\Tcpip6", @"SYSTEM\CurrentControlSet\Services\Dnscache", @"SYSTEM\CurrentControlSet\Control\Nsi", @"SOFTWARE\Microsoft\SQMClient", @"SYSTEM\CurrentControlSet\Services\EventLog" };
 
     public static IEnumerable<string> Opened { get { return Settings.Select(s => s.TrimEnd('*').TrimEnd('\\')); } }
 

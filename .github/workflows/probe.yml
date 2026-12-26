@@ -16,10 +16,10 @@ jobs:
           & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:library /out:$env:RUNNER_TEMP\hook.dll windows\test\probe\shim\Shims.cs
           & "$env:RUNNER_TEMP\probe.exe" "$env:RUNNER_TEMP\inside.exe"; exit 0
   native:
-    strategy: { fail-fast: false, matrix: { part: [ user ] } }
+    strategy: { fail-fast: false, matrix: { part: [ admin ] } }
     runs-on: windows-2025
     timeout-minutes: 14
-    env: { GOLDCAGE_ALLOW_ADMIN: '1' }
+    env: { GOLDCAGE_ALLOW_ADMIN: '1', ONLY: '1' }
     steps:
       - uses: actions/checkout@v5
       - run: |
@@ -33,7 +33,7 @@ jobs:
           copy "$a\shims\*" "$d\sandbox\shims\"
           # once as administrator, once as an ordinary user, for whom an administrator opened the doors
           $pw = 'Pw-' + [guid]::NewGuid(); $sec = ConvertTo-SecureString $pw -AsPlainText -Force; New-LocalUser cageuser -Password $sec | Out-Null; Add-LocalGroupMember Users cageuser;
-          [Environment]::SetEnvironmentVariable('Path', (([Environment]::GetEnvironmentVariable('Path', 'Machine') -split ';') -notmatch 'php' -join ';'), 'Machine')      # two minutes of files
+          [Environment]::SetEnvironmentVariable('Path', (([Environment]::GetEnvironmentVariable('Path', 'Machine') -split ';') -match 'System32|Git|nodejs|dotnet|PowerShell|Python|Java' -join ';'), 'Machine')      # two minutes of files
           $cred = New-Object PSCredential('cageuser', $sec); icacls $d /grant 'cageuser:(OI)(CI)RX' /q | Out-Null
           if ('${{ matrix.part }}' -eq 'admin') { & "$d\goldcage.exe"; "exit $LASTEXITCODE"; exit 0 }
           mkdir C:\out -Force | Out-Null; icacls C:\out /grant 'cageuser:(OI)(CI)M' /q | Out-Null; $env:CAGE_PROFILE = 'second'; & "$d\goldcage.exe" sid | Tee-Object -Variable sid; & "$d\goldcage.exe" doors open "$sid".Trim(); "doors for the user: $LASTEXITCODE"
