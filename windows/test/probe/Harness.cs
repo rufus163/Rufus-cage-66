@@ -62,12 +62,13 @@ static class Harness {
         try { using (var k = root.OpenSubKey(path, Microsoft.Win32.RegistryKeyPermissionCheck.ReadWriteSubTree, System.Security.AccessControl.RegistryRights.ReadKey | System.Security.AccessControl.RegistryRights.ChangePermissions)) { if (k == null) { Console.WriteLine("none: " + path); return; }
             var a = k.GetAccessControl(System.Security.AccessControl.AccessControlSections.Access); a.AddAccessRule(new System.Security.AccessControl.RegistryAccessRule(who, System.Security.AccessControl.RegistryRights.ReadKey, System.Security.AccessControl.InheritanceFlags.ContainerInherit, System.Security.AccessControl.PropagationFlags.None, System.Security.AccessControl.AccessControlType.Allow)); k.SetAccessControl(a); Console.WriteLine("opened " + path + ": " + string.Join(" ", k.GetSubKeyNames())); } } catch (Exception e) { Console.WriteLine(path + ": " + e.Message); }
     }
+    static void Trace(params string[] w) {
+        Action<string> sh = c => { var x = Run.Get(Run.Info("cmd.exe", "/c", c)); string t = (x.Text + x.Errors).Trim(); if (t != "" && !t.Contains("completed successfully")) Console.WriteLine(t); };
+        sh("logman create trace cage -o C:\\Users\\Public\\cage.etl -ets -nb 64 256 -bs 512 -p Microsoft-Windows-Kernel-Registry 0xffff 5"); sh("logman update cage -p Microsoft-Windows-Kernel-Process 0x10 5 -ets"); sh("logman update cage -p Microsoft-Windows-Kernel-File 0xffffff 5 -ets"); One("traced", w); sh("logman stop cage -ets");
+        sh("tracerpt C:\\Users\\Public\\cage.etl -o C:\\Users\\Public\\cage.xml -of XML -y >NUL"); sh("python windows\\test\\probe\\trace.py C:\\Users\\Public\\cage.xml pwsh.exe powershell.exe inside.exe"); sh("del /q C:\\Users\\Public\\cage.*");
+    }
     static void Diagnose() {
-        foreach (string f in new[] { "names.py", "certs.py" }) File.Copy(Path.Combine("windows\\test\\probe", f), Path.Combine(p["WORKSPACE"], f), true);
-        LookIn2(); One("", "words", "python", "certs.py"); One("", "words", "python", "-c", "import ssl,urllib.request as u;print(len(ssl.create_default_context().get_ca_certs()),u.urlopen('https://example.com').status)");
-        p["NATIVE_TRUST"] = "on"; One("trust", "words", "pwsh", "-NoProfile", "-Command", "(Invoke-WebRequest https://example.com).StatusCode"); One("trust", "words", "powershell", "-NoProfile", "-Command", "(Invoke-WebRequest -UseBasicParsing https://example.com).StatusCode");
-        One("trust", "script", "rmdir /s /q cs 2>NUL & mkdir cs && cd cs && dotnet new console --force >NUL && dotnet add package Humanizer.Core 2>&1 | findstr /i \"error info.*added PackageReference\"");
-        Say("test with trust: " + Call("NativeTest")); p["NATIVE_TRUST"] = "off"; Say("test: " + Call("NativeTest"));
+        Trace("words", "pwsh", "-NoProfile", "-Command", "1+1"); Trace("words", "powershell", "-NoProfile", "-Command", "1+1");
     }
     static void LookIn2() { One("", "script", "reg query HKLM\\SYSTEM\\CurrentControlSet\\Services\\EventLog\\State & reg query HKLM\\SYSTEM\\CurrentControlSet\\Services\\EventLog | findstr /c:System"); }
     static readonly HashSet<string> heard = new HashSet<string>(); static int multicast, packets;
