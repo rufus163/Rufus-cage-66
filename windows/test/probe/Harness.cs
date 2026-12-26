@@ -65,7 +65,7 @@ static class Harness {
     static void Trace(params string[] w) {
         Action<string> sh = c => { var x = Run.Get(Run.Info("cmd.exe", "/c", c)); string t = (x.Text + x.Errors).Trim(); if (t != "" && !t.Contains("completed successfully")) Console.WriteLine(t); };
         sh("logman create trace cage -o C:\\Users\\Public\\cage.etl -ets -nb 64 256 -bs 512 -p Microsoft-Windows-Kernel-Registry 0xffff 5"); sh("logman update cage -p Microsoft-Windows-Kernel-Process 0x10 5 -ets"); sh("logman update cage -p Microsoft-Windows-Kernel-File 0xffffff 5 -ets"); One("traced", w); sh("logman stop cage -ets");
-        sh("tracerpt C:\\Users\\Public\\cage.etl -o C:\\Users\\Public\\cage.xml -of XML -y >NUL"); sh("python windows\\test\\probe\\trace.py C:\\Users\\Public\\cage.xml pwsh.exe powershell.exe inside.exe"); sh("del /q C:\\Users\\Public\\cage.*");
+        sh("tracerpt C:\\Users\\Public\\cage.etl -o C:\\Users\\Public\\cage.xml -of XML -y >NUL"); sh("python windows\\test\\probe\\trace.py C:\\Users\\Public\\cage.xml where.exe"); sh("del /q C:\\Users\\Public\\cage.*");
     }
     [System.Runtime.InteropServices.DllImport("advapi32.dll", SetLastError = true)] static extern bool SetKernelObjectSecurity(System.Runtime.InteropServices.SafeHandle h, int what, byte[] sd);
     [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFileW(string name, uint access, int share, IntPtr sa, int how, int flags, IntPtr t);
@@ -75,14 +75,10 @@ static class Harness {
         string w = p["WORKSPACE"]; Directory.CreateDirectory(w + "\\vt"); Directory.CreateDirectory(w + "\\gt");
         File.WriteAllText(w + "\\vt\\package.json", "{\"name\":\"t\",\"version\":\"1.0.0\"}"); File.WriteAllText(w + "\\vt\\m.js", "console.log('built')"); File.WriteAllText(w + "\\vt\\index.html", "<script type=module src=./m.js></script>"); File.WriteAllText(w + "\\vt\\t.ts", "let a: number = 1; console.log('typed', a)"); File.WriteAllText(w + "\\vt\\t.test.js", "test('sum', () => expect(1 + 1).toBe(2))");
         File.WriteAllText(w + "\\gt\\main.go", "package main\nimport (\"fmt\"; \"net/http\")\nfunc main() { r, err := http.Get(\"https://example.com\"); if err != nil { fmt.Println(err) } else { fmt.Println(r.StatusCode) } }");
-        One("", "script", "set TEMP & set TMP & set LOCAL & set APPDATA & set USER & echo a> %TEMP%\\x && dir /b %TEMP%");
-        One("", "script", "echo first\necho second & cd");
-        One("", "script", "where node & where git & where python & where go & where cmd & where /q go & echo %errorlevel% & where npm");
-        One("", "script", "cd gt & go run main.go"); One("", "script", "cd gt & go mod init t & go get golang.org/x/text@latest & go build -o t.exe . && t.exe");
-        One("", "script", "rmdir /s /q v 2>NUL & python -m venv --without-pip v & v\\Scripts\\python -c \"import sys;print(sys.prefix,sys.path)\" & v\\Scripts\\python -m ensurepip --upgrade --default-pip");
         One("", "script", "rmdir /s /q v 2>NUL & python -m venv v && v\\Scripts\\pip install -q --disable-pip-version-check six requests && v\\Scripts\\python -c \"import six,requests;print(requests.get('https://example.com').status_code)\"");
+        One("", "script", "v\\Scripts\\pip install --disable-pip-version-check --no-binary :all: --no-cache-dir docopt 2>&1"); File.WriteAllText(w + "\\gt\\pyproject.toml", "[build-system]\nrequires=['setuptools']\nbuild-backend='setuptools.build_meta'\n[project]\nname='mine'\nversion='1'\n[tool.setuptools]\npy-modules=[]\n"); One("", "script", "v\\Scripts\\pip install --disable-pip-version-check -e gt 2>&1");
+        Trace("script", "where cmd & where python");
         One("", "script", "cd vt & npm install --no-fund --no-audit --loglevel=error vite typescript jest"); One("", "script", "cd vt & npx vite build"); One("", "script", "cd vt & npx tsc t.ts & node t.js"); One("", "script", "cd vt & npx jest");
-        Say("test: " + Call("NativeTest"));
     }
     static void LookIn2() { One("", "script", "reg query HKLM\\SYSTEM\\CurrentControlSet\\Services\\EventLog\\State & reg query HKLM\\SYSTEM\\CurrentControlSet\\Services\\EventLog | findstr /c:System"); }
     static readonly HashSet<string> heard = new HashSet<string>(); static int multicast, packets;
@@ -121,7 +117,7 @@ static class Harness {
     static string Ask(string mode, string[] words) {
         var t = Stopwatch.StartNew(); var got = new StringBuilder(); string end = "?";
         try {
-            var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); var c = new TcpClient(); c.Connect((IPEndPoint)l.LocalEndpoint); host.Handle(l.AcceptTcpClient()); l.Stop(); var s = c.GetStream(); s.ReadTimeout = 45000;
+            var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); var c = new TcpClient(); c.Connect((IPEndPoint)l.LocalEndpoint); host.Handle(l.AcceptTcpClient()); l.Stop(); var s = c.GetStream(); s.ReadTimeout = 170000;
             var b = Encoding.UTF8.GetBytes(string.Join("\0", new[] { "key", "W:\\", mode, "90", "20" }.Concat(words))); s.Write(new byte[] { (byte)'R', 0, 0, (byte)(b.Length >> 8), (byte)b.Length }, 0, 5); s.Write(b, 0, b.Length); s.Write(new byte[] { (byte)'E', 0, 0, 0, 0 }, 0, 5);
             var r = new BinaryReader(s); while (true) { char k = (char)r.ReadByte(); int n = r.ReadByte() << 24 | r.ReadByte() << 16 | r.ReadByte() << 8 | r.ReadByte(); var d = r.ReadBytes(n); if (k == 'C') { end = (d[0] << 24 | d[1] << 16 | d[2] << 8 | d[3]).ToString(); break; } if (k != 'S' && k != 'G') got.Append((k == 'O' ? "" : k + ":") + Encoding.UTF8.GetString(d)); }
         } catch (Exception e) { end = e.GetType().Name + " " + e.Message; }

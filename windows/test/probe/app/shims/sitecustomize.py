@@ -64,8 +64,23 @@ def _pip(module):           # pip asks Windows whether a certificate is good. It
         module._create_truststore_ssl_context = lambda: None
 
 
+def _starter(module):       # venv, and pip when it builds something, start another Python and clear PYTHONPATH first, and with it this file
+    real = module.Popen.__init__
+
+    def start(self, args, *a, **more):
+        if len(a) < 10:     # the eleventh would be env itself
+            env = os.environ if more.get("env") is None else more["env"]
+            path = env.get("PYTHONPATH") or ""
+            if _mine not in [os.path.normcase(d) for d in path.split(os.pathsep)]:
+                more["env"] = dict(env, PYTHONPATH=os.pathsep.join(d for d in (_mine, path) if d))
+        if isinstance(args, (list, tuple)) and list(args[1:3]) == ["-Im", "ensurepip"]:     # older ones say it this way
+            args = [args[0], "-sm"] + list(args[2:])
+        return real(self, args, *a, **more)
+    module.Popen.__init__ = start
+
+
 class _Repairs:
-    names = {"platformdirs.windows": _folders, "mimetypes": _types, "pip._internal.cli.index_command": _pip, "pip._internal.cli.req_command": _pip}
+    names = {"subprocess": _starter, "platformdirs.windows": _folders, "mimetypes": _types, "pip._internal.cli.index_command": _pip, "pip._internal.cli.req_command": _pip}
 
     def find_spec(self, name, path=None, target=None):
         repair = self.names.get(name) or (_folders if name.endswith(".platformdirs.windows") else None)
