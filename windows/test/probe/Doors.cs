@@ -69,6 +69,7 @@ static class Doors {
         @"SOFTWARE\Microsoft\Ole", @"SOFTWARE\Microsoft\Ole\AppCompat", @"SOFTWARE\Microsoft\Rpc", @"SOFTWARE\Microsoft\Rpc\Extensions", @"SOFTWARE\Microsoft\COM3" };
 
     /// Windows shows these to every sandbox with a network, even one with nothing in it: this PC's name, its addresses. Not to this one.
+    /// (Of Interfaces only its list and what is below: programs that ask for the network cards of their own network start there.)
     static readonly string[] Shut = { @"SYSTEM\CurrentControlSet\Services\Tcpip", @"SYSTEM\CurrentControlSet\Services\Tcpip6", @"SYSTEM\CurrentControlSet\Services\Dnscache", @"SYSTEM\CurrentControlSet\Control\Nsi" };
 
     public static IEnumerable<string> Opened { get { return Settings.Select(s => s.TrimEnd('*').TrimEnd('\\')); } }
@@ -83,7 +84,6 @@ static class Doors {
         foreach (string s in Settings) n += Key(s.TrimEnd('*').TrimEnd('\\'), s.EndsWith("*"), sid, open);
         return n + Close(sid, open);
     }
-    public static AceFlags Flags = AceFlags.ContainerInherit; public static int Mask = 0xF003F;
     static int Close(SecurityIdentifier sid, bool on) { return Shut.Sum(s => Key(s, true, Sandbox.Mark(sid), on, true)); }
     public static int Key(string path, bool below, SecurityIdentifier sid, bool open, bool shut = false) {
         if (shut && Settings.Any(s => path.Equals(s.TrimEnd('*').TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))) return 0;
@@ -91,20 +91,21 @@ static class Doors {
         int n = 0;
         using (k) {
             int size = 0; RegGetKeySecurity(k, 4, null, ref size); var b = new byte[size];
-            if (RegGetKeySecurity(k, 4, b, ref size) == 0) { b = Change(b, sid, !open ? 0 : shut ? Mask : 0x20019, shut); if (b != null && RegSetKeySecurity(k, 4, b) == 0) n++; }
+            if (RegGetKeySecurity(k, 4, b, ref size) == 0) { b = Change(b, sid, !open ? 0 : !shut ? 0x20019 : path.EndsWith(@"\Parameters\Interfaces") ? 8 : 0xF003F, shut, open && shut ? 0xF003F : 0); if (b != null && RegSetKeySecurity(k, 4, b) == 0) n++; }
             bool parts = path.EndsWith(@"\SideBySide\Winners");       // of the tens of thousands here, those that programs name: Windows' controls and the C++ libraries
             if (below) for (int i = 0; ; i++) { var name = new System.Text.StringBuilder(256); int length = 256; if (RegEnumKeyEx(k, i, name, ref length, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero) != 0) break; if (!parts || name.ToString().Contains("_6595b64144ccf1df_") || name.ToString().Contains("_1fc8b3b9a1e18e3b_")) n += Key(path + "\\" + name, true, sid, open, shut); }
         }
         return n;
     }
-    /// The same permissions, with this allowed or refused to the sandbox (0: neither). Null if that is how they are already.
-    public static byte[] Change(byte[] was, SecurityIdentifier sid, int access, bool refuse = false) {
+    /// The same permissions, with this allowed or refused to one identity (0: neither), and with that refused below, also for what is
+    /// made there later. Null if that is how they are already.
+    public static byte[] Change(byte[] was, SecurityIdentifier sid, int access, bool refuse = false, int below = 0) {
         var sd = new RawSecurityDescriptor(was, 0); var acl = sd.DiscretionaryAcl; if (acl == null) return null;
-        bool there = false, changed = false;
-        for (int i = acl.Count - 1; i >= 0; i--) { var a = acl[i] as CommonAce; if (a == null || a.SecurityIdentifier != sid || (!refuse && (a.AceFlags & AceFlags.Inherited) != 0)) continue; if (access != 0 && a.AccessMask == access && refuse == (a.AceQualifier == AceQualifier.AccessDenied)) there = true; else { acl.RemoveAce(i); changed = true; } }
-        if (access != 0 && !there) { int at = 0; while (!refuse && at < acl.Count && (acl[at].AceFlags & AceFlags.Inherited) == 0) at++; acl.InsertAce(at, new CommonAce(refuse ? Flags : AceFlags.None, refuse ? AceQualifier.AccessDenied : AceQualifier.AccessAllowed, access, sid, false, null)); changed = true; }
-        if (!changed) return null;
-        var b = new byte[sd.BinaryLength]; sd.GetBinaryForm(b, 0); return b;
+        for (int i = acl.Count - 1; i >= 0; i--) { var a = acl[i] as CommonAce; if (a != null && a.SecurityIdentifier == sid && (refuse || (a.AceFlags & AceFlags.Inherited) == 0)) acl.RemoveAce(i); }
+        int at = 0; while (!refuse && at < acl.Count && (acl[at].AceFlags & AceFlags.Inherited) == 0) at++;
+        if (access != 0) acl.InsertAce(at, new CommonAce(AceFlags.None, refuse ? AceQualifier.AccessDenied : AceQualifier.AccessAllowed, access, sid, false, null));
+        if (below != 0) acl.InsertAce(0, new CommonAce(AceFlags.ContainerInherit | AceFlags.InheritOnly, AceQualifier.AccessDenied, below, sid, false, null));
+        var b = new byte[sd.BinaryLength]; sd.GetBinaryForm(b, 0); return b.SequenceEqual(was) ? null : b;
     }
 
     // ---------- the drive itself: that it exists, not what is on it. Programs look at it on the way to themselves ----------
