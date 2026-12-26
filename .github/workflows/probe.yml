@@ -34,7 +34,7 @@ jobs:
           copy "$a\shims\*" "$d\sandbox\shims\"
           # once as administrator, once as an ordinary user, for whom an administrator opened the doors
           $pw = 'Pw-' + [guid]::NewGuid(); $sec = ConvertTo-SecureString $pw -AsPlainText -Force; New-LocalUser cageuser -Password $sec | Out-Null; Add-LocalGroupMember Users cageuser;
-          [Environment]::SetEnvironmentVariable('Path', (([Environment]::GetEnvironmentVariable('Path', 'Machine') -split ';') -match 'System32|Git|nodejs|dotnet|PowerShell|Python|Java' -join ';'), 'Machine')      # two minutes of files
+          [Environment]::SetEnvironmentVariable('Path', (([Environment]::GetEnvironmentVariable('Path', 'Machine') -split ';') -match 'System32|Git|nodejs|dotnet|PowerShell|Python|Java|\\go\\' -join ';'), 'Machine')      # two minutes of files
           $cred = New-Object PSCredential('cageuser', $sec); icacls $d /grant 'cageuser:(OI)(CI)RX' /q | Out-Null
           if ('${{ matrix.part }}' -ne 'user') { if ('${{ matrix.part }}' -eq 'full') { Remove-Item env:ONLY }; & "$d\goldcage.exe"; "exit $LASTEXITCODE"; exit 0 }
           mkdir C:\out -Force | Out-Null; icacls C:\out /grant 'cageuser:(OI)(CI)M' /q | Out-Null; $env:CAGE_PROFILE = 'second'; & "$d\goldcage.exe" sid | Tee-Object -Variable sid; & "$d\goldcage.exe" doors open "$sid".Trim(); "doors for the user: $LASTEXITCODE"

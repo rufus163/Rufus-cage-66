@@ -23,3 +23,9 @@ dns.lookup = function (name, o, done) {
   const a = answer(o); process.nextTick(() => Array.isArray(a) ? done(null, a) : done(null, a.address, a.family)); return {};
 };
 dns.promises.lookup = function (name, o) { return typeof name === 'string' && here.test(name) ? Promise.resolve(answer(o)) : promised.apply(this, arguments); };
+// Where a drive letter leads is not told either, as the same answer gives away the numbers of the drives. Node can also find it out link by link.
+const fs = require('fs'), refused = e => e && (e.code === 'EPERM' || e.code === 'EACCES'), slow = fs.realpathSync, slowly = fs.realpath, real = slow.native, really = slowly.native, promise = fs.promises.realpath;
+slow.native = (path, o) => { try { return real(path, o); } catch (e) { if (!refused(e)) throw e; return slow(path, o); } };
+slowly.native = (path, o, done) => { if (typeof o === 'function') { done = o; o = undefined; } really(path, o, (e, x) => refused(e) ? slowly(path, o, done) : done(e, x)); };
+fs.promises.realpath = (path, o) => promise(path, o).catch(e => { if (!refused(e)) throw e; return new Promise((yes, no) => slowly(path, o, (e, x) => e ? no(e) : yes(x))); });
+require('module').syncBuiltinESMExports();
