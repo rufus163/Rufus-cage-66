@@ -33,8 +33,7 @@ class Sandbox : IDisposable {
             var sd = new RawSecurityDescriptor("D:(A;;GA;;;OW)(A;;GA;;;" + WindowsIdentity.GetCurrent().User.Value + ")(A;;0x20003;;;" + Sid.Value + ")(A;;0x20003;;;WD)"); var b = new byte[sd.BinaryLength]; sd.GetBinaryForm(b, 0); if (!SetKernelObjectSecurity(Names, 4, b)) throw new Win32Exception();
         }
         Name("pipe", @"\Device\NamedPipe\LOCAL");
-        var device = new StringBuilder(1000); if (QueryDosDevice(folder.Substring(0, 2), device, 1000) == 0) throw new Win32Exception();
-        Name(drive, (device + folder.Substring(2)).TrimEnd('\\'));
+        Name(drive, (@"\??\" + folder).TrimEnd('\\'));       // in this form, as `subst` makes them, or cmd.exe calls it invalid
     }
     public void Name(string name, string target) {
         using (var o = new NtName(name, Names)) using (var t = new NtName(target)) {
@@ -42,7 +41,6 @@ class Sandbox : IDisposable {
             var sd = new RawSecurityDescriptor("D:(A;;GA;;;OW)(A;;0x20001;;;" + Sid.Value + ")(A;;0x20001;;;WD)"); var b = new byte[sd.BinaryLength]; sd.GetBinaryForm(b, 0); if (!SetKernelObjectSecurity(link, 4, b)) throw new Win32Exception();
         }
     }
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern int QueryDosDevice(string name, StringBuilder target, int size);
     [DllImport("ntdll.dll")] static extern int NtCreateDirectoryObject(out IntPtr h, uint access, IntPtr attributes);
     [DllImport("ntdll.dll")] static extern int NtCreateSymbolicLinkObject(out IntPtr h, uint access, IntPtr attributes, IntPtr target);
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetKernelObjectSecurity(IntPtr h, int what, byte[] sd);

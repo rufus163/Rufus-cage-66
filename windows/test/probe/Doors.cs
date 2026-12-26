@@ -82,7 +82,8 @@ static class Doors {
         using (k) {
             int size = 0; RegGetKeySecurity(k, 4, null, ref size); var b = new byte[size];
             if (RegGetKeySecurity(k, 4, b, ref size) == 0) { b = Change(b, sid, open ? 0x20019 : 0); if (b != null && RegSetKeySecurity(k, 4, b) == 0) n++; }
-            if (below) for (int i = 0; ; i++) { var name = new System.Text.StringBuilder(256); int length = 256; if (RegEnumKeyEx(k, i, name, ref length, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero) != 0) break; n += Key(path + "\\" + name, true, sid, open); }
+            bool parts = path.EndsWith(@"\SideBySide\Winners");       // of the tens of thousands here, those that programs name: Windows' controls and the C++ libraries
+            if (below) for (int i = 0; ; i++) { var name = new System.Text.StringBuilder(256); int length = 256; if (RegEnumKeyEx(k, i, name, ref length, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero) != 0) break; if (!parts || name.ToString().Contains("_6595b64144ccf1df_") || name.ToString().Contains("_1fc8b3b9a1e18e3b_")) n += Key(path + "\\" + name, true, sid, open); }
         }
         return n;
     }
