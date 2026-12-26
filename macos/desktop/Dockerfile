@@ -51,9 +51,12 @@ RUN bash /usr/local/lib/cage/finish-image
 
 # ---- Picture ----
 # 4:2:0 video while things move, exact pixels once they stop: about a third less CPU than always-4:4:4, same sharp text.
+# The picture only travels inside this Mac, so no data limit (the default starts at 4 Mbit/s) and fine quality: with less,
+# fading or scrolling dark windows keep blocks in the wrong shade.
 ENV SELKIES_WM=true SELKIES_DESKTOP=true SELKIES_SESSION_SWITCH=false SELKIES_WM_MENUS=false \
     SELKIES_ENCODER=h264enc SELKIES_VIDEO_FULLCOLOR=false SELKIES_VIDEO_LOSSLESS_STILL=true \
-    SELKIES_VIDEO_CRF=23,5-50 SELKIES_CPU_ENCODE_THREADING=true SELKIES_FRAMERATE=60,8-120 \
+    SELKIES_VIDEO_CRF=12,5-50 SELKIES_VIDEO_PAINTOVER_CRF=12,5-50 SELKIES_CONGESTION_CONTROL=false \
+    SELKIES_CPU_ENCODE_THREADING=true SELKIES_FRAMERATE=60,8-120 \
     SELKIES_USE_BROWSER_CURSORS=true SELKIES_USE_CSS_SCALING=false \
     SELKIES_MAC_CMD_AS_CTRL=true GTK_IM_MODULE=keysync \
 # ---- Things nobody asked for, and doors nobody needs open ----
@@ -61,5 +64,5 @@ ENV SELKIES_WM=true SELKIES_DESKTOP=true SELKIES_SESSION_SWITCH=false SELKIES_WM
     SELKIES_ENABLE_METRICS_HTTP=false SELKIES_SECOND_SCREEN=false SELKIES_PRINTING_ENABLED=false \
     SELKIES_FILE_DIALOGS=false SELKIES_UI_SIDEBAR_SHOW_APPS=false SELKIES_UI_SHOW_LOGO=false \
     SELKIES_UI_SIDEBAR_SHOW_SHARING=false SELKIES_UI_SIDEBAR_SHOW_GAMING_MODE=false \
-    SELKIES_UI_SIDEBAR_SHOW_SOFT_BUTTONS=false \
+    SELKIES_UI_SIDEBAR_SHOW_SOFT_BUTTONS=false SELKIES_UI_SIDEBAR_SHOW_WEBCAM=false \
     SELKIES_APP_LOGS=false NO_GAMEPAD=1 NO_WEBCAM=1 NO_STEAM=true START_DOCKER=false

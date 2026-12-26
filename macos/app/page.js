@@ -70,9 +70,36 @@
     };
   } });
 
+  // Pictures from a Mac are often TIFF or HEIC; Linux programs want PNG.
+  const png = async (picture) => {
+    if (picture.type === 'image/png') return picture;
+    const bitmap = await createImageBitmap(picture), c = document.createElement('canvas');
+    c.width = bitmap.width; c.height = bitmap.height; c.getContext('2d').drawImage(bitmap, 0, 0); bitmap.close();
+    return new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('not a picture'))), 'image/png'));
+  };
+  let pasting = false; const file = DataTransferItem.prototype.getAsFile;
+  window.addEventListener('paste', () => { pasting = true; setTimeout(() => { pasting = false; }); }, true);
+  DataTransferItem.prototype.getAsFile = function () {
+    const f = file.call(this);
+    return pasting && f && /^image\/(?!png$)/.test(f.type) ? { type: 'image/png', name: f.name, arrayBuffer: async () => (await png(f)).arrayBuffer() } : f;
+  };
+  // "Upload Image" in the panel. The picture goes on the Mac's clipboard too: Cmd-V hands that one over, and would
+  // otherwise put back whatever you had copied there before.
+  window.addEventListener('message', async (e) => {
+    const m = e.data; if (e.origin !== location.origin || m?.type !== 'clipboardImageUpdate' || !m.imageBlob || m.ready) return;
+    e.stopImmediatePropagation();
+    const imageBlob = await png(m.imageBlob).catch(() => m.imageBlob);
+    if (imageBlob.type === 'image/png') for (let i = 0; i < 20; i++) {     // the app takes it once its window is in front again after the file dialog
+      try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': imageBlob })]); break; } catch { await new Promise((ok) => setTimeout(ok, 150)); }
+    }
+    window.postMessage({ ...m, imageBlob, ready: true }, location.origin);
+  });
+
   // A copy made in the cage reaches the Mac without needing a click first. The other way stays Cmd-V only.
   const clip = navigator.clipboard, port = window.webkit?.messageHandlers?.clipboard;
   if (!clip || !port) return;
+  Element.prototype.requestFullscreen = async () => { await port.postMessage({ fullscreen: true }); };     // the Mac's own full screen; again to leave it
+  document.addEventListener('DOMContentLoaded', () => { document.head.append(Object.assign(document.createElement('style'), { textContent: 'a[href*="/citation"] { display: none }' })); });     // links out are blocked
   const base64 = (blob) => new Promise((ok, no) => {
     const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(',') + 1)); r.onerror = () => no(r.error); r.readAsDataURL(blob);
   });

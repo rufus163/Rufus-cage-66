@@ -1,10 +1,12 @@
 // Claude Cage.app: the window onto the desktop, plus menus for the claudecage command. Built on your Mac by install.sh.
 //
 // The page shown here comes from inside the cage, so it is not trusted. It can only talk to the cage: every other
-// address is blocked, WebRTC is off, and the Mac's clipboard is handed over only when you press Cmd-V.
+// address is blocked, WebRTC is off, and the Mac's clipboard is handed over only when you press Cmd-V. Files go in or
+// out only through a macOS dialog, so the page never picks one by itself.
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
 #import <AVFoundation/AVFoundation.h>
+#import <CoreServices/CoreServices.h>
 #import <arpa/inet.h>
 #import <sys/socket.h>
 #import <sys/time.h>
@@ -24,7 +26,7 @@ static BOOL answering(int port) {
   close(s); return ok;
 }
 
-@interface Cage : NSObject <NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply>
+@interface Cage : NSObject <NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandlerWithReply>
 @property (copy) NSString *profile;
 @property (strong) NSWindow *window;
 @property (strong) WKWebView *web;
@@ -36,6 +38,7 @@ static BOOL answering(int port) {
 @property (strong) NSTextView *outputText;
 @property (strong) NSDictionary<NSString *, NSString *> *info;
 @property (strong) NSTimer *watch;
+@property (strong) NSMapTable<WKDownload *, NSURL *> *saving;
 @property BOOL live, busy, declined;
 @property int misses;
 @end
@@ -44,7 +47,7 @@ static BOOL answering(int port) {
 
 - (instancetype)initWithProfile:(NSString *)profile {
   if (!(self = [super init])) return nil;
-  self.profile = profile;
+  self.profile = profile; self.saving = [NSMapTable strongToStrongObjectsMapTable];
   NSRect screen = NSScreen.mainScreen.visibleFrame;
   NSRect r = NSMakeRect(0, 0, MIN(1440, screen.size.width), MIN(900, screen.size.height));
   self.window = [[NSWindow alloc] initWithContentRect:r styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];
@@ -190,7 +193,9 @@ static BOOL answering(int port) {
 }
 - (void)webView:(WKWebView *)w didFailProvisionalNavigation:(WKNavigation *)n withError:(NSError *)e { if (w == self.web) [self show:e.localizedDescription busy:NO button:@"Try Again"]; }
 - (void)webViewWebContentProcessDidTerminate:(WKWebView *)w { if (w == self.web) [self load]; }
-- (void)webView:(WKWebView *)w didReceiveAuthenticationChallenge:(NSURLAuthenticationChallenge *)c completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition, NSURLCredential *))done {
+- (void)webView:(WKWebView *)w didReceiveAuthenticationChallenge:(NSURLAuthenticationChallenge *)c completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition, NSURLCredential *))done { [self signIn:c then:done]; }
+- (void)download:(WKDownload *)d didReceiveAuthenticationChallenge:(NSURLAuthenticationChallenge *)c completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition, NSURLCredential *))done { [self signIn:c then:done]; }
+- (void)signIn:(NSURLAuthenticationChallenge *)c then:(void (^)(NSURLSessionAuthChallengeDisposition, NSURLCredential *))done {
   NSURLProtectionSpace *s = c.protectionSpace;
   BOOL ours = [s.host isEqual:@"127.0.0.1"] && s.port == self.info[@"port"].integerValue && c.previousFailureCount == 0 && [s.authenticationMethod isEqual:NSURLAuthenticationMethodHTTPBasic];
   if (ours) done(NSURLSessionAuthChallengeUseCredential, [NSURLCredential credentialWithUser:@"desktop" password:self.info[@"password"] persistence:NSURLCredentialPersistenceForSession]);
@@ -199,7 +204,38 @@ static BOOL answering(int port) {
 - (void)webView:(WKWebView *)w decidePolicyForNavigationAction:(WKNavigationAction *)a decisionHandler:(void (^)(WKNavigationActionPolicy))done {
   NSURL *u = a.request.URL;
   BOOL ok = [u.scheme isEqual:@"about"] || [u.scheme isEqual:@"blob"] || ([u.scheme isEqual:@"http"] && [u.host isEqual:@"127.0.0.1"] && u.port.intValue == self.info[@"port"].intValue);
-  done(ok ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
+  done(!ok ? WKNavigationActionPolicyCancel : a.shouldPerformDownload ? WKNavigationActionPolicyDownload : WKNavigationActionPolicyAllow);
+}
+- (void)webView:(WKWebView *)w decidePolicyForNavigationResponse:(WKNavigationResponse *)r decisionHandler:(void (^)(WKNavigationResponsePolicy))done {
+  done(r.canShowMIMEType ? WKNavigationResponsePolicyAllow : WKNavigationResponsePolicyDownload);
+}
+
+// ---------- files: Upload Image, Upload Files and Download Files in the panel at the side ----------
+- (void)webView:(WKWebView *)w runOpenPanelWithParameters:(WKOpenPanelParameters *)p initiatedByFrame:(WKFrameInfo *)f completionHandler:(void (^)(NSArray<NSURL *> *))done {
+  NSOpenPanel *o = [NSOpenPanel openPanel]; o.canChooseFiles = YES; o.canChooseDirectories = p.allowsDirectories; o.allowsMultipleSelection = p.allowsMultipleSelection;
+  o.message = @"Choose what to send into the cage."; o.prompt = @"Send";
+  [o beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse r) { done(r == NSModalResponseOK ? o.URLs : nil); }];
+}
+- (void)webView:(WKWebView *)w navigationAction:(WKNavigationAction *)a didBecomeDownload:(WKDownload *)d { d.delegate = self; }
+- (void)webView:(WKWebView *)w navigationResponse:(WKNavigationResponse *)r didBecomeDownload:(WKDownload *)d { d.delegate = self; }
+- (void)download:(WKDownload *)d decideDestinationUsingResponse:(NSURLResponse *)r suggestedFilename:(NSString *)name completionHandler:(void (^)(NSURL *))done {
+  NSSavePanel *s = [NSSavePanel savePanel]; s.nameFieldStringValue = name; s.message = @"Save this file from the cage on your Mac."; s.canCreateDirectories = YES;
+  s.directoryURL = [NSFileManager.defaultManager URLsForDirectory:NSDownloadsDirectory inDomains:NSUserDomainMask].firstObject;
+  [s beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse ok) {
+    NSURL *to = s.URL; if (ok != NSModalResponseOK || !to) { done(nil); return; }
+    if ([to checkResourceIsReachableAndReturnError:nil]) [NSFileManager.defaultManager trashItemAtURL:to resultingItemURL:nil error:nil];     // you chose Replace; the old one is in the Trash
+    [self.saving setObject:to forKey:d]; done(to);
+  }];
+}
+- (void)downloadDidFinish:(WKDownload *)d {
+  NSURL *f = [self.saving objectForKey:d]; [self.saving removeObjectForKey:d]; if (!f) return;
+  // macOS checks a program from the cage before it opens, as it does with one from the web
+  [f setResourceValue:@{ (__bridge NSString *)kLSQuarantineTypeKey : (__bridge NSString *)kLSQuarantineTypeOtherDownload, (__bridge NSString *)kLSQuarantineAgentNameKey : @"Claude Cage" } forKey:NSURLQuarantinePropertiesKey error:nil];
+  [NSDistributedNotificationCenter.defaultCenter postNotificationName:@"com.apple.DownloadFileFinished" object:f.path];     // the Downloads folder in the Dock bounces
+}
+- (void)download:(WKDownload *)d didFailWithError:(NSError *)e resumeData:(NSData *)data {
+  [self.saving removeObjectForKey:d]; if (e.code == NSURLErrorCancelled) return;
+  NSAlert *a = [NSAlert new]; a.messageText = @"The file could not be saved"; a.informativeText = e.localizedDescription ?: @""; [a beginSheetModalForWindow:self.window completionHandler:nil];
 }
 - (void)webView:(WKWebView *)w requestMediaCapturePermissionForOrigin:(WKSecurityOrigin *)o initiatedByFrame:(WKFrameInfo *)f type:(WKMediaCaptureType)t decisionHandler:(void (^)(WKPermissionDecision))done {
   if (t != WKMediaCaptureTypeMicrophone || self.declined) { done(WKPermissionDecisionDeny); return; }
@@ -226,10 +262,11 @@ static BOOL answering(int port) {
 - (void)setMicrophone:(BOOL)on {
   [self run:@[ @"config", @"MICROPHONE", on ? @"true" : @"false" ] text:nil done:^(int status, NSString *out) { [self readInfo:^(BOOL ok) { if (ok && self.live && !on) [self load]; }]; }];     // reloading stops what is listening now
 }
-// Something was copied in the cage. Only accepted while you are looking at it.
+// Something was copied in the cage, or its full screen shortcut pressed. Only accepted while you are looking at it.
 - (void)userContentController:(WKUserContentController *)u didReceiveScriptMessage:(WKScriptMessage *)m replyHandler:(void (^)(id, NSString *))reply {
   NSDictionary *d = [m.body isKindOfClass:NSDictionary.class] ? m.body : nil;
   if (!NSApp.active || !self.window.keyWindow || !d) { reply(nil, @"not in front"); return; }
+  if (d[@"fullscreen"]) { [self.window toggleFullScreen:nil]; reply(@YES, nil); return; }
   NSString *text = [d[@"text"] isKindOfClass:NSString.class] ? d[@"text"] : nil, *b64 = [d[@"png"] isKindOfClass:NSString.class] ? d[@"png"] : nil;
   NSData *png = b64 ? [[NSData alloc] initWithBase64EncodedString:b64 options:0] : nil;
   if (!text && !png) { reply(nil, @"nothing to copy"); return; }

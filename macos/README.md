@@ -51,6 +51,8 @@ Or stay in Terminal:
 
 `/Users/Shared/cage` on the Mac is `/workspace` in the desktop. It is the only folder they share. The desktop's Desktop, Documents, Downloads and Pictures are inside it, so whatever you save there is in Finder at once, and the other way round. In the app: **Desktop > Show My Files in Finder**, or right-click its Dock icon. Drag the folder into Finder's sidebar to have it always at hand.
 
+The coloured bar at the left edge of the window opens a panel with buttons for the same. **Files > Upload Files** puts files on the desktop's Desktop, **Download Files** saves one, or a whole folder as a zip, where you say. **Clipboard > Upload Image** takes a picture from a file; Cmd-V then pastes it. A picture you copied on the Mac needs only Cmd-V.
+
 If you had files in those four folders before they were shared, they were copied over and compared; the originals are in `.before-sharing` in the desktop's home folder, for you to delete.
 
 ### Your apps
@@ -72,7 +74,7 @@ Not kept: `/tmp`, changes to system settings in `/etc`, and databases of server 
 - **Internet address.** A separate gateway container holds the only network connection. Its firewall goes up before the desktop starts and allows one destination: your proxy. If the tunnel or proxy fails, traffic stops. DNS goes through the proxy too, IPv6 is off, and Chrome's WebRTC cannot reveal another address.
 - **Your Mac.** Programs see a random machine ID, a neutral host name, US English and Los Angeles time. No serial numbers, Wi-Fi names, network addresses, account name or files.
 - **Your network.** The desktop cannot reach your router, other devices, or anything running on the Mac.
-- **The window.** It has a random password and listens only on this Mac. The page in it cannot contact any other address, and it receives your clipboard only when you press Cmd-V.
+- **The window.** It has a random password and listens only on this Mac. The page in it cannot contact any other address, and it receives your clipboard only when you press Cmd-V. Files go through a macOS dialog that you answer, and macOS checks downloaded programs before they open, as with ones from the web.
 
 Some things still show: that it is Linux in a container, the number of cores and amount of memory, on Apple silicon that the processor is Apple's, and whatever you type or sign in to. With Claude Cage's own engine or Colima, files also carry your Mac's user number, usually 501, which hints at a Mac but is the same on most of them. Your account, payment details and habits are yours to manage. To match the time zone and language to your proxy's location: `claudecage config CAGE_TZ Europe/Berlin`, `claudecage config CAGE_LANG de_DE.UTF-8`.
 
