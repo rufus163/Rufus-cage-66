@@ -69,6 +69,7 @@ static class Harness {
     }
     static void Diagnose() {
         Trace("words", "pwsh", "-NoProfile", "-Command", "1+1"); Trace("words", "powershell", "-NoProfile", "-Command", "1+1");
+        p["NATIVE_TRUST"] = "on"; One("trust", "words", "pwsh", "-NoProfile", "-Command", "(Invoke-WebRequest https://example.com).StatusCode"); One("trust", "words", "powershell", "-NoProfile", "-Command", "(Invoke-WebRequest -UseBasicParsing https://example.com).StatusCode"); p["NATIVE_TRUST"] = "off";
     }
     static void LookIn2() { One("", "script", "reg query HKLM\\SYSTEM\\CurrentControlSet\\Services\\EventLog\\State & reg query HKLM\\SYSTEM\\CurrentControlSet\\Services\\EventLog | findstr /c:System"); }
     static readonly HashSet<string> heard = new HashSet<string>(); static int multicast, packets;
