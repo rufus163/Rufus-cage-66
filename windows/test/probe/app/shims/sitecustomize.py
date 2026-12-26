@@ -113,8 +113,58 @@ def _wrap_mkdir(real):
     return mkdir
 
 
+# Where a path really leads, past links. Windows does not name the drive in here, as the same answer gives away the numbers of the drives.
+# It does say which of its devices it is, so what W: and C: are on the way there tells which drive is meant.
+def _wrap_final(real):
+    drives = {}
+
+    def device(path):
+        import ctypes
+        from ctypes import wintypes
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.CreateFileW.restype = wintypes.HANDLE
+        k.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+        k.GetFinalPathNameByHandleW.argtypes = [wintypes.HANDLE, wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD]
+        k.CloseHandle.argtypes = [wintypes.HANDLE]
+        h = k.CreateFileW(path, 0, 7, None, 3, 0x02000000, None)
+        if h is None or h == wintypes.HANDLE(-1).value:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            text = ctypes.create_unicode_buffer(32768)
+            if not k.GetFinalPathNameByHandleW(h, text, 32768, 2):
+                raise ctypes.WinError(ctypes.get_last_error())
+            return text.value
+        finally:
+            k.CloseHandle(h)
+
+    def _getfinalpathname(path):
+        try:
+            return real(path)
+        except PermissionError as refused:
+            if refused.winerror != 5:
+                raise
+            where = device(path)
+            if not drives:
+                system = os.environ.get("SystemRoot", "C:\\Windows")
+                for drive, known in (("W:", "W:\\"), (system[:2], system)):       # W: first, as it is a folder on another
+                    try:
+                        found = device(known)
+                        drives[drive] = found[:len(found) - len(known.rstrip("\\")) + 2].rstrip("\\")
+                    except OSError:
+                        pass
+            for drive, start in drives.items():
+                if (where + "\\").lower().startswith(start.lower() + "\\"):
+                    return "\\\\?\\" + drive + (where[len(start):] or "\\")
+            raise
+    return _getfinalpathname
+
+
 if os.name == "nt":
     os.mkdir = _wrap_mkdir(os.mkdir)
+    import nt
+    import ntpath
+    if hasattr(nt, "_getfinalpathname") and hasattr(ntpath, "_getfinalpathname"):
+        nt._getfinalpathname = ntpath._getfinalpathname = _wrap_final(nt._getfinalpathname)
 
 # Another file of this name may be there, of the Python in use. It has its turn now.
 _mine = os.path.normcase(os.path.dirname(os.path.abspath(__file__)))

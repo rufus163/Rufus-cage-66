@@ -19,6 +19,7 @@ static class Inside {
     [DllImport("kernel32.dll")] static extern bool SetConsoleCP(uint page);
 
     static int Main(string[] a) {
+        if (AppDomain.CurrentDomain.FriendlyName.Equals("where.exe", StringComparison.OrdinalIgnoreCase)) return Where(a);
         if (a.Length == 2 && a[0] == "net") return Net(int.Parse(a[1]));
         if (a.Length == 2 && a[0] == "run") return Command(Encoding.UTF8.GetString(Convert.FromBase64String(a[1])).Split('\0'));
         // the rest is for trying to escape, see NativeCommands.cs
@@ -137,6 +138,23 @@ static class Inside {
         var folders = name.IndexOfAny(new[] { '\\', '/', ':' }) >= 0 ? new[] { "" } : new[] { "" }.Concat((Environment.GetEnvironmentVariable("PATH") ?? "").Split(';').Where(d => d != "")).ToArray();
         foreach (string d in folders) foreach (string n in names) try { string f = Path.GetFullPath(Path.Combine(d, n)); if (File.Exists(f)) return f; } catch (ArgumentException) { } catch (NotSupportedException) { }
         return null;
+    }
+    /// Windows' own `where` wants to list C:\ first, and finds nothing if it may not.
+    static int Where(string[] a) {
+        bool quiet = a.Length > 0 && a[0].Equals("/q", StringComparison.OrdinalIgnoreCase), any = false; var names = a.Skip(quiet ? 1 : 0).ToArray();
+        if (names.Length == 0 || names.Any(n => n.StartsWith("/") || n.Contains(":")))
+            using (var p = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "where.exe"), Quote(a)) { UseShellExecute = false })) { p.WaitForExit(); return p.ExitCode; }
+        var folders = new[] { "." }.Concat((Environment.GetEnvironmentVariable("PATH") ?? "").Split(';').Where(d => d.Trim() != "")).ToArray(); var ends = new[] { "" }.Concat((Environment.GetEnvironmentVariable("PATHEXT") ?? ".COM;.EXE;.BAT;.CMD").ToLowerInvariant().Split(';')).ToArray();
+        foreach (string name in names) {
+            var found = new List<string>();
+            foreach (string d in folders) foreach (string e in ends) try {
+                string here = Path.GetFullPath(d.Trim()), n = name + e;
+                found.AddRange(n.IndexOfAny(new[] { '*', '?' }) >= 0 ? Directory.GetFiles(here, n) : File.Exists(Path.Combine(here, n)) ? new[] { Path.Combine(here, n) } : new string[0]);
+            } catch (ArgumentException) { } catch (NotSupportedException) { } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            any |= found.Count > 0; if (quiet) continue;
+            foreach (string f in found.Distinct(StringComparer.OrdinalIgnoreCase)) Console.WriteLine(f); if (found.Count == 0) Console.Error.WriteLine("INFO: Could not find files for the given pattern(s).");
+        }
+        return any ? 0 : 1;
     }
     static string Slashes(string a) { return Regex.Replace(Regex.Replace(a, @"(\\*)""", "$1$1\\\""), @"(\\+)$", "$1$1"); }
     static string Quote(IEnumerable<string> args) { return string.Join(" ", args.Select(a => a.Length > 0 && a.IndexOfAny(" \t\n\v\"".ToCharArray()) < 0 ? a : "\"" + Slashes(a) + "\"")); }
