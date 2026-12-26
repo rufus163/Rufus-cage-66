@@ -107,9 +107,17 @@ static class Harness {
         foreach (var g in found.GroupBy(x => string.Join("\\", x.Key.Split('\\').Take(6)) + " : " + x.Value).Take(70)) Console.WriteLine("  has " + g.Key + " x" + g.Count());
         using (var o = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable)) using (var x = Session.Start("\"" + Assembly.GetExecutingAssembly().Location + "\" look", o.ClientSafePipeHandle, o.ClientSafePipeHandle, o.ClientSafePipeHandle)) { o.DisposeLocalCopyOfClientHandle(); Say("looked from inside:\n" + new StreamReader(o).ReadToEnd()); } foreach (string k in new[] { @"SYSTEM\CurrentControlSet\Services\EventLog", @"SYSTEM\CurrentControlSet\Services\EventLog\State" }) try { using (var x = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(k)) Console.WriteLine(k + ": " + x.GetAccessControl().GetSecurityDescriptorSddlForm(System.Security.AccessControl.AccessControlSections.All & ~System.Security.AccessControl.AccessControlSections.Audit)); } catch (Exception e) { Console.WriteLine(k + ": " + e.Message); }
     }
+    static bool Reads(string note, IEnumerable<string> extra) {
+        File.WriteAllText(Native.Extra, string.Join(" ", extra)); try { var r = Native.Try(p, "fsutil reparsepoint query s1 & python -c \"import os;print(os.readlink('s1'))\"", 40); bool ok = r.Text.Contains("vt"); if (note != "") Console.WriteLine(note + ": " + ok + (ok ? "" : " " + r.Errors.Trim().Split('\n').Last())); return ok; } catch (Exception e) { Console.WriteLine(note + ": " + e.Message); return false; } finally { File.Delete(Native.Extra); }
+    }
     static int Ways() {
-        p = new Profile("default"); Session.Names("W:", p["WORKSPACE"]);
-        foreach (int way in new[] { 0, 1, 2, 16, 4, 8, 15 }) try { Sandbox.Without = way; var r = Native.Try(p, "python junction.py s1", 40); Console.WriteLine("===== without " + way + ": " + r.Code + "\n" + r.Text + r.Errors); } catch (Exception e) { Console.WriteLine("===== without " + way + ": " + e.Message); } return 0;
+        p = new Profile("default"); Session.Names("W:", p["WORKSPACE"]); var x = Run.Get(Run.Info("python", "windows\\test\\probe\\names.py")); Console.WriteLine(x.Text + x.Errors); var names = x.Text.Split(new[] { ' ', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).ToList();
+        Reads("nothing more", new string[0]); for (int i = 0; i < names.Count; i += 40) { var some = names.Skip(i).Take(40).ToList(); if (!Reads("names from " + i, some)) continue; while (some.Count > 1) { var half = some.Take(some.Count / 2).ToList(); some = Reads("", half) ? half : some.Skip(some.Count / 2).ToList(); } Console.WriteLine("IT IS " + some[0] + " " + Reads("alone", some)); }
+        foreach (string d in new[] { @"\\.\C:" }) using (var h = CreateFileW(d, 0x60000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero)) {
+            int n; GetKernelObjectSecurity(h, 4, null, 0, out n); var b = new byte[n]; Console.WriteLine(d + " " + GetKernelObjectSecurity(h, 4, b, n, out n) + " " + new System.Security.AccessControl.RawSecurityDescriptor(b, 0).GetSddlForm(System.Security.AccessControl.AccessControlSections.Access));
+            Doors.Object(h, "drive", Native.Sid(p), 0x1000A0); Reads("with a way through the drive", new string[0]); Console.WriteLine("set back: " + SetKernelObjectSecurity(h, 4, b));
+        }
+        return 0;
     }
     static int LookIn() { p = new Profile("default"); Session.Names("W:", p["WORKSPACE"]); var r = Native.TryInside(p, 100, File.ReadAllText(p["WORKSPACE"] + @"\.windows\ids"), new[] { "search" }); Console.WriteLine(string.Join("\n", (r.Text + r.Errors).Split('\n').Distinct().Take(60))); return 0; }
     static int Why() {
