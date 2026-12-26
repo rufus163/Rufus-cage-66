@@ -59,10 +59,19 @@ class Sandbox {
             IntPtr block = Marshal.StringToHGlobalUni(string.Concat(environment.OrderBy(e => e.Key, StringComparer.OrdinalIgnoreCase).Select(e => e.Key + "=" + e.Value + "\0")) + "\0"); keep.Add(block);
             ProcessInformation p;
             using (var account = Token()) if (!CreateProcessAsUser(account, null, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, console == IntPtr.Zero, 0x80000 | 0x400 | (console == IntPtr.Zero ? 0x08000000 : 0), block, folder, ref si, out p)) throw new Win32Exception();
-            CloseHandle(p.thread);
+            CloseHandle(p.thread); Share();
             return new Started { Process = new SafeFileHandle(p.process, true), Job = new SafeFileHandle(job, true) };
         } catch { CloseHandle(job); throw; } finally { DeleteProcThreadAttributeList(list); foreach (var k in keep) Marshal.FreeHGlobal(k); }
     }
+
+    /// Windows makes a place for the names of the sandbox's own events and such, and only for the logon session that comes first (see Session
+    /// below). This lets you use it from your others, or nothing more would start in the sandbox.
+    void Share() {
+        var me = WindowsIdentity.GetCurrent().User; string place = @"\Sessions\" + System.Diagnostics.Process.GetCurrentProcess().SessionId + @"\AppContainerNamedObjects\" + Sid.Value;
+        foreach (string s in new[] { "", @"\RPC Control" }) { SafeFileHandle h; if (Doors.Directory_(place + s, 0x60000, out h) == 0) using (h) Doors.Object(h, place + s, me, 0xF000F); }
+        foreach (string s in new[] { @"\Local", @"\Global", @"\Session" }) { SafeFileHandle h; using (var o = new NtName(place + s)) if (NtOpenSymbolicLinkObject(out h, 0x60000, o.At) == 0) using (h) Doors.Object(h, place + s, me, 0xF0001); }
+    }
+    [DllImport("ntdll.dll")] static extern int NtOpenSymbolicLinkObject(out SafeFileHandle h, int access, IntPtr attributes);
 
     /// Windows ignores rules that refuse something to a sandbox's SID. It heeds those that refuse it to this one, see Token and Shut in Doors.cs.
     public static SecurityIdentifier Mark(SecurityIdentifier sid) { return new SecurityIdentifier("S-1-9-" + string.Join("-", sid.Value.Split('-').Skip(4).Take(4))); }
@@ -109,7 +118,7 @@ class Started : IDisposable {
     public SafeFileHandle Process, Job;
     public bool Wait(int ms) { return WaitForSingleObject(Process, ms) == 0; }
     public int Code { get { int c; GetExitCodeProcess(Process, out c); return c; } }
-    public void Kill() { if (Job != null) TerminateJobObject(Job, 1); else TerminateProcess(Process, 1); }       // with a job: and everything it started
+    public void Kill() { try { if (Job != null) TerminateJobObject(Job, 1); else TerminateProcess(Process, 1); } catch (ObjectDisposedException) { } }       // with a job: and everything it started
     public void Dispose() { Process.Dispose(); if (Job != null) Job.Dispose(); }
     [DllImport("kernel32.dll")] static extern bool TerminateJobObject(SafeFileHandle job, int code);
     [DllImport("kernel32.dll")] static extern bool TerminateProcess(SafeFileHandle process, int code);

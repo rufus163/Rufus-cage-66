@@ -143,12 +143,12 @@ static class Doors {
         }
     }
     public static Action<string> Say = delegate { };
-    static void Object(SafeHandle h, string name, SecurityIdentifier sid, int access) {
+    public static void Object(SafeHandle h, string name, SecurityIdentifier sid, int access) {
         if (h.IsInvalid) { Say(name + ": " + new Win32Exception().Message); return; }
         int n; GetKernelObjectSecurity(h, 4, null, 0, out n); var b = new byte[n]; if (!GetKernelObjectSecurity(h, 4, b, n, out n)) { Say(name + ": " + new Win32Exception().Message); return; }
         b = Change(b, sid, access); if (b != null && !SetKernelObjectSecurity(h, 4, b)) Say(name + ": " + new Win32Exception().Message);
     }
-    static int Directory_(string name, uint access, out SafeFileHandle h) { using (var o = new NtName(name)) return NtOpenDirectoryObject(out h, access, o.At); }
+    public static int Directory_(string name, uint access, out SafeFileHandle h) { using (var o = new NtName(name)) return NtOpenDirectoryObject(out h, access, o.At); }
     [DllImport("ntdll.dll")] static extern int NtOpenDirectoryObject(out SafeFileHandle h, uint access, IntPtr attributes);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern SafeFileHandle CreateFile(string name, uint access, int share, IntPtr security, int how, int flags, IntPtr template);
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetKernelObjectSecurity(SafeHandle h, int what, byte[] sd, int n, out int need);

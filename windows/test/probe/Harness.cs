@@ -5,7 +5,7 @@ static class Harness {
     static NativeHost host; static Profile p; static readonly Stopwatch clock = Stopwatch.StartNew();
     static void Say(string s) { lock (clock) { Console.WriteLine("[" + (clock.ElapsedMilliseconds / 1000.0).ToString("0.0") + "] " + s); Console.Out.Flush(); } }
     static int Main(string[] a) {
-        if (a.Length > 0) return (int)Call("Main", new object[] { a });
+        if (a.Length > 0 && a[0] == "why") return Why(); if (a.Length > 0) return (int)Call("Main", new object[] { a });
         Console.OutputEncoding = new UTF8Encoding(false); p = new Profile("default"); p["WORKSPACE"] = @"C:\Users\Public\cage"; Directory.CreateDirectory(p["WORKSPACE"]); p["GATEWAY_PORT"] = "3900"; p["NATIVE_PORT"] = "22022"; p["NATIVE_KEY"] = "key"; p["NATIVE"] = "on";
         File.WriteAllText(p["WORKSPACE"] + @"\a.js", "const c=require('child_process'),h=require('http');console.log(__filename,c.execSync('echo child').toString().trim(),require('os').cpus().length);const s=h.createServer((q,r)=>r.end('served')).listen(+process.argv[2]||0,'localhost',async()=>{if(!process.argv[2]){console.log(await(await fetch('http://localhost:'+s.address().port)).text());process.exit()}})");
         typeof(Goldcage).GetField("p", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public).SetValue(null, p);
@@ -13,9 +13,10 @@ static class Harness {
         var up = new AnonymousPipeServerStream(PipeDirection.Out); var upr = new AnonymousPipeClientStream(PipeDirection.In, up.ClientSafePipeHandle); var down = new AnonymousPipeServerStream(PipeDirection.Out); var downr = new AnonymousPipeClientStream(PipeDirection.In, down.ClientSafePipeHandle);
         var engine = new Relay(up, downr) { Log = Say }; var gateway = new Relay(down, upr, true) { Log = Say, Where = port => port == 3900 ? new IPEndPoint(IPAddress.Loopback, 1080) : null }; engine.Run(); gateway.Run();
         host = new NativeHost(p, engine, Say); for (int i = 0; i < 300 && !host.Ready; i++) Thread.Sleep(100); Say("ready: " + host.Ready);
+        using (var o = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable)) using (var x = Session.Start("\"" + Assembly.GetExecutingAssembly().Location + "\" why", o.ClientSafePipeHandle, o.ClientSafePipeHandle, o.ClientSafePipeHandle)) { o.DisposeLocalCopyOfClientHandle(); Say("why:\n" + new StreamReader(o).ReadToEnd()); }
         Say("test: " + Call("NativeTest"));
         string py = "import http.server as h,threading,urllib.request as u; s=h.HTTPServer(('localhost',0),h.SimpleHTTPRequestHandler); threading.Thread(target=s.serve_forever,daemon=True).start(); print(u.urlopen('http://localhost:%d/a.js' % s.server_port).status)";
-        var all = new List<Task<string>>(); Action<string, string[]> go = (mode, w) => all.Add(Task.Run(() => Ask(mode, w)));
+        var all = new List<Task<string>>(); Action<string, string[]> go = (mode, w) => all.Add(Task.Factory.StartNew(() => Ask(mode, w), TaskCreationOptions.LongRunning));
         go("", new[] { "script", "echo a & echo b >&2 & exit 7" }); go("", new[] { "words", "node", "-p", "process.argv.slice(1).join('|')", "a b", "say \"hi\"", "back\\", "%PATH%", "x&y" }); go("", new[] { "words", "node", "a.js" }); go("", new[] { "words", "python", "-c", py });
         go("", new[] { "script", "mkdir p & cd p & (echo {\"name\":\"t\",\"version\":\"1.0.0\",\"scripts\":{\"test\":\"node -p 6*7\"}})>package.json & npm install --no-fund --no-audit is-odd && npm test" }); go("", new[] { "script", "git init -q g && cd g && git -c user.name=a -c user.email=b commit -q --allow-empty -m x && git log --oneline && git ls-remote https://github.com/octocat/Hello-World HEAD" });
         go("", new[] { "script", "dotnet new console -o cs --force && cd cs && dotnet run" }); go("", new[] { "words", "powershell", "-NoProfile", "-Command", "(Get-ChildItem a.js).Name; [Environment]::UserName + [Environment]::MachineName; (Invoke-WebRequest -UseBasicParsing https://example.com).StatusCode; $PSVersionTable.PSVersion.ToString(); exit 3" });
@@ -25,6 +26,13 @@ static class Harness {
         if (Environment.GetEnvironmentVariable("CLOSE") != null) { host.Dispose(); Say("close: " + Doors.Do(new[] { "close", Native.Sid(p).Value }) + "\n" + (File.Exists(Doors.Log) ? string.Join("\n", File.ReadAllLines(Doors.Log).Where(l => !l.StartsWith("C:"))) : "(gone)")); }
         Environment.Exit(0); return 0;
     }
+    static int Why() {
+        p = new Profile("default"); Session.Names("W:", p["WORKSPACE"]); var sid = Native.Sid(p); string place = @"\Sessions\" + Process.GetCurrentProcess().SessionId + @"\AppContainerNamedObjects\" + sid.Value; var me = System.Security.Principal.WindowsIdentity.GetCurrent();
+        Console.WriteLine(me.User + " " + string.Join(" ", me.Groups.Select(g => g.Value).Where(g => g.StartsWith("S-1-5-5")))); foreach (string s in new[] { "", @"\RPC Control" }) { Microsoft.Win32.SafeHandles.SafeFileHandle h; int rc = Doors.Directory_(place + s, 0x20000, out h); Console.WriteLine(s + " " + rc.ToString("x")); if (rc == 0) { int n; GetKernelObjectSecurity(h, 7, null, 0, out n); var b = new byte[n]; if (n > 0 && GetKernelObjectSecurity(h, 7, b, n, out n)) Console.WriteLine(new System.Security.AccessControl.RawSecurityDescriptor(b, 0).GetSddlForm(System.Security.AccessControl.AccessControlSections.All)); } }
+        for (int i = 0; i < 3; i++) try { var r = Native.Try(p, "echo in"); Console.WriteLine("try: " + r.Code + " " + r.Text + r.Errors); } catch (Exception e) { Console.WriteLine(e.Message); }
+        return 0;
+    }
+    [System.Runtime.InteropServices.DllImport("advapi32.dll", SetLastError = true)] static extern bool GetKernelObjectSecurity(System.Runtime.InteropServices.SafeHandle h, int what, byte[] sd, int n, out int need);
     static string Ask(string mode, string[] words) {
         var t = Stopwatch.StartNew(); var got = new StringBuilder(); string end = "?";
         try {

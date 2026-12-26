@@ -105,7 +105,7 @@ class Native {
     /// Its input and output are a pipe to the keeper, and it ends with that.
     public static int Host(Profile p) {
         var keeper = new Relay(Console.OpenStandardOutput(), Console.OpenStandardInput(), true); Console.SetOut(TextWriter.Null); Console.SetError(TextWriter.Null);
-        Action<string> log = text => keeper.SayLog(text);
+        Action<string> log = text => keeper.SayLog(text); AppDomain.CurrentDomain.UnhandledException += (s, e) => { keeper.SayLog(e.ExceptionObject.ToString()).Wait(2000); Environment.Exit(1); };
         try {
             Session.Names(Drive, p["WORKSPACE"]); var n = new Native(p, keeper, log); keeper.Here = port => port == p.Number("NATIVE_PORT") ? n.Handle : (Action<TcpClient>)null;
             var running = keeper.Run(); new Thread(n.Net) { IsBackground = true }.Start(); running.Wait(); n.over = true; var last = n.net; if (last != null) last.Kill(); return 0;
