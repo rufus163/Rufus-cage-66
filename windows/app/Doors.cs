@@ -34,7 +34,7 @@ static class Doors {
             int left = 0; step("list", () => { using (var k = Microsoft.Win32.Registry.LocalMachine.CreateSubKey(Known)) { if (open) k.SetValue(sid.Value, ""); else k.DeleteValue(sid.Value, false); left = k.ValueCount; } });
             string copy = Path.Combine(Safe, "goldcage.exe");
             if (open) {
-                step("programs", () => { foreach (string d in new[] { "bin", "shims" }) Directory.CreateDirectory(Path.Combine(Safe, d)); foreach (string f in new[] { "inside.exe", @"bin\powershell.exe", "dotnet-shim.dll", @"shims\node-shim.cjs", @"shims\sitecustomize.py", @"shims\hosts" }) Put(Path.Combine(Me, "sandbox", f), Path.Combine(Safe, f)); });
+                step("programs", () => { foreach (string d in new[] { "bin", "shims" }) Directory.CreateDirectory(Path.Combine(Safe, d)); foreach (string f in new[] { "inside.exe", @"bin\powershell.exe", "dotnet-shim.dll", @"shims\node-shim.cjs", @"shims\sitecustomize.py", @"shims\hosts", @"shims\java.security" }) Put(Path.Combine(Me, "sandbox", f), Path.Combine(Safe, f)); Put(Path.Combine(Me, "sandbox", "inside.exe"), Path.Combine(Safe, "bin", "where.exe")); });
                 step("devices", () => Devices(sid));
                 step("again after a restart", () => {
                     Put(System.Reflection.Assembly.GetExecutingAssembly().Location, copy);
@@ -77,7 +77,7 @@ static class Doors {
         @"SOFTWARE\Python\*", @"SOFTWARE\Node.js\*", @"SOFTWARE\GitForWindows", @"SOFTWARE\JavaSoft\*",
         // how the processor and memory are to be used
         @"SYSTEM\CurrentControlSet\Control\Session Manager", @"SYSTEM\CurrentControlSet\Control\Session Manager\Environment", @"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management", @"HARDWARE\DESCRIPTION\System\CentralProcessor\*",
-        @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\*", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\GRE_Initialize", @"SOFTWARE\Policies\Microsoft\Windows\Safer\CodeIdentifiers\*", @"SYSTEM\CurrentControlSet\Control\FileSystem", @"SOFTWARE\Microsoft\Windows\CurrentVersion\SideBySide\*", @"SOFTWARE\Classes\Installer\Assemblies\Global", @"SYSTEM\CurrentControlSet\Control\MUI\Settings", @"SYSTEM\CurrentControlSet\Control\Srp\GP\*", @"SOFTWARE\Policies\Microsoft\Windows\Appx", @"SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock", @"SOFTWARE\Microsoft\AMSI\*", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Server\*", @"SYSTEM\CurrentControlSet\Control\ProductOptions", @"SYSTEM\CurrentControlSet\Services\EventLog\*", @"SOFTWARE\Microsoft\Windows\CurrentVersion\WSMAN\*", @"SOFTWARE\Policies\Microsoft\Windows\System", @"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\FolderDescriptions\*", @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Explorer\FolderDescriptions\*", @"SOFTWARE\Microsoft\Windows\CurrentVersion\SMI\WinSxs Settings\*", @"SOFTWARE\Microsoft\Windows\CurrentVersion\KnownPackageManagers\*",
+        @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\*", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\GRE_Initialize", @"SOFTWARE\Policies\Microsoft\Windows\Safer\CodeIdentifiers\*", @"SYSTEM\CurrentControlSet\Control\SrpExtensionConfig\*", @"SYSTEM\CurrentControlSet\Control\FileSystem", @"SOFTWARE\Microsoft\Windows\CurrentVersion\SideBySide\*", @"SOFTWARE\Classes\Installer\Assemblies\Global", @"SYSTEM\CurrentControlSet\Control\MUI\Settings", @"SYSTEM\CurrentControlSet\Control\Srp\GP\*", @"SOFTWARE\Policies\Microsoft\Windows\Appx", @"SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock", @"SOFTWARE\Microsoft\AMSI\*", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Server\*", @"SYSTEM\CurrentControlSet\Control\ProductOptions", @"SYSTEM\CurrentControlSet\Services\EventLog\*", @"SOFTWARE\Microsoft\Windows\CurrentVersion\WSMAN\*", @"SOFTWARE\Policies\Microsoft\Windows\System", @"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\FolderDescriptions\*", @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Explorer\FolderDescriptions\*", @"SOFTWARE\Microsoft\Windows\CurrentVersion\SMI\WinSxs Settings\*", @"SOFTWARE\Microsoft\Windows\CurrentVersion\KnownPackageManagers\*",
         @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Windows", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Console\*", @"SOFTWARE\Microsoft\Command Processor", @"SYSTEM\CurrentControlSet\Control\Lsa", @"SYSTEM\CurrentControlSet\Control\Lsa\FipsAlgorithmPolicy", @"SOFTWARE\Policies\Microsoft\Cryptography\*", @"SOFTWARE\Microsoft\Rpc\SecurityService",
         @"SOFTWARE\Microsoft\Ole", @"SOFTWARE\Microsoft\Ole\AppCompat", @"SOFTWARE\Microsoft\Rpc", @"SOFTWARE\Microsoft\Rpc\Extensions", @"SOFTWARE\Microsoft\COM3" };
 
@@ -155,16 +155,18 @@ static class Doors {
     // ---------- until Windows restarts ----------
     public static void Devices(SecurityIdentifier sid) {
         using (var h = CreateFile(@"\\.\NUL", 0x60000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero)) Object(h, "NUL", sid, 0x12019F);
+        // Tells the numbers of the drives, and Windows 11 tells every sandbox. Git and others also ask it what W: is, and then lose their way in the folders above.
+        using (var h = CreateFile(@"\\.\MountPointManager", 0x60000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero)) Object(h, "drive numbers", sid, 0x1F01FF, true);
         Key("", false, sid, true);      // the registry's own top, which Windows makes anew at every start
         foreach (string d in new[] { @"\BaseNamedObjects" }.Concat(Process.GetProcesses().Select(p => p.SessionId).Distinct().Where(n => n > 0).Select(n => @"\Sessions\" + n + @"\BaseNamedObjects"))) {      // Git Bash's own
             SafeFileHandle h; int rc = Directory_(d, 0x60000, out h); using (h) if (rc == 0) Object(h, d, sid, 0x2000F);
         }
     }
     public static Action<string> Say = delegate { };
-    public static void Object(SafeHandle h, string name, SecurityIdentifier sid, int access) {
+    public static void Object(SafeHandle h, string name, SecurityIdentifier sid, int access, bool refuse = false) {
         if (h.IsInvalid) { Say(name + ": " + new Win32Exception().Message); return; }
         int n; GetKernelObjectSecurity(h, 4, null, 0, out n); var b = new byte[n]; if (!GetKernelObjectSecurity(h, 4, b, n, out n)) { Say(name + ": " + new Win32Exception().Message); return; }
-        b = Change(b, sid, access); if (b != null && !SetKernelObjectSecurity(h, 4, b)) Say(name + ": " + new Win32Exception().Message);
+        b = Change(b, sid, access, refuse); if (b != null && !SetKernelObjectSecurity(h, 4, b)) Say(name + ": " + new Win32Exception().Message);
     }
     public static int Directory_(string name, uint access, out SafeFileHandle h) { using (var o = new NtName(name)) return NtOpenDirectoryObject(out h, access, o.At); }
     [DllImport("ntdll.dll")] static extern int NtOpenDirectoryObject(out SafeFileHandle h, uint access, IntPtr attributes);

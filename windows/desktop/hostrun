@@ -18,8 +18,10 @@ This Linux desktop runs on a Windows PC. `hostrun` runs a command on Windows its
 - Files must be under /workspace. The current folder is matched automatically, and /workspace in the command is translated ({dir}\\ on Windows, a drive that only these commands see).
 - `hostrun npm test` or `hostrun "npm ci && npm test"`. One argument is a script for cmd; for PowerShell: `hostrun powershell -Command '...'`. Output and exit code are the real ones. For long jobs, run it as a background task.
 - Build products differ: node_modules, virtualenvs and binaries made on Windows do not run here, and the other way round. Pick one side per project.
+- npm, pnpm and Yarn workspaces work, link packages and all; so do Python virtualenvs. Keep a project on one side, as its node_modules or virtualenv is built for that side.
 - To see a dev server started there: `hostrun --port 3000`, then http://localhost:3000 here.
 - On the Windows side write 127.0.0.1 instead of localhost: Windows does not look names up in the sandbox (Node, Python, Java and curl know localhost all the same).
+- Newer Pythons there first say "Failed to find real location of ...python.exe" on standard error. That is harmless: the sandbox does not tell them which drive it is.
 - The Windows side is sandboxed: it can only touch /workspace (use %TEMP% for temporary files), and the internet works through the proxy only. A refusal there is deliberate; do not look for ways around it. Git Bash and other MSYS or Cygwin programs do not start there; use this Linux for shell scripts. New Windows programs have to be installed by the user.
 - HTTPS works in Node, npm, Python, pip, Git, Java and Go. Programs that leave it to Windows (.NET with NuGet, PowerShell, curl.exe, cargo) fail with "The requested security package does not exist" or "Authentication failed" until the user allows it in Windows with `goldcage native trust on`, which makes the sandbox less strict. Otherwise download here, into /workspace.
 """

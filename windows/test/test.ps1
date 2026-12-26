@@ -74,8 +74,18 @@ if ($rc -eq 0) {
   $t = Host_ 'hostrun -n "dotnet new console -o cs --force && cd cs && dotnet run" 2>&1 | tail -4'; Ok '.NET builds and runs a program' ($t -match 'Hello, World') $t
   $t = Host_ "hostrun -n powershell -NoProfile -Command '(Get-ChildItem a.js).Name; [Environment]::UserName + [Environment]::MachineName; exit 4' 2>&1; echo `$?"; Ok 'PowerShell' ($t -match 'a.js' -and $t -match 'DESKTOP' -and $t -match '4$') $t
   $t = Host_ 'hostrun -n "pip download -q --disable-pip-version-check --no-deps -d w six && dir /b w" 2>&1; hostrun -n python -c "import urllib.request as u,ssl; print(u.urlopen(\"https://example.com\").status)" 2>&1 | tail -3'; Ok 'pip, and HTTPS in Python' ($t -match 'six-.*whl\s+200') $t
+  $t = Host_ 'hostrun -n "python -m venv v && v\Scripts\pip install -q --disable-pip-version-check --no-binary :all: docopt six && v\Scripts\python -c \"import docopt, six; print(six.__name__)\"" 2>&1 | tail -3'; Ok 'a Python environment of its own' ($t -match '(?m)^six\s*$') $t
+  $t = Host_ 'hostrun -n "$(printf "echo first\necho %%TEMP%%")" 2>&1'; Ok 'a script of several lines, and a folder for temporary files' ($t -match 'first\s+W:\\.windows\\tmp') $t
+  $t = Host_ 'hostrun -n where python cmd 2>&1'; Ok 'where' ($t -match 'python.exe' -and $t -match 'cmd.exe') $t
+  New-Item -ItemType Directory "$share\ws\a" -Force | Out-Null
+  Set-Content "$share\ws\package.json" '"'"'{"name":"ws","private":true,"workspaces":["a"],"dependencies":{"is-odd":"3.0.1"}}'"'"'
+  Set-Content "$share\ws\pnpm-workspace.yaml" "packages:`n  - a"
+  Set-Content "$share\ws\a\package.json" '"'"'{"name":"a","version":"1.0.0","main":"i.js","dependencies":{"is-even":"1.0.0"}}'"'"'
+  Set-Content "$share\ws\a\i.js" '"'"'module.exports="linked "+require("is-even")(2)'"'"'
+  $t = Host_ 'cd ws && hostrun -n "npm install --no-fund --no-audit --loglevel=error" 2>&1 >/dev/null; hostrun -n node -p "require(\"a\")+\" \"+require(\"is-odd\")(3)" 2>&1 | tail -1'; Ok 'npm workspace links, and require through them' ($t -match 'linked true true') $t
+  $t = Host_ 'cd ws && rm -rf node_modules a/node_modules && hostrun -n "npx -y pnpm@9 install --reporter=append-only" >/dev/null 2>&1; hostrun -n node -p "require(\"is-odd\")(3)" 2>&1 | tail -1; cd a && hostrun -n node -p "require(\"is-even\")(2)" 2>&1 | tail -1'; Ok 'pnpm nested links, resolved through the host' ("$t" -match '(?s)true.*true') $t
   New-Item -ItemType Directory "$share\go" -Force | Out-Null; Set-Content "$share\go\main.go" "package main`nimport (`"fmt`"; `"net/http`")`nfunc main() { r, err := http.Get(`"https://example.com`"); if err != nil { fmt.Println(err) } else { fmt.Println(r.StatusCode) } }"
-  $t = Host_ 'cd go && hostrun -n "where go >NUL && go run main.go" 2>&1 | tail -3'; if ([Environment]::GetEnvironmentVariable('Path', 'Machine') -match '\\go\\') { Ok 'HTTPS in Go' ($t -match '200$') $t }
+  $t = Host_ 'cd go && hostrun -n go run main.go 2>&1 | tail -3'; if ([Environment]::GetEnvironmentVariable('Path', 'Machine') -match '\\go\\') { Ok 'HTTPS in Go' ($t -match '200$') $t }
   $t = Host_ 'hostrun -n "curl.exe -s -o NUL https://example.com"; echo $?'; Ok 'HTTPS by Windows itself stays off until asked for' ($t -match '^35$') $t
   $t = Host_ 'hostrun -n node a.js 3777 > /dev/null 2>&1 & sleep 4; hostrun --port 3777; curl -s -m 10 http://localhost:3777; hostrun --port 3777 off; kill %1; sleep 2; tasks=$(hostrun -n "curl.exe -s -m 3 http://127.0.0.1:3777"); echo "[$tasks]"'; Ok 'a server there can be used here, and stops with its command' ($t -match 'served' -and $t -match '\[\]') $t
   $t = Host_ 'timeout 4 hostrun -n node -e "setTimeout(()=>{},60000)"; sleep 1'; $n = @(Get-Process inside -ErrorAction SilentlyContinue).Count; Ok 'stopping hostrun stops the command' ($n -eq 1) "$n left"

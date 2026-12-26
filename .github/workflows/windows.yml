@@ -3,7 +3,7 @@ name: Windows
 on:
   workflow_dispatch:
   push:
-    paths: [ 'windows/**', '!windows/test/probe/**', 'macos/gateway/**', 'macos/desktop/**', 'macos/compose*.yaml', '.github/workflows/windows.yml' ]
+    paths: [ 'windows/**', 'macos/gateway/**', 'macos/desktop/**', 'macos/compose*.yaml', '.github/workflows/windows.yml' ]
 concurrency: { group: 'windows-${{ github.ref }}', cancel-in-progress: true }
 permissions: { contents: read }
 
