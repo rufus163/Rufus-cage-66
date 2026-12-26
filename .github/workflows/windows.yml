@@ -13,7 +13,7 @@ jobs:
     timeout-minutes: 45
     env: { GOLDCAGE_NOPAUSE: '1', GOLDCAGE_ALLOW_ADMIN: '1', WSL_UTF8: '1' }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: What this machine has
         run: |
           [Environment]::OSVersion.Version.ToString(); wsl.exe --version; wsl.exe --status; "exit $LASTEXITCODE"

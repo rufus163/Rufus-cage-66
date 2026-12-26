@@ -146,7 +146,8 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
 
     // ---------- installing ----------
     static int Install(string[] a) {        // install FOLDER [options for setup]: run by install.cmd from the unpacked download
-        if (Environment.OSVersion.Version.Build < 19045) throw new Problem("Claude Cage needs Windows 11, or Windows 10 22H2.");
+        int build; using (var k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion")) int.TryParse((k.GetValue("CurrentBuildNumber") ?? "").ToString(), out build);
+        if (build < 19045) throw new Problem("Claude Cage needs Windows 11, or Windows 10 22H2.");
         if (a.Contains("-y")) { Ui.Yes = true; a = a.Where(x => x != "-y").ToArray(); }
         string from = Path.GetFullPath(a[0]), mac = Path.Combine(from, "..", "macos"), fresh = Place.Src + "-new", payload = Path.Combine(fresh, "payload");
         if (!File.Exists(Path.Combine(mac, "compose.yaml"))) throw new Problem("The folder macos is missing next to windows. It holds the parts both versions share, so unpack the whole download.");
