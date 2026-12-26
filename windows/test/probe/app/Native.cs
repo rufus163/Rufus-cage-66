@@ -63,8 +63,9 @@ class Native {
         string port = p["GATEWAY_PORT"], proxy = "http://127.0.0.1:" + port;
         foreach (string n in new[] { "HTTP_PROXY", "HTTPS_PROXY" }) e[n] = proxy;
         e["ALL_PROXY"] = "socks5h://127.0.0.1:" + port; e["NO_PROXY"] = "localhost,127.0.0.1,::1";
-        e["JAVA_TOOL_OPTIONS"] = "-Djava.net.preferIPv4Stack=true -Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=" + port + " -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=" + port;
-        e["NODE_OPTIONS"] = "--require=\"" + Path.Combine(Doors.Safe, "node-shim.cjs").Replace('\\', '/') + "\""; e["NODE_USE_ENV_PROXY"] = "1"; e["DOTNET_STARTUP_HOOKS"] = Path.Combine(Doors.Safe, "dotnet-shim.dll"); e["CLAUDE_CAGE_USER"] = OwnSettings(p);
+        string shims = Path.Combine(Doors.Safe, "shims"); e["PYTHONPATH"] = shims;       // what "localhost" is, which Windows does not tell these programs
+        e["JAVA_TOOL_OPTIONS"] = "\"-Djdk.net.hosts.file=" + Path.Combine(shims, "hosts") + "\" -Djava.net.preferIPv4Stack=true -Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=" + port + " -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=" + port;
+        e["NODE_OPTIONS"] = "--require=\"" + Path.Combine(shims, "node-shim.cjs").Replace('\\', '/') + "\""; e["NODE_USE_ENV_PROXY"] = "1"; e["DOTNET_STARTUP_HOOKS"] = Path.Combine(Doors.Safe, "dotnet-shim.dll"); e["CLAUDE_CAGE_USER"] = OwnSettings(p);
         string modules; e.TryGetValue("PSModulePath", out modules); e["PSModulePath"] = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\Modules") + ";" + modules;      // Windows' own first: PowerShell stops looking at the first folder it may not read
         e["PYTHONUTF8"] = "1"; e["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1"; e["DOTNET_NOLOGO"] = "1"; e["DOTNET_GENERATE_ASPNET_CERTIFICATE"] = e["DOTNET_ADD_GLOBAL_TOOLS_TO_PATH"] = "false"; e["POWERSHELL_TELEMETRY_OPTOUT"] = "1"; e["MSBUILDDISABLENODEREUSE"] = "1";
         if (p["NATIVE_GPU"] != "on") e["CUDA_VISIBLE_DEVICES"] = e["HIP_VISIBLE_DEVICES"] = "-1";

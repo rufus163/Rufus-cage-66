@@ -15,23 +15,20 @@ jobs:
           & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /out:$env:RUNNER_TEMP\powershell.exe windows\test\probe\shim\PowerShell.cs windows\test\probe\shim\Shims.cs
           & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:library /out:$env:RUNNER_TEMP\hook.dll windows\test\probe\shim\Shims.cs
           & "$env:RUNNER_TEMP\probe.exe" "$env:RUNNER_TEMP\inside.exe"; exit 0
-  doors:
+  native:
     runs-on: windows-2025
-    timeout-minutes: 8
+    timeout-minutes: 9
+    env: { GOLDCAGE_ALLOW_ADMIN: '1', CLOSE: '1' }
     steps:
       - uses: actions/checkout@v5
       - run: |
-          $csc = "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe"; $d = "$env:RUNNER_TEMP\cage"; mkdir "$d\sandbox\bin" | Out-Null
-          $src = 'Tools','Relay','Engine','Goldcage','Sandbox','Native','NativeCommands','Doors','Network','Ports' | % { "windows\test\probe\app\$_.cs" }
-          & $csc /nologo /codepage:65001 /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Management.dll "/out:$d\goldcage.exe" $src
-          & $csc /nologo "/out:$d\sandbox\inside.exe" windows\test\probe\app\Inside.cs windows\test\probe\app\Relay.cs
-          & $csc /nologo "/out:$d\sandbox\bin\powershell.exe" windows\test\probe\app\PowerShell.cs windows\test\probe\app\Shims.cs
-          & $csc /nologo /target:library "/out:$d\sandbox\dotnet-shim.dll" windows\test\probe\app\Shims.cs
-          copy windows\test\probe\app\node-shim.cjs "$d\sandbox\"
-          foreach ($way in 'open', 'open', 'close') {
-            $t = Measure-Command { & "$d\goldcage.exe" doors $way S-1-15-2-11-22-33-44-55-66-77 | Out-Default }; "== $way : $LASTEXITCODE in $([int]$t.TotalSeconds) s"
-            Get-Content 'C:\Program Files\Claude Cage\log.txt', 'C:\Program Files\Claude Cage\again.txt' -ErrorAction SilentlyContinue | Select-Object -First 60
-            schtasks /query /v /fo list /tn 'Claude Cage' 2>&1 | Select-String 'Last|Task To Run|Status'
-            Get-NetCompartment | Format-Table -AutoSize CompartmentId, CompartmentDescription
-          }
-          exit 0
+          $csc = "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe"; $d = "$env:RUNNER_TEMP\cage"; $a = "windows\test\probe\app"; mkdir "$d\sandbox\bin", "$d\sandbox\shims" | Out-Null
+          Start-Process python -ArgumentList "windows\test\proxy.py 1080 $env:RUNNER_TEMP\proxy.log" -WindowStyle Hidden
+          $src = 'Tools','Relay','Engine','Goldcage','Sandbox','Native','NativeCommands','Doors','Network','Ports' | % { "$a\$_.cs" }
+          & $csc /nologo /nowarn:4014 /main:Harness /codepage:65001 /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Management.dll "/out:$d\goldcage.exe" windows\test\probe\Harness.cs $src
+          & $csc /nologo "/out:$d\sandbox\inside.exe" "$a\Inside.cs" "$a\Relay.cs"
+          & $csc /nologo "/out:$d\sandbox\bin\powershell.exe" "$a\PowerShell.cs" "$a\Shims.cs"
+          & $csc /nologo /target:library "/out:$d\sandbox\dotnet-shim.dll" "$a\Shims.cs"
+          copy "$a\shims\*" "$d\sandbox\shims\"
+          & "$d\goldcage.exe"; "exit $LASTEXITCODE"; Get-Content "$env:RUNNER_TEMP\proxy.log" | Group-Object | Format-Table Count, Name
+          Get-Content 'C:\Program Files\Claude Cage\again.txt' -ErrorAction SilentlyContinue; exit 0

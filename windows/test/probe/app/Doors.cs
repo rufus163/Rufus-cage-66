@@ -33,7 +33,7 @@ static class Doors {
             int left = 0; step("list", () => { using (var k = Microsoft.Win32.Registry.LocalMachine.CreateSubKey(Known)) { if (open) k.SetValue(sid.Value, ""); else k.DeleteValue(sid.Value, false); left = k.ValueCount; } });
             string copy = Path.Combine(Safe, "goldcage.exe");
             if (open) {
-                step("programs", () => { Directory.CreateDirectory(Path.Combine(Safe, "bin")); foreach (string f in new[] { "inside.exe", @"bin\powershell.exe", "dotnet-shim.dll", "node-shim.cjs" }) File.Copy(Path.Combine(Me, "sandbox", f), Path.Combine(Safe, f), true); });
+                step("programs", () => { foreach (string d in new[] { "bin", "shims" }) Directory.CreateDirectory(Path.Combine(Safe, d)); foreach (string f in new[] { "inside.exe", @"bin\powershell.exe", "dotnet-shim.dll", @"shims\node-shim.cjs", @"shims\sitecustomize.py", @"shims\hosts" }) File.Copy(Path.Combine(Me, "sandbox", f), Path.Combine(Safe, f), true); });
                 step("devices", () => Devices(sid));
                 step("again after a restart", () => {
                     File.Copy(System.Reflection.Assembly.GetExecutingAssembly().Location, copy, true);

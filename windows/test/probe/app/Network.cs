@@ -28,7 +28,8 @@ static class Network {
     }
     /// As administrator.
     public static void Remove(SecurityIdentifier sid) {
-        using (var h = Open(sid, All)) { if (h == null) return; int number = GetJobCompartmentId(h); NtMakeTemporaryObject(h); if (number > 1) Check(DeleteCompartment(number)); }
+        int number; using (var h = Open(sid, All)) { if (h == null) return; number = GetJobCompartmentId(h); NtMakeTemporaryObject(h); }
+        int rc = number > 1 ? DeleteCompartment(number) : 0; if (rc != 0) Doors.Say("an empty network that nothing can use any more stays until Windows restarts (" + rc + ")");
     }
     /// The job to start programs in. Only one that Windows itself made counts, and only with a network of its own.
     public static SafeHandle Mine(SecurityIdentifier sid) {

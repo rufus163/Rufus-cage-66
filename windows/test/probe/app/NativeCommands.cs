@@ -47,7 +47,7 @@ static partial class Goldcage {
         if (!Ui.Ask("Turn it on?")) { Ui.Say("Left off."); return; }
         try {
             p["NATIVE_KEY"] = Files.Random(24); p["NATIVE"] = "on";
-            Native.Prepare(p); OpenDoors(true);
+            Native.Prepare(p); Ui.Step("Opening what the sandbox needs. The first time this can take a few minutes..."); OpenDoors(true);
             QuitApps(); Start();
             if (!NativeWait()) throw new Problem("Its way to your proxy did not start. The reason is in " + Path.Combine(Place.Home, "engine.log"));
             Ui.Step("Trying to escape from the native sandbox...");
@@ -125,6 +125,7 @@ static partial class Goldcage {
         attempt("blocked: the internet without the proxy, your home network and this PC's own addresses", () => { var x = Native.TryInside(p, 60, "reach", port.ToString(), string.Join(",", there.Distinct())); return x.Text.Contains("tried") && !x.Text.Contains("REACHED") ? null : "NOT blocked: " + (x.Text + x.Errors).Trim(); });
         attempt("blocked: servers of this PC on 127.0.0.1", () => { var x = Native.TryInside(p, 60, "reach", port.ToString(), "127.0.0.1,::1"); return x.Text.Contains("tried") && !x.Text.Contains("REACHED") ? null : "NOT blocked: " + (x.Text + x.Errors).Trim(); });
         attempt("blocked: Windows' own DNS, DHCP and network services, which could ask your network", () => { var x = Native.TryInside(p, 60, "services"); return x.Text.Contains("tried") && !x.Text.Contains("REACHED") ? null : "NOT blocked: " + (x.Text + x.Errors).Trim(); });
+        no("seeing which connections this PC has", "netstat -an | findstr :" + port);
         no("DNS lookups through your PC or router", "curl.exe -s --noproxy * -k -m 5 -o NUL https://example.com || nslookup -timeout=2 example.com | findstr /i /c:Addresses"); no("servers with a name in Windows' own network", "net view \\\\localhost");
 
         // 2. identifiers read outside must not turn up in anything read inside

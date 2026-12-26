@@ -93,13 +93,14 @@ static class Inside {
         var running = relay.Run();
         if (!Walled()) { relay.SayLog("these commands could see your network, so they do not run. Put that right with: goldcage native on").Wait(); return 1; }
         if (relay.Serve(new[] { port }).Count > 0) { relay.SayLog("port " + port + " is used by another program; choose another with: goldcage config GATEWAY_PORT").Wait(); return 1; }
-        relay.SayReady().Wait(); running.Wait(); return 0;
+        relay.SayReady().Wait(); while (!running.Wait(20000)) if (!Walled()) { relay.SayLog("a service of Windows started again and answers the sandbox; closing that").Wait(); return 1; } return 0;
     }
 
     static int Fail(string what) { Console.Error.WriteLine("hostrun: " + what); return 125; }
 
     static int Command(string[] ask) {      // folder, "script" or "words", then those
         SetConsoleOutputCP(65001); SetConsoleCP(65001);         // text is UTF-8 on the other side
+        if (!Walled()) return Fail("the sandbox is not closed at the moment, so nothing runs in it. If this stays so, on Windows: goldcage native on");
         Console.CancelKeyPress += (s, e) => e.Cancel = true;    // Ctrl-C is for the command
         try { Directory.SetCurrentDirectory(ask[0]); } catch (Exception e) { return Fail(ask[0] + ": " + e.Message); }
         string cmd = Path.Combine(Environment.SystemDirectory, "cmd.exe"), exe = cmd, line, temporary = null; var words = ask.Skip(2).ToArray();

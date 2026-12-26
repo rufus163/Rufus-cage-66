@@ -192,7 +192,7 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
             Replace(made, Path.Combine(Place.App, "sandbox", name)); File.Delete(made);
         };
         build("inside.exe", new[] { "Inside.cs", "Relay.cs" }); build(@"bin\powershell.exe", new[] { "PowerShell.cs", "Shims.cs" }); build("dotnet-shim.dll", new[] { "Shims.cs" });
-        File.Copy(Path.Combine(src, "node-shim.cjs"), Path.Combine(Place.App, "sandbox", "node-shim.cjs"), true);
+        string shims = Path.Combine(Place.App, "sandbox", "shims"); Directory.CreateDirectory(shims); foreach (string f in Directory.GetFiles(Path.Combine(src, "shims"))) File.Copy(f, Path.Combine(shims, Path.GetFileName(f)), true);
     }
     static void OnPath(bool on) {
         using (var k = Registry.CurrentUser.CreateSubKey("Environment")) {
