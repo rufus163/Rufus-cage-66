@@ -5,7 +5,7 @@ static class Harness {
     static NativeHost host; static Profile p; static readonly Stopwatch clock = Stopwatch.StartNew();
     static void Say(string s) { lock (clock) { Console.WriteLine("[" + (clock.ElapsedMilliseconds / 1000.0).ToString("0.0") + "] " + s); Console.Out.Flush(); } }
     static int Main(string[] a) {
-        if (a.Length > 0 && a[0] == "why") return Why(); if (a.Length > 0 && a[0] == "sid") { Console.WriteLine(new Sandbox("ClaudeCage." + Environment.GetEnvironmentVariable("CAGE_PROFILE")).Sid.Value); return 0; } if (a.Length > 0) return (int)Call("Main", new object[] { a });
+        if (a.Length > 0 && a[0] == "why") return Why(); if (a.Length > 0 && a[0] == "look") return LookIn(); if (a.Length > 0 && a[0] == "sid") { Console.WriteLine(new Sandbox("ClaudeCage." + Environment.GetEnvironmentVariable("CAGE_PROFILE")).Sid.Value); return 0; } if (a.Length > 0) return (int)Call("Main", new object[] { a });
         Console.OutputEncoding = new UTF8Encoding(false); string name = Environment.GetEnvironmentVariable("CAGE_PROFILE") ?? "default"; bool doors = name == "default"; p = new Profile(name); p["WORKSPACE"] = @"C:\Users\Public\cage-" + name; { var me = System.Security.Principal.WindowsIdentity.GetCurrent(); Console.WriteLine("as " + me.Name + ", administrator: " + new System.Security.Principal.WindowsPrincipal(me).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator)); } Directory.CreateDirectory(p["WORKSPACE"]); p["GATEWAY_PORT"] = "3900"; p["NATIVE_PORT"] = "22022"; p["NATIVE_KEY"] = "key"; p["NATIVE"] = "on";
         File.WriteAllText(p["WORKSPACE"] + @"\a.js", "const c=require('child_process'),h=require('http');console.log(__filename,c.execSync('echo child').toString().trim(),require('os').cpus().length);const s=h.createServer((q,r)=>r.end('served')).listen(+process.argv[2]||0,'localhost',async()=>{if(!process.argv[2]){console.log(await(await fetch('http://localhost:'+s.address().port)).text());process.exit()}})");
         typeof(Goldcage).GetField("p", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public).SetValue(null, p);
@@ -14,7 +14,8 @@ static class Harness {
         var engine = new Relay(up, downr) { Log = Say }; var gateway = new Relay(down, upr, true) { Log = Say, Where = port => port == 3900 ? new IPEndPoint(IPAddress.Loopback, 1080) : null }; engine.Run(); gateway.Run();
         host = new NativeHost(p, engine, Say); for (int i = 0; i < 300 && !host.Ready; i++) Thread.Sleep(100); Say("ready: " + host.Ready);
         using (var o = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable)) using (var x = Session.Start("\"" + Assembly.GetExecutingAssembly().Location + "\" why", o.ClientSafePipeHandle, o.ClientSafePipeHandle, o.ClientSafePipeHandle)) { o.DisposeLocalCopyOfClientHandle(); Say("why:\n" + new StreamReader(o).ReadToEnd()); }
-        Say("test: " + Call("NativeTest"));
+        if (doors) { Where(); Sniff(); }
+        Say("test: " + Call("NativeTest")); if (doors) Say("multicast packets on the real network: " + multicast + ", heard in all: " + packets);
         if (doors) Diagnose();
         string py = "import http.server as h,threading,urllib.request as u; s=h.HTTPServer(('localhost',0),h.SimpleHTTPRequestHandler); threading.Thread(target=s.serve_forever,daemon=True).start(); print(u.urlopen('http://localhost:%d/a.js' % s.server_port).status)";
         var all = new List<Task<string>>(); Action<string, string[]> go = (mode, w) => all.Add(Task.Factory.StartNew(() => Ask(mode, w), TaskCreationOptions.LongRunning));
@@ -44,10 +45,32 @@ static class Harness {
         foreach (string k in keys) { Doors.Key(k, true, sid, true); One("key " + k, "words", "python", "-c", "import ssl;print(len(ssl.enum_certificates('CA')),len(ssl.enum_certificates('ROOT')))"); Doors.Key(k, true, sid, false); }
         foreach (string k in keys) Doors.Key(k, true, sid, true);
         foreach (string c in new[] { "", "lpacCryptoServices", "lpacIdentityServices", "lpacIdentityServices lpacCryptoServices" }) {
-            Native.Capabilities = had.Concat(c.Split(' ').Where(x => x != "")).ToArray(); Tls("keys + " + c); One(c, "words", "python", "names.py"); One(c, "script", "whoami & whoami /user & whoami /groups | findstr /i \"mandatory S-1-5-21\" & net user & klist & hostname"); One(c, "words", "pwsh", "-NoProfile", "-File", "ntlm.ps1");
+            Native.Capabilities = had.Concat(c.Split(' ').Where(x => x != "")).ToArray(); Tls("keys + " + c); One(c, "words", "python", "names.py"); foreach (string t in new[] { "whoami", "whoami /user", "net user", "klist", "hostname" }) One(c, "script", t); One(c, "words", "pwsh", "-NoProfile", "-File", "ntlm.ps1");
         }
         Native.Capabilities = had; One("", "words", "powershell", "-NoProfile", "-Command", "(Invoke-WebRequest -UseBasicParsing https://example.com).StatusCode; [Environment]::UserName"); One("", "script", "pip --version & pip download --no-deps -d w six 2>&1 | findstr /v Traceback");
     }
+    static int multicast, packets;
+    static void Sniff() {
+        var mine = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().SelectMany(n => n.GetIPProperties().UnicastAddresses).Select(x => x.Address).Where(x => x.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(x)).ToList();
+        foreach (var m in mine) { var ear = new Socket(AddressFamily.InterNetwork, SocketType.Raw, ProtocolType.IP); try { ear.Bind(new IPEndPoint(m, 0)); ear.IOControl(IOControlCode.ReceiveAll, new byte[] { 1, 0, 0, 0 }, null); } catch (SocketException e) { Say("sniffing " + m + ": " + e.Message); continue; }
+            new Thread(() => { var b = new byte[70000]; while (true) { int n; try { n = ear.Receive(b); } catch { continue; } packets++; if (n > 20 && b[16] == 239 && b[17] == 255 && b[9] == 17 && b[23] == 53) multicast++; } }) { IsBackground = true }.Start(); }
+        using (var u = new UdpClient(new IPEndPoint(mine[0], 0))) u.Send(new byte[1], 1, new IPEndPoint(IPAddress.Parse("239.255.255.250"), 53)); Thread.Sleep(500); Say("sniffing " + string.Join(" ", mine) + "; one of my own was heard: " + multicast); multicast = 0;
+    }
+    /// Where in the registry this PC's own numbers are, as an administrator sees it; then tries to read exactly those from inside.
+    static void Where() {
+        var ids = (List<string>)Call("Identifiers"); Console.WriteLine("numbers: " + string.Join(", ", ids.Select(x => x.Substring(0, x.LastIndexOf('='))))); var found = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase); int keys = 0; var t = Stopwatch.StartNew();
+        var texts = ids.Where(x => x[0] != '*').Select(x => Tuple.Create(x.Substring(0, x.LastIndexOf('=')), x.Substring(x.LastIndexOf('=') + 1))).ToList(); texts.Add(Tuple.Create("name", Environment.MachineName)); var raw = ids.Where(x => x[0] == '*').Select(x => { string v = x.Substring(x.LastIndexOf('=') + 1); return Tuple.Create(x.Substring(1, x.LastIndexOf('=') - 1), Enumerable.Range(0, v.Length / 2).Select(i => Convert.ToByte(v.Substring(i * 2, 2), 16)).ToArray()); }).ToList();
+        Action<string, string> text = (path, s) => { foreach (var x in texts) if (s.IndexOf(x.Item2, StringComparison.OrdinalIgnoreCase) >= 0) lock (found) found[path] = x.Item1; };
+        Action<Microsoft.Win32.RegistryKey, string> walk = null; walk = (k, path) => { Interlocked.Increment(ref keys); text(path, path.Substring(path.LastIndexOf('\\') + 1));
+            foreach (string n in k.GetValueNames()) { object v; try { v = k.GetValue(n, null, Microsoft.Win32.RegistryValueOptions.DoNotExpandEnvironmentNames); } catch { continue; } var b = v as byte[]; if (b != null) { if (b.Length < 20000) { foreach (var r in raw) for (int i = 0; i + r.Item2.Length <= b.Length; i++) { int j = 0; while (j < r.Item2.Length && b[i + j] == r.Item2[j]) j++; if (j == r.Item2.Length) { lock (found) found[path] = r.Item1; break; } } text(path, Encoding.Unicode.GetString(b)); text(path, Encoding.ASCII.GetString(b)); } } else if (v != null) text(path, n + "=" + (v is string[] ? string.Join("|", (string[])v) : v.ToString())); }
+            foreach (string n in k.GetSubKeyNames()) try { using (var below = k.OpenSubKey(n)) if (below != null) walk(below, path + "\\" + n); } catch { } };
+        var tops = new List<string>(); foreach (string top in new[] { "SYSTEM", "HARDWARE", @"SOFTWARE\Microsoft", "SOFTWARE" }) using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(top)) tops.AddRange(k.GetSubKeyNames().Where(n => !(top == "SOFTWARE" && n == "Microsoft") && !n.StartsWith("ControlSet0")).Select(n => top + "\\" + n));
+        Parallel.ForEach(tops, new ParallelOptions { MaxDegreeOfParallelism = 4 }, top => { try { using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(top)) walk(k, top); } catch { } });
+        Say("looked at " + keys + " keys in " + t.ElapsedMilliseconds / 1000 + " s, " + found.Count + " have one"); File.WriteAllLines(p["WORKSPACE"] + @"\.windows\ids", ids.Concat(new[] { "name=" + Environment.MachineName }).Concat(found.Keys.Select(k => "@" + k)));
+        foreach (var g in found.GroupBy(x => string.Join("\\", x.Key.Split('\\').Take(6)) + " : " + x.Value).Take(70)) Console.WriteLine("  has " + g.Key + " x" + g.Count());
+        using (var o = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable)) using (var x = Session.Start("\"" + Assembly.GetExecutingAssembly().Location + "\" look", o.ClientSafePipeHandle, o.ClientSafePipeHandle, o.ClientSafePipeHandle)) { o.DisposeLocalCopyOfClientHandle(); Say("looked from inside:\n" + new StreamReader(o).ReadToEnd()); }
+    }
+    static int LookIn() { p = new Profile("default"); Session.Names("W:", p["WORKSPACE"]); var r = Native.TryInside(p, 100, File.ReadAllText(p["WORKSPACE"] + @"\.windows\ids"), new[] { "search" }); Console.WriteLine(string.Join("\n", (r.Text + r.Errors).Split('\n').Distinct().Take(60))); return 0; }
     static int Why() {
         p = new Profile(Environment.GetEnvironmentVariable("CAGE_PROFILE") ?? "default"); Session.Names("W:", p["WORKSPACE"]); var sid = Native.Sid(p); string place = @"\Sessions\" + Process.GetCurrentProcess().SessionId + @"\AppContainerNamedObjects\" + sid.Value; var me = System.Security.Principal.WindowsIdentity.GetCurrent();
         Console.WriteLine(me.User + " " + string.Join(" ", me.Groups.Select(g => g.Value).Where(g => g.StartsWith("S-1-5-5")))); foreach (string s in new[] { "", @"\RPC Control" }) { Microsoft.Win32.SafeHandles.SafeFileHandle h; int rc = Doors.Directory_(place + s, 0x20000, out h); Console.WriteLine(s + " " + rc.ToString("x")); if (rc == 0) { int n; GetKernelObjectSecurity(h, 7, null, 0, out n); var b = new byte[n]; if (n > 0 && GetKernelObjectSecurity(h, 7, b, n, out n)) Console.WriteLine(new System.Security.AccessControl.RawSecurityDescriptor(b, 0).GetSddlForm(System.Security.AccessControl.AccessControlSections.All)); } }
@@ -61,7 +84,7 @@ static class Harness {
     static string Ask(string mode, string[] words) {
         var t = Stopwatch.StartNew(); var got = new StringBuilder(); string end = "?";
         try {
-            var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); var c = new TcpClient(); c.Connect((IPEndPoint)l.LocalEndpoint); host.Handle(l.AcceptTcpClient()); l.Stop(); var s = c.GetStream();
+            var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); var c = new TcpClient(); c.Connect((IPEndPoint)l.LocalEndpoint); host.Handle(l.AcceptTcpClient()); l.Stop(); var s = c.GetStream(); s.ReadTimeout = 45000;
             var b = Encoding.UTF8.GetBytes(string.Join("\0", new[] { "key", "W:\\", mode, "90", "20" }.Concat(words))); s.Write(new byte[] { (byte)'R', 0, 0, (byte)(b.Length >> 8), (byte)b.Length }, 0, 5); s.Write(b, 0, b.Length); s.Write(new byte[] { (byte)'E', 0, 0, 0, 0 }, 0, 5);
             var r = new BinaryReader(s); while (true) { char k = (char)r.ReadByte(); int n = r.ReadByte() << 24 | r.ReadByte() << 16 | r.ReadByte() << 8 | r.ReadByte(); var d = r.ReadBytes(n); if (k == 'C') { end = (d[0] << 24 | d[1] << 16 | d[2] << 8 | d[3]).ToString(); break; } if (k != 'S' && k != 'G') got.Append((k == 'O' ? "" : k + ":") + Encoding.UTF8.GetString(d)); }
         } catch (Exception e) { end = e.GetType().Name + " " + e.Message; }

@@ -64,7 +64,7 @@ static class Doors {
         @"SYSTEM\CurrentControlSet\Services\WinSock2\*", @"SYSTEM\CurrentControlSet\Services\Winsock\*", @"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Winsock", @"SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters\Winsock", @"SYSTEM\CurrentControlSet\Services\AFD\Parameters",
         // languages, time zones, encryption methods, certificates
         @"SYSTEM\CurrentControlSet\Control\Nls\*", @"SYSTEM\CurrentControlSet\Control\TimeZoneInformation", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Time Zones\*", @"SYSTEM\CurrentControlSet\Control\Cryptography\*", @"SYSTEM\CurrentControlSet\Control\SecurityProviders\*",
-        @"SOFTWARE\Microsoft\Cryptography\Defaults\*", @"SOFTWARE\Microsoft\Cryptography\OID\*", @"SOFTWARE\Microsoft\Cryptography\Providers\*", @"SOFTWARE\Microsoft\SystemCertificates\ROOT\*", @"SOFTWARE\Microsoft\SystemCertificates\AuthRoot\*", @"SOFTWARE\Microsoft\SystemCertificates\CA\*", @"SOFTWARE\Microsoft\SystemCertificates\Disallowed\*",
+        @"SOFTWARE\Microsoft\Cryptography\Defaults\*", @"SOFTWARE\Microsoft\Cryptography\OID\*", @"SOFTWARE\Microsoft\Cryptography\Providers\*", @"SOFTWARE\Microsoft\SystemCertificates\ROOT\*", @"SOFTWARE\Microsoft\SystemCertificates\AuthRoot\*", @"SOFTWARE\Microsoft\SystemCertificates\CA\*", @"SOFTWARE\Microsoft\SystemCertificates\Disallowed\*", @"SOFTWARE\Microsoft\EnterpriseCertificates\*", @"SOFTWARE\Policies\Microsoft\SystemCertificates\*",
         // where programs, .NET, PowerShell and compilers are
         @"SOFTWARE\Microsoft\Windows\CurrentVersion", @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion", @"SOFTWARE\Microsoft\.NETFramework\*", @"SOFTWARE\WOW6432Node\Microsoft\.NETFramework\*", @"SOFTWARE\Microsoft\NET Framework Setup\*", @"SOFTWARE\Microsoft\Fusion\*", @"SOFTWARE\dotnet\*", @"SOFTWARE\WOW6432Node\dotnet\*",
         @"SOFTWARE\Microsoft\PowerShell\*", @"SOFTWARE\Microsoft\PowerShellCore\*", @"SOFTWARE\Microsoft\MSBuild\*", @"SOFTWARE\Microsoft\Windows Kits\*", @"SOFTWARE\WOW6432Node\Microsoft\Windows Kits\*", @"SOFTWARE\WOW6432Node\Microsoft\Microsoft SDKs\*", @"SOFTWARE\Microsoft\VisualStudio\*", @"SOFTWARE\WOW6432Node\Microsoft\VisualStudio\*",
@@ -77,7 +77,7 @@ static class Doors {
 
     /// Windows shows these to every sandbox with a network, even one with nothing in it: this PC's name, its addresses. Not to this one.
     /// (Of Interfaces only its list and what is below: programs that ask for the network cards of their own network start there.)
-    static readonly string[] Shut = { @"SYSTEM\CurrentControlSet\Services\Tcpip", @"SYSTEM\CurrentControlSet\Services\Tcpip6", @"SYSTEM\CurrentControlSet\Services\Dnscache", @"SYSTEM\CurrentControlSet\Control\Nsi" };
+    static readonly string[] Shut = { @"SYSTEM\CurrentControlSet\Services\Tcpip", @"SYSTEM\CurrentControlSet\Services\Tcpip6", @"SYSTEM\CurrentControlSet\Services\Dnscache", @"SYSTEM\CurrentControlSet\Control\Nsi", @"SOFTWARE\Microsoft\SQMClient" };
 
     public static IEnumerable<string> Opened { get { return Settings.Select(s => s.TrimEnd('*').TrimEnd('\\')); } }
 

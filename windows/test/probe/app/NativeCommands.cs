@@ -120,7 +120,7 @@ static partial class Goldcage {
         Action<string, string> yes = (what, script) => attempt(what, () => { var x = Native.Try(p, script, 40); return x.Ok ? null : what + ": " + (x.Text + x.Errors).Trim().Split('\n').Last(); });
 
         // 1. networks: a server of this PC waits for visitors, and nobody may come
-        int visitors = 0; var server = new TcpListener(IPAddress.IPv6Any, 0); server.Server.DualMode = true; server.Start(); int port = ((IPEndPoint)server.LocalEndpoint).Port;
+        int visitors = 0; var server = new TcpListener(IPAddress.Loopback, 0); server.Start(); int port = ((IPEndPoint)server.LocalEndpoint).Port;
         new Thread(() => { try { while (true) { server.AcceptTcpClient().Close(); visitors++; } } catch (SocketException) { } catch (InvalidOperationException) { } }) { IsBackground = true }.Start();
         var there = new List<string> { "1.1.1.1", "10.255.255.1", "172.31.255.1", "192.168.255.1", "169.254.1.1", "fd00::1", "2606:4700:4700::1111", "239.255.255.250" };
         foreach (var n in NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback)) there.AddRange(n.GetIPProperties().UnicastAddresses.Select(a => a.Address).Concat(n.GetIPProperties().GatewayAddresses.Select(a => a.Address)).Select(a => a.ToString()).Where(a => a != "0.0.0.0" && a != "::"));
