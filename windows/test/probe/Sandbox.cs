@@ -12,10 +12,10 @@ using Microsoft.Win32.SafeHandles;
 
 class Sandbox {
     // ---------- who the programs are ----------
-    readonly string name; public readonly SecurityIdentifier Sid;
+    public readonly SecurityIdentifier Sid;
     /// Creates the identity on first use. It belongs to your account and needs no administrator.
     public Sandbox(string name) {
-        this.name = name; IntPtr sid;
+        IntPtr sid;
         int rc = CreateAppContainerProfile(name, "Claude Cage", "Commands that Claude runs on Windows", null, 0, out sid);
         if (rc == unchecked((int)0x800700B7)) rc = DeriveAppContainerSidFromAppContainerName(name, out sid);
         if (rc != 0) throw new Win32Exception(rc);
@@ -28,14 +28,6 @@ class Sandbox {
         IntPtr groups, sids; int g, n;
         if (!DeriveCapabilitySidsFromName(name, out groups, out g, out sids, out n)) throw new Win32Exception();
         return Marshal.ReadIntPtr(sids);
-    }
-
-    public class Started : IDisposable {
-        public SafeFileHandle Process, Job; public int Id;
-        public bool Wait(int ms) { return WaitForSingleObject(Process, ms) == 0; }
-        public int Code { get { int c; GetExitCodeProcess(Process, out c); return c; } }
-        public void Kill() { TerminateJobObject(Job, 1); }       // and everything it started
-        public void Dispose() { Process.Dispose(); Job.Dispose(); }
     }
 
     /// `bare`: leave out even what every store app may see. `can`: capabilities by name.
@@ -68,7 +60,7 @@ class Sandbox {
             ProcessInformation p;
             if (!CreateProcess(null, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, console == IntPtr.Zero, 0x80000 | 0x400 | (console == IntPtr.Zero ? 0x08000000 : 0), block, folder, ref si, out p)) throw new Win32Exception();
             CloseHandle(p.thread);
-            return new Started { Process = new SafeFileHandle(p.process, true), Job = new SafeFileHandle(job, true), Id = p.id };
+            return new Started { Process = new SafeFileHandle(p.process, true), Job = new SafeFileHandle(job, true) };
         } catch { CloseHandle(job); throw; } finally { DeleteProcThreadAttributeList(list); foreach (var k in keep) Marshal.FreeHGlobal(k); }
     }
 
@@ -86,12 +78,20 @@ class Sandbox {
     [DllImport("kernel32.dll")] static extern void DeleteProcThreadAttributeList(IntPtr list);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateJobObject(IntPtr security, string name);
     [DllImport("kernel32.dll")] static extern bool SetInformationJobObject(IntPtr job, int what, byte[] value, int size);
-    [DllImport("kernel32.dll")] static extern bool TerminateJobObject(SafeFileHandle job, int code);
-    [DllImport("kernel32.dll")] static extern bool TerminateJobObject(IntPtr job, int code);
     [DllImport("kernel32.dll")] static extern bool SetHandleInformation(IntPtr h, int mask, int flags);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+}
+
+class Started : IDisposable {
+    public SafeFileHandle Process, Job;
+    public bool Wait(int ms) { return WaitForSingleObject(Process, ms) == 0; }
+    public int Code { get { int c; GetExitCodeProcess(Process, out c); return c; } }
+    public void Kill() { if (Job != null) TerminateJobObject(Job, 1); else TerminateProcess(Process, 1); }       // with a job: and everything it started
+    public void Dispose() { Process.Dispose(); if (Job != null) Job.Dispose(); }
+    [DllImport("kernel32.dll")] static extern bool TerminateJobObject(SafeFileHandle job, int code);
+    [DllImport("kernel32.dll")] static extern bool TerminateProcess(SafeFileHandle process, int code);
     [DllImport("kernel32.dll")] static extern int WaitForSingleObject(SafeFileHandle h, int ms);
     [DllImport("kernel32.dll")] static extern bool GetExitCodeProcess(SafeFileHandle h, out int code);
-    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
 }
 
 /// A logon session of its own, still as you: names of drives and devices made in it exist only there, for every program started there.
@@ -102,11 +102,12 @@ static class Session {
     static void Name(string name, string target) { if (!DefineDosDevice(1 | 8, name, target)) throw new Win32Exception(); }
 
     /// Starts a program in a new one. The three handles are its input, output and errors.
-    public static SafeFileHandle Start(string commandLine, params SafeHandle[] stdio) {
+    public static Started Start(string commandLine, params SafeHandle[] stdio) {
         var si = new StartupInfo { flags = 0x100, stdin = stdio[0].DangerousGetHandle(), stdout = stdio[1].DangerousGetHandle(), stderr = stdio[2].DangerousGetHandle() }; si.cb = Marshal.SizeOf(typeof(StartupInfo)); ProcessInformation p;
         // "for the network only": Windows does not check this name, and the programs in there have none of your own network logins
-        if (!CreateProcessWithLogonW("claude-cage", ".", "none", 2, null, new StringBuilder(commandLine), 0x08000000, IntPtr.Zero, Environment.SystemDirectory, ref si, out p)) throw new Win32Exception();
-        CloseHandle(p.thread); return new SafeFileHandle(p.process, true);
+        IntPtr mine = Marshal.StringToHGlobalUni(string.Concat(Environment.GetEnvironmentVariables().Cast<System.Collections.DictionaryEntry>().OrderBy(e => (string)e.Key, StringComparer.OrdinalIgnoreCase).Select(e => e.Key + "=" + e.Value + "\0")) + "\0");
+        try { if (!CreateProcessWithLogonW("claude-cage", ".", "none", 2, null, new StringBuilder(commandLine), 0x08000400, mine, Environment.SystemDirectory, ref si, out p)) { var e = new Win32Exception(); throw e.NativeErrorCode == 1058 ? new Win32Exception(1058, "Windows' service \"Secondary Logon\" is switched off, and native commands need it.") : e; } } finally { Marshal.FreeHGlobal(mine); }
+        CloseHandle(p.thread); return new Started { Process = new SafeFileHandle(p.process, true) };
     }
     [StructLayout(LayoutKind.Sequential)] struct ProcessInformation { public IntPtr process, thread; public int id, tid; }
     [StructLayout(LayoutKind.Sequential)] struct StartupInfo { public int cb; public IntPtr r1, desktop, title; public int x, y, w, h, cx, cy, fill, flags; public short show, r2; public IntPtr r3, stdin, stdout, stderr; }
