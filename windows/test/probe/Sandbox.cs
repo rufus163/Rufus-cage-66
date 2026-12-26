@@ -23,22 +23,25 @@ class Sandbox {
     }
     public static void Forget(string name) { DeleteAppContainerProfile(name); }
 
-    /// Pipes have to be made in a place of the sandbox's own. Programs that do not know that ask for \\.\pipe\name, so in there
-    /// that means the same place. This directory of device names comes before Windows' own one.
+    /// Names that mean something else in there. `drive` is the shared folder, so nothing sees where it is, nor the folders on the way
+    /// to it. And pipes have to be made in a place of the sandbox's own; programs that do not know that ask for \\.\pipe\name.
     IntPtr Names;
-    public void OwnNames() {
+    public void OwnNames(string drive, string folder) {
         using (var o = new NtName(null)) {
             int rc = NtCreateDirectoryObject(out Names, 0xF000F, o.At); if (rc != 0) throw new Win32Exception("directory " + rc.ToString("x"));
             var sd = new RawSecurityDescriptor("D:(A;;GA;;;OW)(A;;GA;;;" + WindowsIdentity.GetCurrent().User.Value + ")(A;;0x20003;;;" + Sid.Value + ")(A;;0x20003;;;WD)"); var b = new byte[sd.BinaryLength]; sd.GetBinaryForm(b, 0); if (!SetKernelObjectSecurity(Names, 4, b)) throw new Win32Exception();
         }
-        Name("pipe", @"\Device\NamedPipe\LOCAL"); Name("PIPE", @"\Device\NamedPipe\LOCAL");
+        Name("pipe", @"\Device\NamedPipe\LOCAL");
+        var device = new StringBuilder(1000); if (QueryDosDevice(folder.Substring(0, 2), device, 1000) == 0) throw new Win32Exception();
+        Name(drive, (device + folder.Substring(2)).TrimEnd('\\'));
     }
     void Name(string name, string target) {
         using (var o = new NtName(name, Names)) using (var t = new NtName(target)) {
-            IntPtr link; int rc = NtCreateSymbolicLinkObject(out link, 0xF0001, o.At, t.Text); if (rc == unchecked((int)0xC0000035)) return; if (rc != 0) throw new Win32Exception(name + " " + rc.ToString("x"));
+            IntPtr link; int rc = NtCreateSymbolicLinkObject(out link, 0xF0001, o.At, t.Text); if (rc != 0) throw new Win32Exception(name + " " + rc.ToString("x"));
             var sd = new RawSecurityDescriptor("D:(A;;GA;;;OW)(A;;0x20001;;;" + Sid.Value + ")(A;;0x20001;;;WD)"); var b = new byte[sd.BinaryLength]; sd.GetBinaryForm(b, 0); if (!SetKernelObjectSecurity(link, 4, b)) throw new Win32Exception();
         }
     }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern int QueryDosDevice(string name, StringBuilder target, int size);
     [DllImport("ntdll.dll")] static extern int NtCreateDirectoryObject(out IntPtr h, uint access, IntPtr attributes);
     [DllImport("ntdll.dll")] static extern int NtCreateSymbolicLinkObject(out IntPtr h, uint access, IntPtr attributes, IntPtr target);
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetKernelObjectSecurity(IntPtr h, int what, byte[] sd);

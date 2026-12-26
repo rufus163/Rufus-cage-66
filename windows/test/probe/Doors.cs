@@ -13,6 +13,39 @@ using System.Security.Principal;
 using Microsoft.Win32.SafeHandles;
 
 static class Doors {
+    // ---------- goldcage doors open|close SID FOLDER, as administrator ----------
+    // What has to be done again after a restart is done by a copy of goldcage.exe in Program Files, which only an administrator can change.
+    static readonly string Safe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Claude Cage"), Task = "Claude Cage";
+    public static readonly string Log = Path.Combine(Safe, "log.txt");
+    const string Known = @"SOFTWARE\Claude Cage\Sandboxes";
+
+    public static int Do(string[] a) {
+        if (a.Length == 1 && a[0] == "again") {
+            using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(Known)) if (k != null) foreach (string id in k.GetValueNames()) Devices(new SecurityIdentifier(id));
+            return 0;
+        }
+        SecurityIdentifier sid; if (a.Length != 3 || (a[0] != "open" && a[0] != "close") || !a[1].StartsWith("S-1-15-2-", StringComparison.Ordinal) || a[1].Split('-').Length != 11) return 2;
+        bool open = a[0] == "open"; sid = new SecurityIdentifier(a[1]); Directory.CreateDirectory(Safe); bool bad = false;
+        using (var log = new StreamWriter(Log)) {
+            Say = s => { log.WriteLine(s); }; Action<string, Action> step = (what, act) => { try { act(); log.WriteLine(what + ": done"); } catch (Exception e) { log.WriteLine(what + ": " + e); bad = true; } };
+            step("settings", () => { if (Registry(sid, open) == 0 && open && !Readable(sid)) throw new Exception("none could be changed"); }); step("folders", () => Folders(sid, open));
+step("connections within this PC", () => Loopback.Set(sid, open));
+            int left = 0; step("list", () => { using (var k = Microsoft.Win32.Registry.LocalMachine.CreateSubKey(Known)) { if (open) k.SetValue(sid.Value, a[2]); else k.DeleteValue(sid.Value, false); left = k.ValueCount; } });
+            string copy = Path.Combine(Safe, "goldcage.exe");
+            if (open) {
+                step("devices", () => Devices(sid));
+                step("again after a restart", () => {
+                    File.Copy(System.Reflection.Assembly.GetExecutingAssembly().Location, copy, true);
+                    var x = Run.Get(Run.Info(Run.System32("schtasks.exe"), "/create", "/f", "/tn", Task, "/ru", "SYSTEM", "/rl", "HIGHEST", "/sc", "ONLOGON", "/tr", "\"" + copy + "\" doors again")); if (!x.Ok) throw new Exception(x.Text + x.Errors);
+                });
+            } else if (left == 0) { Run.Get(Run.Info(Run.System32("schtasks.exe"), "/delete", "/f", "/tn", Task)); Microsoft.Win32.Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\Claude Cage", false); }
+            if (!open && left == 0) File.Delete(copy);
+        }
+        if (!open && !bad && !File.Exists(Path.Combine(Safe, "goldcage.exe"))) Directory.Delete(Safe, true);
+        return bad ? 1 : 0;
+    }
+    static bool Readable(SecurityIdentifier sid) { using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(Settings[0].TrimEnd('*', '\\'))) return k.GetAccessControl().GetSecurityDescriptorSddlForm(AccessControlSections.Access).Contains(sid.Value); }
+
     /// Below HKEY_LOCAL_MACHINE. With \* at the end: everything below it too.
     static readonly string[] Settings = {
         // network programming, not network addresses
@@ -26,8 +59,11 @@ static class Doors {
         @"SOFTWARE\Python\*", @"SOFTWARE\Node.js\*", @"SOFTWARE\GitForWindows", @"SOFTWARE\JavaSoft\*",
         // how the processor and memory are to be used
         @"SYSTEM\CurrentControlSet\Control\Session Manager", @"SYSTEM\CurrentControlSet\Control\Session Manager\Environment", @"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management", @"HARDWARE\DESCRIPTION\System\CentralProcessor\*",
-        @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\*", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\GRE_Initialize", @"SOFTWARE\Policies\Microsoft\Windows\Safer\CodeIdentifiers\*", @"SYSTEM\CurrentControlSet\Control\FileSystem", @"SOFTWARE\Microsoft\Windows\CurrentVersion\SideBySide\*",
+        @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\*", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\GRE_Initialize", @"SOFTWARE\Policies\Microsoft\Windows\Safer\CodeIdentifiers\*", @"SYSTEM\CurrentControlSet\Control\FileSystem", @"SOFTWARE\Microsoft\Windows\CurrentVersion\SideBySide", @"SOFTWARE\Microsoft\Windows\CurrentVersion\SMI\WinSxs Settings",
+        @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Windows", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Console\*", @"SOFTWARE\Microsoft\Command Processor", @"SYSTEM\CurrentControlSet\Control\Lsa", @"SYSTEM\CurrentControlSet\Control\Lsa\FipsAlgorithmPolicy", @"SOFTWARE\Policies\Microsoft\Cryptography\*", @"SOFTWARE\Microsoft\Rpc\SecurityService",
         @"SOFTWARE\Microsoft\Ole", @"SOFTWARE\Microsoft\Rpc", @"SOFTWARE\Microsoft\COM3" };
+
+    public static IEnumerable<string> Opened { get { return Settings.Select(s => s.TrimEnd('*').TrimEnd('\\')); } }
 
     // ---------- registry ----------
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode)] static extern int RegOpenKeyEx(IntPtr root, string name, int options, int access, out SafeRegistryHandle key);
@@ -59,10 +95,8 @@ static class Doors {
         var b = new byte[sd.BinaryLength]; sd.GetBinaryForm(b, 0); return b;
     }
 
-    // ---------- folders on the way to the shared one: that they exist, not what is in them ----------
-    public static void Folders(SecurityIdentifier sid, string shared, bool open) {
-        for (string d = Path.GetDirectoryName(shared.TrimEnd('\\')); d != null; d = Path.GetDirectoryName(d)) using (var h = CreateFile(d, 0x60000, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero)) Object(h, d, sid, open ? 0x100080 : 0);
-    }
+    // ---------- the drive itself: that it exists, not what is on it. Programs look at it on the way to themselves ----------
+    public static void Folders(SecurityIdentifier sid, bool open) { string d = Path.GetPathRoot(Environment.SystemDirectory); using (var h = CreateFile(d, 0x60000, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero)) Object(h, d, sid, open ? 0x100080 : 0); }
 
     // ---------- until Windows restarts ----------
     public static void Devices(SecurityIdentifier sid) {

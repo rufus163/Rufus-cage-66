@@ -9,5 +9,5 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: |
-          & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 /out:$env:RUNNER_TEMP\probe.exe windows\test\probe\Sandbox.cs windows\test\probe\Doors.cs windows\test\probe\Probe.cs
+          & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 /out:$env:RUNNER_TEMP\probe.exe windows\test\probe\Sandbox.cs windows\test\probe\Doors.cs windows\test\probe\Loopback.cs windows\test\probe\Stub.cs windows\test\probe\Probe.cs
           & "$env:RUNNER_TEMP\probe.exe"; exit 0

@@ -1,0 +1,1 @@
+class Run { public static string System32(string n) { return n; } public static System.Diagnostics.ProcessStartInfo Info(string a, params string[] b) { return null; } public static Output Get(System.Diagnostics.ProcessStartInfo i) { return null; } } class Output { public bool Ok; public string Text, Errors; }
