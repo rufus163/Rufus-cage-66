@@ -3,7 +3,7 @@ name: Windows
 on:
   workflow_dispatch:
   push:
-    paths: [ 'windows/**', 'macos/gateway/**', 'macos/desktop/**', 'macos/compose*.yaml', '.github/workflows/windows.yml' ]
+    paths: [ 'windows/**', '!windows/test/probe/**', 'macos/gateway/**', 'macos/desktop/**', 'macos/compose*.yaml', '.github/workflows/windows.yml' ]
 concurrency: { group: 'windows-${{ github.ref }}', cancel-in-progress: true }
 permissions: { contents: read }
 
@@ -30,3 +30,6 @@ jobs:
         run: |
           Get-Content "$env:LOCALAPPDATA\ClaudeCage\engine.log" -ErrorAction SilentlyContinue | Select-Object -Last 40
           wsl.exe -d ClaudeCage -u root --cd / --exec /bin/sh -c 'tail -n 30 /run/cage/docker.log | cut -c1-300'; exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: pictures, path: '${{ runner.temp }}/out', if-no-files-found: ignore, retention-days: 7 }

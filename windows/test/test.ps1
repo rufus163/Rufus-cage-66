@@ -37,4 +37,50 @@ $acl = (Get-Acl $share).Access.IdentityReference.Value -join ', '; Ok 'other acc
 Write-Host "`nTerminal words"
 $t = Cage shell printf '%s|' 'a b' 'say "hi"' 'back\slash\' '$HOME' "it's"; Ok 'arguments arrive unchanged' ($t -eq 'a b|say "hi"|back\slash\|$HOME|it''s|') $t
 
+
+Write-Host "`nThe window"
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type 'using System; using System.Runtime.InteropServices; public static class W { [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); [DllImport("user32.dll")] public static extern void mouse_event(int f, int x, int y, int d, int e); }'
+function Shot($name) { $b = [Windows.Forms.SystemInformation]::VirtualScreen; $i = New-Object Drawing.Bitmap $b.Width, $b.Height; $g = [Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); $i.Save("$Out\$name.png"); $g.Dispose(); $i.Dispose() }
+function Keys($k) { [Windows.Forms.SendKeys]::SendWait($k); Start-Sleep -Milliseconds 900 }
+New-Item -ItemType Directory -Force $Out | Out-Null
+$box = Cage docker ps -q --filter label=com.docker.compose.service=desktop --filter label=com.docker.compose.project=goldcage
+$null = Cage docker exec -d -u abc $box bash -c 'export DISPLAY=:1 XAUTHORITY=/config/.XDG/Xauthority XDG_RUNTIME_DIR=/config/.XDG DBUS_SESSION_BUS_ADDRESS=unix:path=/config/.XDG/bus; . /usr/local/lib/cage/clean-env; exec xfce4-terminal --maximize'
+$app = Start-Process "$home_\app\Claude Cage.exe" -PassThru; Start-Sleep 25; $app.Refresh()
+Ok 'the window is open' (-not $app.HasExited -and $app.MainWindowTitle -eq 'Claude Cage') "$($app.MainWindowTitle)"
+$null = [W]::SetForegroundWindow($app.MainWindowHandle); Start-Sleep 1; Shot 'window-1'
+$r = [Windows.Forms.Screen]::PrimaryScreen.Bounds; [Windows.Forms.Cursor]::Position = New-Object Drawing.Point ($r.Width / 2), ($r.Height / 2); [W]::mouse_event(2, 0, 0, 0, 0); [W]::mouse_event(4, 0, 0, 0, 0); Start-Sleep 1
+Keys 'echo typed > /workspace/typed.txt{ENTER}'; Ok 'typing reaches the desktop' ((Get-Content "$share\typed.txt" -ErrorAction SilentlyContinue) -eq 'typed') ''
+Keys 'cat > /workspace/pasted.txt{ENTER}'; Set-Clipboard "one`r`ntwo"; Keys '^+v'; Start-Sleep 1; Keys '{ENTER}'; Keys '^d'
+$t = [IO.File]::ReadAllText("$share\pasted.txt"); Ok 'pasting works, with one line end per line' ($t -eq "one`ntwo`n") ($t -replace "`n", '\n' -replace "`r", '\r')
+Keys 'clear; echo copied-in-the-cage{ENTER}'; Keys '^+a'; Keys '^+c'; Start-Sleep 1; $t = Get-Clipboard -Raw; Ok 'copying reaches Windows' ($t -match 'copied-in-the-cage') $t
+Shot 'window-2'
+$conn = Get-NetTCPConnection -State Established, SynSent -ErrorAction SilentlyContinue | Where-Object { (Get-CimInstance Win32_Process -Filter "ProcessId=$($_.OwningProcess)").CommandLine -match 'webview-3000' }
+Ok 'the window talks to 127.0.0.1 only' (@($conn).Count -gt 0 -and -not ($conn | Where-Object RemoteAddress -ne '127.0.0.1')) (($conn | ForEach-Object { "$($_.RemoteAddress):$($_.RemotePort)" }) -join ' ')
+$null = $app.CloseMainWindow(); $gone = $app.WaitForExit(10000); Ok 'it closes, and the desktop keeps running' ($gone -and (Cage status) -match 'running') ''
+
+Write-Host "`nWhen things break"
+$px = Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object CommandLine -match 'proxy.py'
+$px | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }; Start-Sleep 1
+$t = In 'curl -s -m 8 -o /dev/null -w "%{http_code}" https://example.com; curl -s -m 5 -o /dev/null -w " %{http_code}" --resolve example.org:443:93.184.215.14 https://example.org'; Ok 'proxy gone: nothing gets out' ($t -eq '000 000') $t
+Start-Process python -ArgumentList "$PSScriptRoot\proxy.py $Proxy $ProxyLog" -WindowStyle Hidden; Start-Sleep 2
+$t = In 'curl -s -m 30 -o /dev/null -w "%{http_code}" https://example.com'; Ok 'proxy back: online again by itself' ($t -match '^(200|30.)$') $t
+Get-CimInstance Win32_Process -Filter "Name='goldcage.exe'" | Where-Object CommandLine -match ' keeper ' | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }; Start-Sleep 25
+$t = & wsl.exe --list --running | Out-String; Ok 'goldcage.exe killed: the engine stops too' ($t -notmatch 'ClaudeCage') $t
+$t = Cage start; Ok 'and starts again' ($rc -eq 0) $t
+
+Write-Host "`nData"
+$null = In 'echo keep-me > ~/marker; sudo mkdir -p /opt/mine && echo keep-me-too | sudo tee /opt/mine/f >/dev/null'
+$t = Cage backup "$Out\b.tar.gz"; Ok 'backup' ($rc -eq 0) $t
+$null = In 'rm ~/marker'; $t = Cage restore "$Out\b.tar.gz"; Ok 'restore' ($rc -eq 0) $t; Remove-Item "$Out\b.tar.gz" -ErrorAction SilentlyContinue
+$t = In 'cat ~/marker; for i in $(seq 30); do [ -e /opt/mine/f ] && break; sleep 1; done; cat /opt/mine/f'; Ok 'the home folder and files elsewhere are back' ($t -match 'keep-me\s+keep-me-too') $t
+$t = Cage config SCALE 1.5; Ok 'changing a setting' ($rc -eq 0) $t
+$t = Cage config HOST_PORTS 8123; $web = Start-Process python -ArgumentList '-m http.server 8123 --bind 127.0.0.1' -WindowStyle Hidden -PassThru; Start-Sleep 2
+$t = In 'curl -s -m 5 -o /dev/null -w "%{http_code} " http://host.docker.internal:8123/; curl -s -m 5 -o /dev/null -w "%{http_code}" http://host.docker.internal:445/'; Ok 'HOST_PORTS opens that port and no other' ($t -match '^200 000$') $t
+$t = Cage -y profile new second --proxy $Proxy; Ok 'a second profile' ($rc -eq 0) $t
+$t = Cage -p second shell bash -c 'ls ~/marker /workspace/from-windows.txt 2>&1 | grep -c "No such"'; Ok 'which has none of the first one''s files' ($t -match '2$') $t
+$null = Cage -y profile rm second; Ok 'is removed again' ((Cage profiles) -notmatch 'second') ''
+$t = Cage stop; Ok 'stop' ($rc -eq 0 -and $t -match 'Stopped') $t
+$t = & wsl.exe --list --running | Out-String; Ok 'and nothing keeps running' ($t -notmatch 'ClaudeCage') $t
+
 Write-Host "`n$bad problem(s)"; exit $bad

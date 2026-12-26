@@ -4,15 +4,15 @@ Claude Desktop, Claude Code and Chrome in a sealed desktop on your own computer.
 
 | | |
 |---|---|
-| **[macOS](macos/)** | ready: see [macos/README.md](macos/README.md) |
-| **Windows** | planned, will be in `windows/` |
+| **[macOS](macos/)** | macOS 13 or newer: see [macos/README.md](macos/README.md) |
+| **[Windows](windows/)** | Windows 11, or 10 22H2: see [windows/README.md](windows/README.md) |
 
-To install on a Mac: **Code > Download ZIP**, unpack it, connect your VPN, and run this in Terminal:
+To install: **Code > Download ZIP**, unpack it and connect your VPN. Then, on Windows, double-click `install.cmd` in the `windows` folder. On a Mac, run this in Terminal:
 
 ```sh
 cd ~/Downloads/ClaudeCage-main/macos && bash install.sh
 ```
 
-The same command updates an existing installation and keeps your files, logins and apps.
+Doing the same again updates an existing installation and keeps your files, logins and apps.
 
 Based on [jidouqie/goldcage](https://github.com/jidouqie/goldcage). License: [PolyForm Noncommercial 1.0.0](LICENSE), free for personal and other noncommercial use.

@@ -1,0 +1,13 @@
+name: Probe
+# Temporary: measures what a Windows AppContainer hides, to design the native commands
+on: { push: { paths: [ 'windows/test/probe/**', '.github/workflows/probe.yml' ] } }
+permissions: { contents: read }
+jobs:
+  probe:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 /out:$env:RUNNER_TEMP\probe.exe windows\app\Sandbox.cs windows\test\probe\Probe.cs
+          & "$env:RUNNER_TEMP\probe.exe"; exit 0
