@@ -21,7 +21,7 @@ static class Doors {
 
     public static int Do(string[] a) {
         if (a.Length == 1 && a[0] == "again") {
-            using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(Known)) if (k != null) foreach (string id in k.GetValueNames()) Devices(new SecurityIdentifier(id));
+            using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(Known)) if (k != null) foreach (string id in k.GetValueNames()) try { var one = new SecurityIdentifier(id); Devices(one); Network.Make(one); } catch (Exception e) { File.WriteAllText(Path.Combine(Safe, "again.txt"), DateTime.Now + " " + e); }
             return 0;
         }
         SecurityIdentifier sid; if (a.Length != 2 || (a[0] != "open" && a[0] != "close") || !a[1].StartsWith("S-1-15-2-", StringComparison.Ordinal) || a[1].Split('-').Length != 11) return 2;
@@ -29,7 +29,7 @@ static class Doors {
         using (var log = new StreamWriter(Log)) {
             Say = s => { log.WriteLine(s); }; Action<string, Action> step = (what, act) => { try { act(); log.WriteLine(what + ": done"); } catch (Exception e) { log.WriteLine(what + ": " + e); bad = true; } };
             step("settings", () => { if (Registry(sid, open) == 0 && open && !Readable(sid)) throw new Exception("none could be changed"); }); step("folders", () => { Folders(sid, open); Tools(sid, open); });
-            step("network", () => Network.Close(sid, open));
+            if (!open) step("network", () => Network.Remove(sid));
             int left = 0; step("list", () => { using (var k = Microsoft.Win32.Registry.LocalMachine.CreateSubKey(Known)) { if (open) k.SetValue(sid.Value, ""); else k.DeleteValue(sid.Value, false); left = k.ValueCount; } });
             string copy = Path.Combine(Safe, "goldcage.exe");
             if (open) {
@@ -38,6 +38,10 @@ static class Doors {
                 step("again after a restart", () => {
                     File.Copy(System.Reflection.Assembly.GetExecutingAssembly().Location, copy, true);
                     var x = Run.Get(Run.Info(Run.System32("schtasks.exe"), "/create", "/f", "/tn", Task, "/ru", "SYSTEM", "/rl", "HIGHEST", "/sc", "ONLOGON", "/tr", "\"" + copy + "\" doors again")); if (!x.Ok) throw new Exception(x.Text + x.Errors);
+                });
+                step("network", () => {       // by the same task, as SYSTEM
+                    var x = Run.Get(Run.Info(Run.System32("schtasks.exe"), "/run", "/tn", Task)); if (!x.Ok) throw new Exception(x.Text + x.Errors);
+                    for (int i = 0; ; i++) { using (var there = Network.Mine(sid)) if (there != null) return; if (i == 100) { string why = Path.Combine(Safe, "again.txt"); throw new Exception(File.Exists(why) ? File.ReadAllText(why) : "it did not come up"); } System.Threading.Thread.Sleep(200); }
                 });
             } else if (left == 0) { Run.Get(Run.Info(Run.System32("schtasks.exe"), "/delete", "/f", "/tn", Task)); Microsoft.Win32.Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\Claude Cage", false); }
             if (!open && left == 0) File.Delete(copy);
@@ -65,7 +69,7 @@ static class Doors {
         @"SOFTWARE\Microsoft\Ole", @"SOFTWARE\Microsoft\Rpc", @"SOFTWARE\Microsoft\COM3" };
 
     /// Windows shows these to every sandbox with a network, even one with nothing in it: this PC's name, its addresses. Not to this one.
-    static readonly string[] Shut = { @"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters", @"SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters" };
+    static readonly string[] Shut = { @"SYSTEM\CurrentControlSet\Services\Tcpip", @"SYSTEM\CurrentControlSet\Services\Tcpip6", @"SYSTEM\CurrentControlSet\Services\Dnscache", @"SYSTEM\CurrentControlSet\Control\Nsi" };
 
     public static IEnumerable<string> Opened { get { return Settings.Select(s => s.TrimEnd('*').TrimEnd('\\')); } }
 
@@ -81,7 +85,7 @@ static class Doors {
         return n;
     }
     static int Key(string path, bool below, SecurityIdentifier sid, bool open, bool shut = false) {
-        if (shut && Settings.Contains(path)) return 0;
+        if (shut && Settings.Any(s => path.Equals(s.TrimEnd('*').TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))) return 0;
         SafeRegistryHandle k; if (RegOpenKeyEx((IntPtr)unchecked((int)0x80000002), path, 4, 0x60119, out k) != 0) return 0;     // as a backup program: some keys belong to Windows' installer
         int n = 0;
         using (k) {
@@ -144,5 +148,5 @@ static class Doors {
     [StructLayout(LayoutKind.Sequential, Pack = 4)] struct One { public int count; public long luid; public int attributes; }
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode)] static extern bool LookupPrivilegeValue(string system, string name, out long luid);
     [DllImport("advapi32.dll")] static extern bool AdjustTokenPrivileges(IntPtr token, bool none, ref One now, int size, IntPtr was, IntPtr n);
-    static void Privilege(string name) { var p = new One { count = 1, attributes = 2 }; LookupPrivilegeValue(null, name, out p.luid); using (var me = WindowsIdentity.GetCurrent(TokenAccessLevels.AdjustPrivileges | TokenAccessLevels.Query)) AdjustTokenPrivileges(me.Token, false, ref p, 0, IntPtr.Zero, IntPtr.Zero); }
+    public static void Privilege(string name) { var p = new One { count = 1, attributes = 2 }; LookupPrivilegeValue(null, name, out p.luid); using (var me = WindowsIdentity.GetCurrent(TokenAccessLevels.AdjustPrivileges | TokenAccessLevels.Query)) AdjustTokenPrivileges(me.Token, false, ref p, 0, IntPtr.Zero, IntPtr.Zero); }
 }

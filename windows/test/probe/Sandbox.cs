@@ -30,13 +30,12 @@ class Sandbox {
         return Marshal.ReadIntPtr(sids);
     }
 
-    /// `bare`: leave out even what every store app may see. `can`: capabilities by name. `Outer`: a job to be in as well.
-    public int Ui = 0xFF; public IntPtr Outer; public string Desktop;
-    public Started Start(string commandLine, string folder, IDictionary<string, string> environment, SafeHandle[] stdio, IntPtr console, bool bare, params string[] can) {
+    /// `bare`: leave out even what every store app may see. `can`: capabilities by name. `network`: the job that puts them in one, see Network.cs.
+    public Started Start(string commandLine, string folder, IDictionary<string, string> environment, SafeHandle[] stdio, IntPtr console, bool bare, SafeHandle network, params string[] can) {
         IntPtr job = CreateJobObject(IntPtr.Zero, null);
         var limits = new byte[IntPtr.Size == 8 ? 144 : 112]; BitConverter.GetBytes(0x2000).CopyTo(limits, 16);      // ends with goldcage.exe
         SetInformationJobObject(job, 9, limits, limits.Length);
-        SetInformationJobObject(job, 4, BitConverter.GetBytes(Ui), 4);        // no clipboard, other windows, desktops, settings or signing out
+        SetInformationJobObject(job, 4, BitConverter.GetBytes(0xFF), 4);        // no clipboard, other windows, desktops, settings or signing out
         var keep = new List<IntPtr>(); Func<int, IntPtr> room = n => { IntPtr p = Marshal.AllocHGlobal(n); keep.Add(p); return p; };
         IntPtr size = IntPtr.Zero; InitializeProcThreadAttributeList(IntPtr.Zero, 5, 0, ref size); IntPtr list = room((int)size);
         if (!InitializeProcThreadAttributeList(list, 5, 0, ref size)) throw new Win32Exception();
@@ -47,9 +46,9 @@ class Sandbox {
             IntPtr security = room(IntPtr.Size * 2 + 8); Marshal.WriteIntPtr(security, me); Marshal.WriteIntPtr(security, IntPtr.Size, can.Length > 0 ? caps : IntPtr.Zero); Marshal.WriteInt32(security, IntPtr.Size * 2, can.Length); Marshal.WriteInt32(security, IntPtr.Size * 2 + 4, 0);
             Action<int, IntPtr, int> add = (what, value, n) => { if (!UpdateProcThreadAttribute(list, 0, (IntPtr)what, value, (IntPtr)n, IntPtr.Zero, IntPtr.Zero)) throw new Win32Exception(); };
             add(0x20009, security, IntPtr.Size * 2 + 8);
-            var both = new[] { Outer, job }.Where(j => j != IntPtr.Zero).ToArray(); IntPtr jobs = room(IntPtr.Size * both.Length); for (int i = 0; i < both.Length; i++) Marshal.WriteIntPtr(jobs, i * IntPtr.Size, both[i]); add(0x2000D, jobs, IntPtr.Size * both.Length);
+            var both = network == null ? new[] { job } : new[] { network.DangerousGetHandle(), job }; IntPtr jobs = room(IntPtr.Size * both.Length); for (int i = 0; i < both.Length; i++) Marshal.WriteIntPtr(jobs, i * IntPtr.Size, both[i]); add(0x2000D, jobs, IntPtr.Size * both.Length);
             if (bare) { IntPtr one = room(4); Marshal.WriteInt32(one, 1); add(0x2000F, one, 4); }
-            var si = new StartupInfoEx(); si.cb = Marshal.SizeOf(typeof(StartupInfoEx)); si.list = list; if (Desktop != null) { si.desktop = Marshal.StringToHGlobalUni(Desktop); keep.Add(si.desktop); }
+            var si = new StartupInfoEx(); si.cb = Marshal.SizeOf(typeof(StartupInfoEx)); si.list = list;
             if (console != IntPtr.Zero) { add(0x20016, console, IntPtr.Size); si.flags = 0x100; }
             else {
                 si.flags = 0x100; si.stdin = stdio[0].DangerousGetHandle(); si.stdout = stdio[1].DangerousGetHandle(); si.stderr = stdio[2].DangerousGetHandle();
@@ -59,13 +58,34 @@ class Sandbox {
             }
             IntPtr block = Marshal.StringToHGlobalUni(string.Concat(environment.OrderBy(e => e.Key, StringComparer.OrdinalIgnoreCase).Select(e => e.Key + "=" + e.Value + "\0")) + "\0"); keep.Add(block);
             ProcessInformation p;
-            if (!CreateProcess(null, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, console == IntPtr.Zero, 0x80000 | 0x400 | (console == IntPtr.Zero ? 0x08000000 : 0), block, folder, ref si, out p)) throw new Win32Exception();
+            using (var account = Token()) if (!CreateProcessAsUser(account, null, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, console == IntPtr.Zero, 0x80000 | 0x400 | (console == IntPtr.Zero ? 0x08000000 : 0), block, folder, ref si, out p)) throw new Win32Exception();
             CloseHandle(p.thread);
             return new Started { Process = new SafeFileHandle(p.process, true), Job = new SafeFileHandle(job, true) };
         } catch { CloseHandle(job); throw; } finally { DeleteProcThreadAttributeList(list); foreach (var k in keep) Marshal.FreeHGlobal(k); }
     }
 
+    /// Your account without its privileges, and restricted: it may only do what these allow as well, all your groups and the sandbox's
+    /// SID. That changes nothing by itself, but now Windows heeds rules that refuse something to this SID. See Shut in Doors.cs.
+    SafeFileHandle Token() {
+        SafeFileHandle mine, made; if (!OpenProcessToken(GetCurrentProcess(), 0x8B, out mine)) throw new Win32Exception();
+        using (mine) {
+            var use = new List<IntPtr>(); int n; IntPtr user = IntPtr.Zero, groups = IntPtr.Zero, sid = IntPtr.Zero, list = IntPtr.Zero;
+            try {
+                GetTokenInformation(mine, 1, IntPtr.Zero, 0, out n); user = Marshal.AllocHGlobal(n); if (!GetTokenInformation(mine, 1, user, n, out n)) throw new Win32Exception(); use.Add(Marshal.ReadIntPtr(user));
+                GetTokenInformation(mine, 2, IntPtr.Zero, 0, out n); groups = Marshal.AllocHGlobal(n); if (!GetTokenInformation(mine, 2, groups, n, out n)) throw new Win32Exception();
+                for (int i = 0; i < Marshal.ReadInt32(groups); i++) { IntPtr one = IntPtr.Add(groups, IntPtr.Size * (1 + 2 * i)); if ((Marshal.ReadInt32(one, IntPtr.Size) & 0x24) == 4) use.Add(Marshal.ReadIntPtr(one)); }     // in use, and not the integrity level
+                var b = new byte[Sid.BinaryLength]; Sid.GetBinaryForm(b, 0); sid = Marshal.AllocHGlobal(b.Length); Marshal.Copy(b, 0, sid, b.Length); use.Add(sid);
+                list = Marshal.AllocHGlobal(use.Count * 2 * IntPtr.Size); for (int i = 0; i < use.Count; i++) { Marshal.WriteIntPtr(list, i * 2 * IntPtr.Size, use[i]); Marshal.WriteIntPtr(list, (i * 2 + 1) * IntPtr.Size, IntPtr.Zero); }
+                if (!CreateRestrictedToken(mine, 1, 0, IntPtr.Zero, 0, IntPtr.Zero, use.Count, list, out made)) throw new Win32Exception(); return made;
+            } finally { foreach (var p in new[] { user, groups, sid, list }) Marshal.FreeHGlobal(p); }
+        }
+    }
+
     // ---------- Windows ----------
+    [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr process, int access, out SafeFileHandle token);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetTokenInformation(SafeHandle token, int what, IntPtr value, int size, out int need);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool CreateRestrictedToken(SafeHandle token, int flags, int without, IntPtr sids, int privileges, IntPtr luids, int only, IntPtr restrict, out SafeFileHandle made);
     [StructLayout(LayoutKind.Sequential)] struct ProcessInformation { public IntPtr process, thread; public int id, tid; }
     [StructLayout(LayoutKind.Sequential)] struct StartupInfoEx { public int cb; public IntPtr r1, desktop, title; public int x, y, w, h, cx, cy, fill, flags; public short show, r2; public IntPtr r3, stdin, stdout, stderr, list; }
     [DllImport("userenv.dll", CharSet = CharSet.Unicode)] static extern int CreateAppContainerProfile(string name, string title, string about, IntPtr[] caps, int count, out IntPtr sid);
@@ -73,7 +93,7 @@ class Sandbox {
     [DllImport("userenv.dll", CharSet = CharSet.Unicode)] static extern int DeleteAppContainerProfile(string name);
     [DllImport("kernelbase.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool DeriveCapabilitySidsFromName(string name, out IntPtr groups, out int groupCount, out IntPtr sids, out int count);
     [DllImport("advapi32.dll")] static extern IntPtr FreeSid(IntPtr sid);
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateProcess(string app, StringBuilder line, IntPtr a, IntPtr b, bool inherit, int flags, IntPtr environment, string folder, ref StartupInfoEx si, out ProcessInformation pi);
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateProcessAsUser(SafeHandle token, string app, StringBuilder line, IntPtr a, IntPtr b, bool inherit, int flags, IntPtr environment, string folder, ref StartupInfoEx si, out ProcessInformation pi);
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool InitializeProcThreadAttributeList(IntPtr list, int count, int flags, ref IntPtr size);
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool UpdateProcThreadAttribute(IntPtr list, int flags, IntPtr what, IntPtr value, IntPtr size, IntPtr a, IntPtr b);
     [DllImport("kernel32.dll")] static extern void DeleteProcThreadAttributeList(IntPtr list);
@@ -100,21 +120,13 @@ static class Session {
     /// The shared folder as a drive, so programs need not see their way to it. And pipes have to be made in a place of the sandbox's
     /// own; programs that do not know that ask for \\.\pipe\name.
     public static void Names(string drive, string folder) { Name(drive, (@"\??\" + folder).TrimEnd('\\')); Name("pipe", @"\Device\NamedPipe\LOCAL"); }
-    /// A screen that nobody sees. Programs want one even if they show nothing, and yours is closed to the sandbox.
-    public static string Desktop(SecurityIdentifier sid) {
-        var sd = new RawSecurityDescriptor("D:(A;;GA;;;" + WindowsIdentity.GetCurrent().User.Value + ")(A;;GA;;;" + sid.Value + ")"); var b = new byte[sd.BinaryLength]; sd.GetBinaryForm(b, 0);
-        IntPtr p = Marshal.AllocHGlobal(b.Length); Marshal.Copy(b, 0, p, b.Length); var sa = new SecurityAttributes { n = Marshal.SizeOf(typeof(SecurityAttributes)), sd = p };
-        IntPtr station = CreateWindowStation(null, 0, 0x37F | 0x60000, ref sa); if (station == IntPtr.Zero) throw new Win32Exception(); if (!SetProcessWindowStation(station)) throw new Win32Exception();
-        if (CreateDesktop("Default", null, IntPtr.Zero, 0, 0x1FF | 0x60000, ref sa) == IntPtr.Zero) throw new Win32Exception();
-        var name = new StringBuilder(200); int n; if (!GetUserObjectInformation(station, 2, name, 400, out n)) throw new Win32Exception(); return name + "\\Default";
+    /// A link in the session's own list of names, gone with this program. Not with DefineDosDevice: that may change names for the whole PC.
+    static void Name(string name, string target) {
+        using (var here = new NtName(@"\??\" + name, IntPtr.Zero, "D:P(A;;GR;;;WD)(A;;GR;;;AC)(A;;GR;;;S-1-15-2-2)(A;;GA;;;" + WindowsIdentity.GetCurrent().User.Value + ")")) using (var there = new NtName(target)) {
+            SafeFileHandle h; int rc = NtCreateSymbolicLinkObject(out h, 0xF0001, here.At, there.Text); if (rc != 0) throw new Win32Exception(RtlNtStatusToDosError(rc)); links.Add(h);
+        }
     }
-    [StructLayout(LayoutKind.Sequential)] struct SecurityAttributes { public int n; public IntPtr sd; public int inherit; }
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateWindowStation(string name, int flags, int access, ref SecurityAttributes sa);
-    [DllImport("user32.dll", SetLastError = true)] static extern bool SetProcessWindowStation(IntPtr station);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateDesktop(string name, string device, IntPtr mode, int flags, int access, ref SecurityAttributes sa);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool GetUserObjectInformation(IntPtr h, int what, StringBuilder value, int size, out int need);
-
-    static void Name(string name, string target) { if (!DefineDosDevice(1 | 8, name, target)) throw new Win32Exception(); }
+    static readonly List<SafeFileHandle> links = new List<SafeFileHandle>();
 
     /// Starts a program in a new one. The three handles are its input, output and errors.
     public static Started Start(string commandLine, params SafeHandle[] stdio) {
@@ -127,7 +139,8 @@ static class Session {
     [StructLayout(LayoutKind.Sequential)] struct ProcessInformation { public IntPtr process, thread; public int id, tid; }
     [StructLayout(LayoutKind.Sequential)] struct StartupInfo { public int cb; public IntPtr r1, desktop, title; public int x, y, w, h, cx, cy, fill, flags; public short show, r2; public IntPtr r3, stdin, stdout, stderr; }
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateProcessWithLogonW(string user, string domain, string password, int how, string app, StringBuilder line, int flags, IntPtr environment, string folder, ref StartupInfo si, out ProcessInformation pi);
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool DefineDosDevice(int flags, string name, string target);
+    [DllImport("ntdll.dll")] static extern int NtCreateSymbolicLinkObject(out SafeFileHandle h, int access, IntPtr attributes, IntPtr target);
+    [DllImport("ntdll.dll")] static extern int RtlNtStatusToDosError(int status);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
 }
 
@@ -136,11 +149,13 @@ class NtName : IDisposable {
     readonly IntPtr text, name, attributes;
     public IntPtr At { get { return attributes; } }
     public IntPtr Text { get { return name; } }
-    public NtName(string s, IntPtr root = default(IntPtr)) {
+    readonly IntPtr security;
+    public NtName(string s, IntPtr root = default(IntPtr), string permissions = null, int kind = 0) {
         text = Marshal.StringToHGlobalUni(s ?? ""); name = Marshal.AllocHGlobal(16); attributes = Marshal.AllocHGlobal(48); int length = (s ?? "").Length * 2;
         for (int i = 0; i < 16; i += 4) Marshal.WriteInt32(name, i, 0); for (int i = 0; i < 48; i += 4) Marshal.WriteInt32(attributes, i, 0);
         Marshal.WriteInt16(name, (short)length); Marshal.WriteInt16(name, 2, (short)(length + 2)); Marshal.WriteIntPtr(name, IntPtr.Size, text);
-        Marshal.WriteInt32(attributes, 6 * IntPtr.Size); Marshal.WriteIntPtr(attributes, IntPtr.Size, root); if (s != null) Marshal.WriteIntPtr(attributes, 2 * IntPtr.Size, name); Marshal.WriteInt32(attributes, 3 * IntPtr.Size, 0x40);
+        Marshal.WriteInt32(attributes, 6 * IntPtr.Size); Marshal.WriteIntPtr(attributes, IntPtr.Size, root); if (s != null) Marshal.WriteIntPtr(attributes, 2 * IntPtr.Size, name); Marshal.WriteInt32(attributes, 3 * IntPtr.Size, 0x40 | kind);
+        if (permissions == null) return; var sd = new RawSecurityDescriptor(permissions); var b = new byte[sd.BinaryLength]; sd.GetBinaryForm(b, 0); security = Marshal.AllocHGlobal(b.Length); Marshal.Copy(b, 0, security, b.Length); Marshal.WriteIntPtr(attributes, 4 * IntPtr.Size, security);
     }
-    public void Dispose() { Marshal.FreeHGlobal(text); Marshal.FreeHGlobal(name); Marshal.FreeHGlobal(attributes); }
+    public void Dispose() { Marshal.FreeHGlobal(text); Marshal.FreeHGlobal(name); Marshal.FreeHGlobal(attributes); Marshal.FreeHGlobal(security); }
 }
