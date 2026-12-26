@@ -10,7 +10,7 @@ using System.Security.Principal;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
 
-class Sandbox {
+class Sandbox : IDisposable {
     // ---------- who the programs are ----------
     readonly string name; public readonly SecurityIdentifier Sid;
     /// Creates the identity on first use. It belongs to your account and needs no administrator.
@@ -25,7 +25,8 @@ class Sandbox {
 
     /// Names that mean something else in there. `drive` is the shared folder, so nothing sees where it is, nor the folders on the way
     /// to it. And pipes have to be made in a place of the sandbox's own; programs that do not know that ask for \\.\pipe\name.
-    IntPtr Names;
+    IntPtr Names; readonly List<IntPtr> links = new List<IntPtr>();       // they last as long as they are held on to here
+    public void Dispose() { foreach (var l in links) CloseHandle(l); links.Clear(); if (Names != IntPtr.Zero) CloseHandle(Names); Names = IntPtr.Zero; }
     public void OwnNames(string drive, string folder) {
         using (var o = new NtName(null)) {
             int rc = NtCreateDirectoryObject(out Names, 0xF000F, o.At); if (rc != 0) throw new Win32Exception("directory " + rc.ToString("x"));
@@ -35,9 +36,9 @@ class Sandbox {
         var device = new StringBuilder(1000); if (QueryDosDevice(folder.Substring(0, 2), device, 1000) == 0) throw new Win32Exception();
         Name(drive, (device + folder.Substring(2)).TrimEnd('\\'));
     }
-    void Name(string name, string target) {
+    public void Name(string name, string target) {
         using (var o = new NtName(name, Names)) using (var t = new NtName(target)) {
-            IntPtr link; int rc = NtCreateSymbolicLinkObject(out link, 0xF0001, o.At, t.Text); if (rc != 0) throw new Win32Exception(name + " " + rc.ToString("x"));
+            IntPtr link; int rc = NtCreateSymbolicLinkObject(out link, 0xF0001, o.At, t.Text); if (rc != 0) throw new Win32Exception(name + " " + rc.ToString("x")); links.Add(link);
             var sd = new RawSecurityDescriptor("D:(A;;GA;;;OW)(A;;0x20001;;;" + Sid.Value + ")(A;;0x20001;;;WD)"); var b = new byte[sd.BinaryLength]; sd.GetBinaryForm(b, 0); if (!SetKernelObjectSecurity(link, 4, b)) throw new Win32Exception();
         }
     }
