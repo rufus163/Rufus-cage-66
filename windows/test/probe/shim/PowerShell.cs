@@ -5,6 +5,7 @@ using System.Reflection;
 static class PowerShell {
     [STAThread]
     static int Main(string[] a) {
+        AppDomain.CurrentDomain.FirstChanceException += (o, e) => Console.Error.WriteLine("first chance: " + e.Exception.ToString().Substring(0, Math.Min(500, e.Exception.ToString().Length)));
         const string Version = ", Version=3.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35";
         Shims.OwnUser(); Shims.PowerShell(Assembly.Load("System.Management.Automation" + Version));
         object entry = Activator.CreateInstance(Assembly.Load("Microsoft.PowerShell.ConsoleHost" + Version).GetType("Microsoft.PowerShell.UnmanagedPSEntry", true));

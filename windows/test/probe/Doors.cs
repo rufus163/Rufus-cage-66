@@ -33,7 +33,7 @@ static class Doors {
             int left = 0; step("list", () => { using (var k = Microsoft.Win32.Registry.LocalMachine.CreateSubKey(Known)) { if (open) k.SetValue(sid.Value, ""); else k.DeleteValue(sid.Value, false); left = k.ValueCount; } });
             string copy = Path.Combine(Safe, "goldcage.exe");
             if (open) {
-                step("programs", () => { foreach (string f in new[] { "inside.exe", "node-shim.cjs" }) File.Copy(Path.Combine(Me, f), Path.Combine(Safe, f), true); });
+                step("programs", () => { Directory.CreateDirectory(Path.Combine(Safe, "bin")); foreach (string f in new[] { "inside.exe", @"bin\powershell.exe", "dotnet-shim.dll", "node-shim.cjs" }) File.Copy(Path.Combine(Me, "sandbox", f), Path.Combine(Safe, f), true); });
                 step("devices", () => Devices(sid));
                 step("again after a restart", () => {
                     File.Copy(System.Reflection.Assembly.GetExecutingAssembly().Location, copy, true);
@@ -88,7 +88,7 @@ static class Doors {
         return n;
     }
     /// The same permissions, with this for the sandbox (0: nothing). Null if that is how they are already.
-    static byte[] Change(byte[] was, SecurityIdentifier sid, int access) {
+    public static byte[] Change(byte[] was, SecurityIdentifier sid, int access) {
         var sd = new RawSecurityDescriptor(was, 0); var acl = sd.DiscretionaryAcl; if (acl == null) return null;
         bool there = false, changed = false;
         for (int i = acl.Count - 1; i >= 0; i--) { var a = acl[i] as CommonAce; if (a == null || a.SecurityIdentifier != sid || (a.AceFlags & AceFlags.Inherited) != 0) continue; if (access != 0 && a.AccessMask == access) there = true; else { acl.RemoveAce(i); changed = true; } }
