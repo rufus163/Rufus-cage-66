@@ -1,0 +1,5 @@
+# Scripts that run in Linux or on a Mac keep their line ends, wherever this is checked out. Windows' own keep theirs.
+* text=auto eol=lf
+*.cmd -text
+*.ico binary
+*.icns binary

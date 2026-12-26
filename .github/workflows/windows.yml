@@ -1,0 +1,32 @@
+name: Windows
+# Builds and really runs the Windows version. Only when something it is made of changes, because Windows minutes cost double.
+on:
+  workflow_dispatch:
+  push:
+    paths: [ 'windows/**', 'macos/gateway/**', 'macos/desktop/**', 'macos/compose*.yaml', '.github/workflows/windows.yml' ]
+concurrency: { group: 'windows-${{ github.ref }}', cancel-in-progress: true }
+permissions: { contents: read }
+
+jobs:
+  desktop:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env: { GOLDCAGE_NOPAUSE: '1', GOLDCAGE_ALLOW_ADMIN: '1', WSL_UTF8: '1' }
+    steps:
+      - uses: actions/checkout@v4
+      - name: What this machine has
+        run: |
+          [Environment]::OSVersion.Version.ToString(); wsl.exe --version; wsl.exe --status; "exit $LASTEXITCODE"
+          (Get-ChildItem 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients' -ErrorAction SilentlyContinue | Get-ItemProperty).name
+          Get-PSDrive -PSProvider FileSystem | Format-Table Name, Used, Free; exit 0
+      - name: A proxy, standing in for a VPN app
+        run: Start-Process python -ArgumentList "windows\test\proxy.py 1080 $env:RUNNER_TEMP\proxy.log" -WindowStyle Hidden
+      - name: Install
+        run: .\windows\install.cmd -y --proxy 1080
+      - name: Test
+        run: .\windows\test\test.ps1 -Out "$env:RUNNER_TEMP\out" -ProxyLog "$env:RUNNER_TEMP\proxy.log"
+      - name: Logs
+        if: always()
+        run: |
+          Get-Content "$env:LOCALAPPDATA\ClaudeCage\engine.log" -ErrorAction SilentlyContinue | Select-Object -Last 40
+          wsl.exe -d ClaudeCage -u root --cd / --exec /bin/sh -c 'tail -n 30 /run/cage/docker.log | cut -c1-300'; exit 0

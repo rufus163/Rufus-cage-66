@@ -1,0 +1,6 @@
+# Added to compose.yaml on Windows. WSL's Linux talks to Windows through Hyper-V sockets, and one of them serves your drives.
+# Docker's usual rules refuse those sockets, but leave a way around: old 32-bit system calls. So no 32-bit programs in here.
+# (seccomp-wsl.json is desktop/seccomp.json without them; the engine writes it.)
+services:
+  gateway: { security_opt: !override [ "no-new-privileges:true", "seccomp:./seccomp-wsl.json" ] }
+  desktop: { security_opt: !override [ "seccomp:./seccomp-wsl.json" ] }

@@ -41,7 +41,7 @@ if [ -n "$HOST_PORTS" ]; then
     is_port "$p" || die "HOST_PORTS has something that is not a port: $p"
     ports="${ports:+$ports, }$p"
   done
-  is_ip4 "$host_ip" || die "cannot find the Mac's address"
+  is_ip4 "$host_ip" || die "cannot find your computer's address"
   host_rule="meta mark $MARK ip daddr $host_ip tcp dport { $ports } accept comment \"sing-box to the Mac ports you opened\""
   host_route="{ \"network\": \"tcp\", \"ip_cidr\": [ \"$host_ip/32\" ], \"port\": [ $ports ], \"outbound\": \"mac\" },"
   host_out=", { \"type\": \"direct\", \"tag\": \"mac\", \"routing_mark\": $((MARK)) }"
@@ -71,7 +71,7 @@ table inet cage {
   chain through { type filter hook forward priority filter; policy drop; }
 }
 RULES
-echo "[gateway] firewall up: only $proxy_ip:$PROXY_PORT is reachable${HOST_PORTS:+, plus Mac ports $HOST_PORTS}"
+echo "[gateway] firewall up: only $proxy_ip:$PROXY_PORT is reachable${HOST_PORTS:+, plus your computer's ports $HOST_PORTS}"
 
 # The desktop shares this file. Lookups are answered inside the tunnel, whatever address is written here.
 printf 'nameserver %s\n' "$DNS_SERVER" > /etc/resolv.conf

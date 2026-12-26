@@ -1,0 +1,335 @@
+#!/opt/python/bin/python3 -I
+"""The Linux half of Claude Cage's engine on Windows.
+
+    engine boot              started once by goldcage.exe, which talks to it over stdin and stdout
+    engine env NAME          stdin becomes the settings of a profile
+    engine compose NAME ...  Docker Compose for a profile
+    engine docker ...        plain Docker
+
+`boot` puts Docker in a network of its own that has no network card: not a blocked one, none. The only things that lead
+out are the ports it listens on for goldcage.exe, which carries each connection over the pipe and decides on the Windows
+side where it ends: at your proxy, or at a port you opened with HOST_PORTS. When goldcage.exe goes away, so does the way out.
+"""
+import asyncio, base64, json, os, signal, struct, subprocess, sys
+
+HERE, RUN, BRIDGE = "/opt/cage", "/run/cage", "10.213.0.1"
+SOCK, SHARES = f"unix://{RUN}/docker.sock", f"{RUN}/share"
+ENV = {"PATH": "/opt/bin:/opt/python/bin:/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/root", "LANG": "C.UTF-8",
+       "DOCKER_HOST": SOCK, "DOCKER_CONFIG": "/opt/docker", "TERM": os.environ.get("TERM", "xterm-256color")}
+
+# ---- the pipe: type, stream, length, then that many bytes. Windows starts odd streams, Linux even ones ----
+CONFIG, OPEN, DATA, END, RESET, CREDIT, LOG, READY, STOP = range(1, 10)
+HEAD, WINDOW, CHUNK = struct.Struct(">BII"), 1 << 20, 1 << 15
+
+
+class Pipe:
+    def __init__(self, reader, writer):
+        self.reader, self.writer, self.streams, self.next, self.lock = reader, writer, {}, 2, asyncio.Lock()
+
+    async def send(self, kind, stream=0, data=b""):
+        async with self.lock:
+            self.writer.write(HEAD.pack(kind, stream, len(data)) + data)
+            await self.writer.drain()
+
+    async def read(self):
+        kind, stream, size = HEAD.unpack(await self.reader.readexactly(HEAD.size))
+        return kind, stream, await self.reader.readexactly(size) if size else b""
+
+    async def log(self, text):
+        await self.send(LOG, 0, text.encode())
+
+
+class Stream:
+    """One connection. Each side may have WINDOW unread bytes under way, so a slow download never holds up the picture."""
+
+    def __init__(self, pipe, number):
+        self.pipe, self.number, self.credit, self.more = pipe, number, WINDOW, asyncio.Event()
+        self.inbox, self.gone = asyncio.Queue(), False
+        pipe.streams[number] = self
+
+    async def run(self, reader, writer):
+        out = asyncio.create_task(self.outward(reader))
+        try:
+            await self.inward(writer)
+            await out                                          # both ways finished, and the other side knows it too
+        except OSError:
+            if not self.gone:
+                await self.pipe.send(RESET, self.number)
+        finally:
+            out.cancel()
+            self.pipe.streams.pop(self.number, None)
+            writer.close()
+
+    async def outward(self, reader):
+        try:
+            while data := await reader.read(CHUNK):
+                while self.credit <= 0:
+                    self.more.clear()
+                    await self.more.wait()
+                self.credit -= len(data)
+                await self.pipe.send(DATA, self.number, data)
+            await self.pipe.send(END, self.number)
+        except OSError:
+            self.inbox.put_nowait(None)
+
+    async def inward(self, writer):
+        used = 0
+        while True:
+            data = await self.inbox.get()
+            if data is None:
+                raise ConnectionResetError
+            if not data:
+                if writer.can_write_eof():
+                    writer.write_eof()
+                return
+            writer.write(data)
+            await writer.drain()
+            used += len(data)
+            if used >= WINDOW // 4:
+                await self.pipe.send(CREDIT, self.number, struct.pack(">I", used))
+                used = 0
+
+
+class Engine:
+    def __init__(self, pipe):
+        self.pipe, self.servers, self.tasks, self.docker = pipe, {}, set(), None
+
+    def spawn(self, work):
+        task = asyncio.create_task(work)
+        self.tasks.add(task)
+        task.add_done_callback(self.tasks.discard)
+
+    # -- connections --
+    async def from_docker(self, port, reader, writer):
+        number, self.pipe.next = self.pipe.next, self.pipe.next + 2
+        stream = Stream(self.pipe, number)
+        await self.pipe.send(OPEN, number, struct.pack(">H", port))
+        await stream.run(reader, writer)
+
+    async def from_windows(self, stream, port):
+        try:
+            reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        except OSError:
+            self.pipe.streams.pop(stream.number, None)
+            await self.pipe.send(RESET, stream.number)
+            return
+        await stream.run(reader, writer)
+
+    async def configure(self, new):
+        """Which ports lead to Windows, and which Windows folders are shared. Can change while running."""
+        wanted = set(new["listen"])
+        for port in self.servers.keys() - wanted:
+            self.servers.pop(port).close()
+        for port in wanted - self.servers.keys():
+            try:
+                self.servers[port] = await asyncio.start_server(lambda r, w, p=port: self.from_docker(p, r, w), BRIDGE, port)
+            except OSError as e:
+                await self.pipe.log(f"port {port}: {e.strerror}")
+        for name, folder in new["shares"].items():
+            if problem := await asyncio.to_thread(share, name, folder):
+                await self.pipe.log(f"The folder {folder} could not be shared: {problem}")
+
+    # -- life --
+    async def life(self, config):
+        try:
+            await self.start(config)
+        except Exception as e:
+            await self.pipe.log(f"The engine could not start: {e}")
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    async def start(self, config):
+        log = open(f"{RUN}/docker.log", "ab")
+        proxy = {k: config["proxy"] for k in ("HTTP_PROXY", "HTTPS_PROXY")} | {"NO_PROXY": "localhost,127.0.0.1"}
+        bridge()
+        await self.configure(config)                          # folders first: Docker may restart a desktop at once
+        for left in ("docker.pid", "docker.sock"):
+            if os.path.exists(f"{RUN}/{left}"):
+                os.unlink(f"{RUN}/{left}")
+        self.docker = subprocess.Popen(
+            ["dockerd", "-H", SOCK, "--data-root", "/var/lib/docker", "--exec-root", f"{RUN}/docker", "--pidfile", f"{RUN}/docker.pid",
+             "--iptables=false", "--ip6tables=false", "--ip-masq=false", "--ip-forward=false", "--bridge", "docker0",
+             "--host-gateway-ip", BRIDGE, "--default-address-pool", "base=10.213.128.0/17,size=24"],
+            env=ENV | proxy, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+        for _ in range(240):
+            if self.docker.poll() is not None:
+                break
+            ask = await asyncio.create_subprocess_exec("docker", "version", env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+            if await ask.wait() == 0:
+                await self.pipe.send(READY)
+                await asyncio.to_thread(self.docker.wait)      # for as long as all is well
+                break
+            await asyncio.sleep(0.25)
+        await self.pipe.log("Docker is not running:\n" + tail(f"{RUN}/docker.log"))
+
+    async def stop(self):
+        if not self.docker or self.docker.poll() is not None:
+            return
+        for step in ("docker ps -q | xargs -r docker stop -t 15", f"kill $(cat {RUN}/docker.pid)"):
+            await (await asyncio.create_subprocess_shell(step, env=ENV, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)).wait()
+        try:
+            await asyncio.to_thread(self.docker.wait, 20)
+        except subprocess.TimeoutExpired:
+            self.docker.kill()
+
+    async def serve(self):
+        kind, _, data = await self.pipe.read()
+        if kind != CONFIG:
+            raise SystemExit("goldcage.exe has to start this")
+        self.spawn(self.life(json.loads(data)))
+        while True:
+            try:
+                kind, number, data = await self.pipe.read()
+            except (asyncio.IncompleteReadError, OSError):
+                return                                         # goldcage.exe is gone
+            stream = self.pipe.streams.get(number)
+            if kind == STOP:
+                return
+            elif kind == CONFIG:
+                self.spawn(self.configure(json.loads(data)))
+            elif kind == OPEN:
+                self.spawn(self.from_windows(Stream(self.pipe, number), struct.unpack(">H", data)[0]))
+            elif stream is None:
+                continue                                       # already closed here
+            elif kind == DATA:
+                stream.inbox.put_nowait(data)
+            elif kind == END:
+                stream.inbox.put_nowait(b"")
+            elif kind == CREDIT:
+                stream.credit += struct.unpack(">I", data)[0]
+                stream.more.set()
+            elif kind == RESET:
+                stream.gone = True
+                stream.inbox.put_nowait(None)
+
+
+def tail(path, size=1500):
+    with open(path, "rb") as f:
+        return f.read()[-size:].decode(errors="replace")
+
+
+def sh(*cmd):
+    try:
+        return subprocess.run(cmd, env=ENV, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    except OSError as e:
+        return subprocess.CompletedProcess(cmd, 127, "", str(e))
+
+
+def bridge():
+    sh("ip", "link", "set", "lo", "up")
+    # with an address of its own: a bridge otherwise takes one from its containers, and loses it when that container goes
+    sh("ip", "link", "add", "docker0", "address", "02:42:0a:d5:00:01", "type", "bridge")
+    sh("ip", "addr", "add", f"{BRIDGE}/24", "dev", "docker0")
+    done = sh("ip", "link", "set", "docker0", "up")
+    if done.returncode:
+        print("Could not make Docker's network:", done.stderr, file=sys.stderr)
+
+
+def mounted(at):
+    with open("/proc/self/mountinfo") as f:
+        return any(line.split(" ")[4] == at for line in f)
+
+
+def share(name, folder):
+    """Mounts one Windows folder. Until that works the place is closed, so nothing is written where you would not find it."""
+    at = f"{SHARES}/{name}"
+    note = f"{RUN}/{name}.shared"
+    if mounted(at):
+        if os.path.exists(note) and open(note).read() == folder:
+            return
+        sh("umount", at)
+    os.makedirs(at, exist_ok=True)
+    os.chmod(at, 0)
+    done = sh("/sbin/mount.drvfs", folder, at, "-o", "metadata,noatime,uid=1000,gid=1000,umask=077")
+    if done.returncode or not mounted(at):
+        return (done.stderr or done.stdout or "Windows did not hand it over").strip()
+    with open(note, "w") as f:
+        f.write(folder)
+
+
+def boot():
+    os.makedirs(SHARES, exist_ok=True)
+    os.chdir("/")
+    # what the gateway and Chrome's sandbox need from the kernel; WSL loads none of it by itself
+    for module in "tun bridge nft_ct nft_reject_inet nft_counter br_netfilter".split():
+        sh("modprobe", module)
+    os.unshare(os.CLONE_NEWNET)                                # from here on: no network
+    with open(f"{RUN}/engine.pid", "w") as f:
+        f.write(str(os.getpid()))
+
+    async def main():
+        loop = asyncio.get_running_loop()
+        reader = asyncio.StreamReader(limit=1 << 22)
+        await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), os.fdopen(0, "rb", 0))
+        transport, protocol = await loop.connect_write_pipe(asyncio.streams.FlowControlMixin, os.fdopen(os.dup(1), "wb", 0))
+        os.dup2(2, 1)                                          # nothing else may write into the pipe
+        engine = Engine(Pipe(reader, asyncio.StreamWriter(transport, protocol, None, loop)))
+        work = asyncio.create_task(engine.serve())
+        for s in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+            loop.add_signal_handler(s, work.cancel)
+        try:
+            await work
+        except asyncio.CancelledError:
+            pass
+        await engine.stop()
+        os.unlink(f"{RUN}/engine.pid")
+        os._exit(0)
+    asyncio.run(main())
+
+
+def join():
+    """Go where Docker is: its network and its mounts."""
+    try:
+        with open(f"{RUN}/engine.pid") as f:
+            pid = int(f.read())
+        root = os.open(f"/proc/{pid}/root", os.O_RDONLY)
+        os.setns(os.pidfd_open(pid), os.CLONE_NEWNET | os.CLONE_NEWNS)
+        os.fchdir(root)
+        os.chroot(".")
+    except (OSError, ValueError):
+        sys.exit("The engine is not running.")
+    os.chdir(HERE)
+
+
+def rules():
+    """desktop/seccomp.json without 32-bit programs: see compose.wsl.yaml."""
+    with open(f"{HERE}/desktop/seccomp.json") as f:
+        new = json.load(f)
+    for arch in new["archMap"]:
+        arch["subArchitectures"] = []
+    for rule in new["syscalls"]:
+        rule["names"] = [n for n in rule["names"] if n != "socketcall"]
+    with open(f"{HERE}/seccomp-wsl.json", "w") as f:
+        json.dump(new, f)
+
+
+def settings(name):
+    with open(f"{RUN}/{name}.env") as f:
+        return dict(line.rstrip("\n").split("=", 1) for line in f if "=" in line)
+
+
+def main():
+    what, args = (sys.argv[1] if len(sys.argv) > 1 else ""), sys.argv[2:]
+    if what == "do":                                           # how goldcage.exe calls all of these, see Engine.Inside
+        what, *args = base64.b64decode(args[0]).decode().split("\0")
+    if what == "boot":
+        boot()
+    elif what == "env":
+        os.umask(0o077)
+        with open(f"{RUN}/{args[0]}.env", "wb") as f:
+            f.write(sys.stdin.buffer.read())
+    elif what == "docker":
+        join()
+        os.execvpe("docker", ["docker", *args], ENV)
+    elif what == "compose":
+        join()
+        name, conf = args[0], settings(args[0])
+        rules()
+        files = ["compose.yaml", "compose.wsl.yaml"] + (["compose.nodmi.yaml"] if os.path.exists("/sys/devices/virtual/dmi") else [])
+        proxy = {k: conf["ENGINE_PROXY"] for k in ("HTTP_PROXY", "HTTPS_PROXY")} | {"NO_PROXY": "localhost,127.0.0.1"}
+        cmd = ["docker", "compose", "-p", conf["PROJECT"], "--env-file", f"{RUN}/{name}.env", *(x for f in files for x in ("-f", f)), *args[1:]]
+        os.execvpe("docker", cmd, ENV | proxy)
+    else:
+        sys.exit(__doc__)
+
+
+main()
