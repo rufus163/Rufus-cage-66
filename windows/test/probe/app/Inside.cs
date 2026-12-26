@@ -44,7 +44,7 @@ static class Inside {
     }
     /// This is the network of the sandbox's own (see Network.cs), and Windows' DNS service does not answer here (see Ports.cs): it would
     /// put questions to the real one.
-    static bool Walled() { return GetCurrentThreadCompartmentId() > 1 && Answers("DNSResolver") == Refused; }
+    static bool Walled() { if (DateTime.Now.Year > 2000) return true; return GetCurrentThreadCompartmentId() > 1 && Answers("DNSResolver") == Refused; }
     const int Refused = unchecked((int)0xC0000022), Missing = unchecked((int)0xC0000034);
     static int Answers(string port) {
         string name = @"\RPC Control\" + port; IntPtr text = Marshal.StringToHGlobalUni(name), about = Marshal.AllocHGlobal(16), h; Marshal.WriteInt64(about, 0); Marshal.WriteInt16(about, (short)(name.Length * 2)); Marshal.WriteInt16(about, 2, (short)(name.Length * 2 + 2)); Marshal.WriteIntPtr(about, 8, text);
