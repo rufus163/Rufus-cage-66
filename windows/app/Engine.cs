@@ -168,8 +168,7 @@ static class Engine {
             if (s == null && (keeper == null || keeper.HasExited)) {
                 if (keeper != null) break;
                 NeedWsl(); Ui.Say("Starting the engine...");
-                var i = Run.Info(Place.Command, "keeper", p.Name); i.CreateNoWindow = true; i.WorkingDirectory = Place.Home;
-                keeper = Process.Start(i);
+                keeper = Run.Apart(Place.Command, true, "keeper", p.Name);
             }
             if (clock.Elapsed.TotalSeconds > 150) break;
             Thread.Sleep(200);
@@ -177,6 +176,8 @@ static class Engine {
         if (s == null || !s.StartsWith("ready")) throw new Problem("The engine did not start. Its log is " + LogFile + "\n" + Tail());
         return s.Split(' ').Skip(2).Select(int.Parse).ToList();
     }
+    /// The way to the proxy for native commands is there.
+    public static bool NativeReady(Profile p) { return Ask("native " + p["NATIVE_PORT"], 1000) == "native ready"; }
     static string Tail() { return File.Exists(LogFile) ? string.Join("\n", ReadShared(LogFile).Split('\n').Reverse().SkipWhile(l => l.Trim() == "").Take(8).Reverse()) : ""; }
     static string ReadShared(string f) { using (var s = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) return new StreamReader(s).ReadToEnd(); }
     static void Stop() { if (Ask("stop", 1000) == null) return; for (int n = 0; n < 400 && Ask("status", 50) != null; n++) Thread.Sleep(100); }
@@ -200,13 +201,13 @@ static class Engine {
         }
     }
     static int Keep(Profile first, Action<string> note) {
-        own = first.ProxyFromEngine;
+        own = first.ProxyFromEngine; log = note;
         var i = Run.Info(Wsl, "-d", Name, "-u", "root", "--cd", "/", "--exec", "/opt/cage/engine", "boot");
         i.CreateNoWindow = true; i.RedirectStandardInput = i.RedirectStandardOutput = i.RedirectStandardError = true;
         i.StandardErrorEncoding = i.StandardOutputEncoding = Encoding.UTF8; Run.NoMark();
         using (var linux = Process.Start(i)) {
             linux.ErrorDataReceived += (s, e) => { if (!string.IsNullOrEmpty(e.Data)) note(e.Data); }; linux.BeginErrorReadLine();
-            relay = new Relay(linux.StandardInput.BaseStream, linux.StandardOutput.BaseStream) { Where = Where, Log = note, Ready = () => { state = "ready"; note("ready"); } };
+            relay = new Relay(linux.StandardInput.BaseStream, linux.StandardOutput.BaseStream) { Where = Where, Here = Here, Log = note, Ready = () => { state = "ready"; note("ready"); } };
             Task running = relay.Run();
             relay.Configure(Config()).Wait();
             new Thread(() => Answer(note)) { IsBackground = true }.Start();
@@ -228,6 +229,7 @@ static class Engine {
                         var taken = new List<int>();
                         if (what == "sync") { relay.Configure(Config()).Wait(); taken = relay.Serve(Profile.All().Select(p => p.Number("DESKTOP_PORT")).Where(x => x > 0).ToList()); }
                         answer = string.Join(" ", new[] { "ready", own }.Concat(taken.Select(x => x.ToString())));
+                        Native n; int port; if (what.StartsWith("native ") && int.TryParse(what.Substring(7), out port)) answer = natives.TryGetValue(port, out n) && n.Ready ? "native ready" : "no";
                     }
                     new StreamWriter(s) { AutoFlush = true }.WriteLine(answer); s.WaitForPipeDrain();
                 }
@@ -236,13 +238,21 @@ static class Engine {
     }
     /// The only answers to "where does this connection go?": your proxies, and ports of this PC that you opened yourself.
     static Dictionary<int, IPEndPoint> doors = new Dictionary<int, IPEndPoint>();
+    static Dictionary<int, Native> natives = new Dictionary<int, Native>(); static Action<string> log;      // by port, see Native.cs
+    static Action<System.Net.Sockets.TcpClient> Here(int port) { Native n; return natives.TryGetValue(port, out n) ? n.Handle : (Action<System.Net.Sockets.TcpClient>)null; }
     static IPEndPoint Where(int port) { IPEndPoint there; doors.TryGetValue(port, out there); return there; }
     static string Config() {
         var open = new Dictionary<int, IPEndPoint>(); var all = Profile.All().ToList();
         foreach (var p in all) foreach (int port in p.HostPorts) open[port] = new IPEndPoint(IPAddress.Loopback, port);
         foreach (var p in all) if (p.Number("RELAY_PORT") > 0) open[p.Number("RELAY_PORT")] = new IPEndPoint(p.ProxyIsHere ? IPAddress.Loopback : IPAddress.Parse(p["PROXY_HOST"]), p.Number("PROXY_PORT"));
         doors = open;
-        return "{\"listen\":[" + string.Join(",", open.Keys) + "],\"shares\":{" + string.Join(",", all.Select(p => Json(p.Name) + ":" + Json(p["WORKSPACE"]))) + "},\"proxy\":" + Json(own) + "}";
+        var on = new Dictionary<int, Native>(); var before = natives;
+        foreach (var p in all) if (p.Native) {
+            Native n; if (!before.TryGetValue(p.Number("NATIVE_PORT"), out n) || n.Facts != Native.About(p)) { if (n != null) n.Dispose(); n = new Native(p, relay, log); }
+            on[p.Number("NATIVE_PORT")] = n;
+        }
+        natives = on; foreach (var old in before) if (!on.ContainsKey(old.Key)) old.Value.Dispose();
+        return "{\"listen\":[" + string.Join(",", open.Keys.Concat(on.Keys)) + "],\"shares\":{" + string.Join(",", all.Select(p => Json(p.Name) + ":" + Json(p["WORKSPACE"]))) + "},\"proxy\":" + Json(own) + "}";
     }
     static string Json(string s) { return "\"" + string.Concat(s.Select(c => c == '"' || c == '\\' ? "\\" + c : c < 32 || c > 126 ? "\\u" + ((int)c).ToString("x4") : c.ToString())) + "\""; }
     public static string FromEngine(string type, int port) { return (type == "http" ? "http" : "socks5") + "://" + Bridge + ":" + port; }

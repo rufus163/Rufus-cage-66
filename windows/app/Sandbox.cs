@@ -5,11 +5,12 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
 
-class Sandbox {
+class Sandbox : IDisposable {
     // ---------- who the programs are ----------
     readonly string name; public readonly SecurityIdentifier Sid;
     /// Creates the identity on first use. It belongs to your account and needs no administrator.
@@ -21,6 +22,30 @@ class Sandbox {
         Sid = new SecurityIdentifier(sid); FreeSid(sid);
     }
     public static void Forget(string name) { DeleteAppContainerProfile(name); }
+
+    /// Names that mean something else in there. `drive` is the shared folder, so nothing sees where it is, nor the folders on the way
+    /// to it. And pipes have to be made in a place of the sandbox's own; programs that do not know that ask for \\.\pipe\name.
+    IntPtr Names; readonly List<IntPtr> links = new List<IntPtr>();       // they last as long as they are held on to here
+    public void Dispose() { foreach (var l in links) CloseHandle(l); links.Clear(); if (Names != IntPtr.Zero) CloseHandle(Names); Names = IntPtr.Zero; }
+    public void OwnNames(string drive, string folder) {
+        using (var o = new NtName(null)) {
+            int rc = NtCreateDirectoryObject(out Names, 0xF000F, o.At); if (rc != 0) throw new Win32Exception("directory " + rc.ToString("x"));
+            var sd = new RawSecurityDescriptor("D:(A;;GA;;;OW)(A;;GA;;;" + WindowsIdentity.GetCurrent().User.Value + ")(A;;0x20003;;;" + Sid.Value + ")(A;;0x20003;;;WD)"); var b = new byte[sd.BinaryLength]; sd.GetBinaryForm(b, 0); if (!SetKernelObjectSecurity(Names, 4, b)) throw new Win32Exception();
+        }
+        Name("pipe", @"\Device\NamedPipe\LOCAL");
+        var device = new StringBuilder(1000); if (QueryDosDevice(folder.Substring(0, 2), device, 1000) == 0) throw new Win32Exception();
+        Name(drive, (device + folder.Substring(2)).TrimEnd('\\'));
+    }
+    public void Name(string name, string target) {
+        using (var o = new NtName(name, Names)) using (var t = new NtName(target)) {
+            IntPtr link; int rc = NtCreateSymbolicLinkObject(out link, 0xF0001, o.At, t.Text); if (rc != 0) throw new Win32Exception(name + " " + rc.ToString("x")); links.Add(link);
+            var sd = new RawSecurityDescriptor("D:(A;;GA;;;OW)(A;;0x20001;;;" + Sid.Value + ")(A;;0x20001;;;WD)"); var b = new byte[sd.BinaryLength]; sd.GetBinaryForm(b, 0); if (!SetKernelObjectSecurity(link, 4, b)) throw new Win32Exception();
+        }
+    }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern int QueryDosDevice(string name, StringBuilder target, int size);
+    [DllImport("ntdll.dll")] static extern int NtCreateDirectoryObject(out IntPtr h, uint access, IntPtr attributes);
+    [DllImport("ntdll.dll")] static extern int NtCreateSymbolicLinkObject(out IntPtr h, uint access, IntPtr attributes, IntPtr target);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetKernelObjectSecurity(IntPtr h, int what, byte[] sd);
 
     static IntPtr Capability(string name) {
         IntPtr groups, sids; int g, n;
@@ -37,7 +62,7 @@ class Sandbox {
     }
 
     /// `bare`: leave out even what every store app may see. `can`: capabilities by name.
-    public Started Start(string commandLine, string folder, IDictionary<string, string> environment, SafeFileHandle[] stdio, IntPtr console, bool bare, params string[] can) {
+    public Started Start(string commandLine, string folder, IDictionary<string, string> environment, SafeHandle[] stdio, IntPtr console, bool bare, params string[] can) {
         IntPtr job = CreateJobObject(IntPtr.Zero, null);
         var limits = new byte[IntPtr.Size == 8 ? 144 : 112]; BitConverter.GetBytes(0x2000).CopyTo(limits, 16);      // ends with goldcage.exe
         SetInformationJobObject(job, 9, limits, limits.Length);
@@ -64,8 +89,10 @@ class Sandbox {
             }
             IntPtr block = Marshal.StringToHGlobalUni(string.Concat(environment.OrderBy(e => e.Key, StringComparer.OrdinalIgnoreCase).Select(e => e.Key + "=" + e.Value + "\0")) + "\0"); keep.Add(block);
             ProcessInformation p;
-            if (!CreateProcess(null, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, console == IntPtr.Zero, 0x80000 | 0x400 | (console == IntPtr.Zero ? 0x08000000 : 0), block, folder, ref si, out p)) throw new Win32Exception();
-            CloseHandle(p.thread);
+            if (!CreateProcess(null, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, console == IntPtr.Zero, 0x80000 | 0x400 | 4 | (console == IntPtr.Zero ? 0x08000000 : 0), block, folder, ref si, out p)) throw new Win32Exception();
+            int rc = Names == IntPtr.Zero ? 0 : NtSetInformationProcess(p.process, 23, ref Names, IntPtr.Size);
+            if (rc != 0) { TerminateJobObject(job, 1); CloseHandle(p.thread); CloseHandle(p.process); throw new Win32Exception("Windows did not accept the sandbox's names: " + rc.ToString("x")); }
+            ResumeThread(p.thread); CloseHandle(p.thread);
             return new Started { Process = new SafeFileHandle(p.process, true), Job = new SafeFileHandle(job, true), Id = p.id };
         } catch { CloseHandle(job); throw; } finally { DeleteProcThreadAttributeList(list); foreach (var k in keep) Marshal.FreeHGlobal(k); }
     }
@@ -85,8 +112,25 @@ class Sandbox {
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateJobObject(IntPtr security, string name);
     [DllImport("kernel32.dll")] static extern bool SetInformationJobObject(IntPtr job, int what, byte[] value, int size);
     [DllImport("kernel32.dll")] static extern bool TerminateJobObject(SafeFileHandle job, int code);
+    [DllImport("kernel32.dll")] static extern bool TerminateJobObject(IntPtr job, int code);
+    [DllImport("kernel32.dll")] static extern int ResumeThread(IntPtr thread);
+    [DllImport("ntdll.dll")] static extern int NtSetInformationProcess(IntPtr process, int what, ref IntPtr value, int size);
     [DllImport("kernel32.dll")] static extern bool SetHandleInformation(IntPtr h, int mask, int flags);
     [DllImport("kernel32.dll")] static extern int WaitForSingleObject(SafeFileHandle h, int ms);
     [DllImport("kernel32.dll")] static extern bool GetExitCodeProcess(SafeFileHandle h, out int code);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+}
+
+/// A name in the form the kernel takes it: an OBJECT_ATTRIBUTES around a UNICODE_STRING.
+class NtName : IDisposable {
+    readonly IntPtr text, name, attributes;
+    public IntPtr At { get { return attributes; } }
+    public IntPtr Text { get { return name; } }
+    public NtName(string s, IntPtr root = default(IntPtr)) {
+        text = Marshal.StringToHGlobalUni(s ?? ""); name = Marshal.AllocHGlobal(16); attributes = Marshal.AllocHGlobal(48); int length = (s ?? "").Length * 2;
+        for (int i = 0; i < 16; i += 4) Marshal.WriteInt32(name, i, 0); for (int i = 0; i < 48; i += 4) Marshal.WriteInt32(attributes, i, 0);
+        Marshal.WriteInt16(name, (short)length); Marshal.WriteInt16(name, 2, (short)(length + 2)); Marshal.WriteIntPtr(name, IntPtr.Size, text);
+        Marshal.WriteInt32(attributes, 6 * IntPtr.Size); Marshal.WriteIntPtr(attributes, IntPtr.Size, root); if (s != null) Marshal.WriteIntPtr(attributes, 2 * IntPtr.Size, name); Marshal.WriteInt32(attributes, 3 * IntPtr.Size, 0x40);
+    }
+    public void Dispose() { Marshal.FreeHGlobal(text); Marshal.FreeHGlobal(name); Marshal.FreeHGlobal(attributes); }
 }

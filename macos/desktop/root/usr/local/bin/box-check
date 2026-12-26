@@ -60,11 +60,13 @@ sys.exit(subprocess.run([f"/proc/self/fd/{f}"], pass_fds=[f]).returncode)
 P
   then fail "32-bit programs here can talk to Windows directly"; else ok "programs here cannot talk to Windows or reach its drives"; fi
 fi
-if [ ! -x /usr/local/bin/hostrun ]; then :   # not in this version
-elif [ -s /config/.config/hostrun/settings ]; then
-  out="$(cd /workspace && timeout 20 su -s /bin/bash abc -c "hostrun -n 'sh -c \"ls /Users/*/Library >/dev/null 2>&1 && echo LEAK || echo caged\"'" 2>&1)"
-  case "$out" in *LEAK*) fail "native commands can read your Mac's home folders" ;; caged) ok "native Mac commands are on, and caged" ;; *) note "native Mac commands are on but not answering: $out" ;; esac
-else ok "native Mac commands are off"; fi
+# native commands: on the Mac or on Windows, whichever this desktop runs on
+if grep -qi microsoft /proc/version; then native=Windows; look='dir /b C:\Users >nul 2>&1 && echo LEAK || echo caged'
+else native=Mac; look='sh -c "ls /Users/*/Library >/dev/null 2>&1 && echo LEAK || echo caged"'; fi
+if [ -s /config/.config/hostrun/settings ]; then
+  out="$(cd /workspace && timeout 20 runuser -u abc -- hostrun -n "$look" 2>&1)"
+  case "$out" in *LEAK*) fail "native commands can read your computer's home folders" ;; caged) ok "native $native commands are on, and caged" ;; *) note "native $native commands are on but not answering: $out" ;; esac
+else ok "native $native commands are off"; fi
 
 echo; [ $bad = 0 ] && echo "All good." || echo "Something above needs attention."
 exit $bad

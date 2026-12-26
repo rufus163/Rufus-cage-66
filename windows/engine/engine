@@ -324,7 +324,7 @@ def main():
         join()
         name, conf = args[0], settings(args[0])
         rules()
-        files = ["compose.yaml", "compose.wsl.yaml"] + (["compose.nodmi.yaml"] if os.path.exists("/sys/devices/virtual/dmi") else [])
+        files = ["compose.yaml", "compose.wsl.yaml"] + (["compose.nodmi.yaml"] if os.path.exists("/sys/devices/virtual/dmi") else []) + (["compose.native.yaml"] if conf.get("NATIVE") == "on" else [])
         proxy = {k: conf["ENGINE_PROXY"] for k in ("HTTP_PROXY", "HTTPS_PROXY")} | {"NO_PROXY": "localhost,127.0.0.1"}
         cmd = ["docker", "compose", "-p", conf["PROJECT"], "--env-file", f"{RUN}/{name}.env", *(x for f in files for x in ("-f", f)), *args[1:]]
         os.execvpe("docker", cmd, ENV | proxy)

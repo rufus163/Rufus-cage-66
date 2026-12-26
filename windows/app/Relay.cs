@@ -18,13 +18,15 @@ class Relay {
     readonly SemaphoreSlim writing = new SemaphoreSlim(1);
     readonly Dictionary<uint, Link> links = new Dictionary<uint, Link>();
     readonly Dictionary<int, TcpListener> windows = new Dictionary<int, TcpListener>();
-    uint next = 1;
+    uint next;
 
     public Func<int, IPEndPoint> Where = delegate { return null; };
+    public Func<int, Action<TcpClient>> Here = delegate { return null; };      // or handled by this program itself
     public Action<string> Log = delegate { };
     public Action Ready = delegate { };
 
-    public Relay(Stream toLinux, Stream fromLinux) { to = toLinux; from = fromLinux; }
+    /// `second`: this is the far end of another goldcage.exe's pipe rather than the engine's (see Inside.cs).
+    public Relay(Stream toLinux, Stream fromLinux, bool second = false) { to = toLinux; from = fromLinux; next = second ? 2u : 1u; }
 
     // ---------- frames: type, stream, length, then that many bytes ----------
     async Task Send(Kind kind, uint stream, byte[] data, int count) {
@@ -48,6 +50,8 @@ class Relay {
 
     public Task Configure(string json) { var b = Encoding.UTF8.GetBytes(json); return Send(Kind.Config, 0, b, b.Length); }
     public Task Stop() { return Send(Kind.Stop, 0, null, 0); }
+    public Task SayReady() { return Send(Kind.Ready, 0, null, 0); }
+    public Task SayLog(string text) { var b = Encoding.UTF8.GetBytes(text); return Send(Kind.Log, 0, b, b.Length); }
 
     /// Runs until the engine is gone.
     public async Task Run() {
@@ -77,12 +81,22 @@ class Relay {
     async void FromLinux(Link link, int port) {
         TcpClient tcp = null;
         try {
+            var here = Here(port);
+            if (here != null) { TcpClient other; tcp = Pair(out other); here(other); await link.Carry(tcp).ConfigureAwait(false); return; }
             IPEndPoint there = Where(port);
             if (there == null) { await link.Refuse().ConfigureAwait(false); return; }
             tcp = new TcpClient(there.AddressFamily);
             await tcp.ConnectAsync(there.Address, there.Port).ConfigureAwait(false);
         } catch (Exception) { if (tcp != null) tcp.Close(); Quietly(link.Refuse()); return; }
         await link.Carry(tcp).ConfigureAwait(false);
+    }
+    /// Two ends of a connection inside this program.
+    public static TcpClient Pair(out TcpClient other) {
+        var l = new TcpListener(IPAddress.Loopback, 0) { ExclusiveAddressUse = true }; l.Start(1);
+        try {
+            var one = new TcpClient(AddressFamily.InterNetwork); one.Connect(IPAddress.Loopback, ((IPEndPoint)l.LocalEndpoint).Port);
+            while (true) { other = l.AcceptTcpClient(); if (other.Client.RemoteEndPoint.Equals(one.Client.LocalEndPoint)) return one; other.Close(); }      // someone else was faster
+        } finally { l.Stop(); }
     }
     static async void Quietly(Task t) { try { await t.ConfigureAwait(false); } catch (Exception) { } }
 
@@ -105,10 +119,11 @@ class Relay {
         while (true) {
             TcpClient tcp;
             try { tcp = await l.AcceptTcpClientAsync().ConfigureAwait(false); } catch (ObjectDisposedException) { return; } catch (InvalidOperationException) { return; } catch (SocketException) { continue; }
-            FromWindows(tcp, port);
+            Connect(tcp, port);
         }
     }
-    async void FromWindows(TcpClient tcp, int port) {
+    /// Carry this connection to that port on the other side.
+    public async void Connect(TcpClient tcp, int port) {
         Link link; lock (links) { link = new Link(this, next); next += 2; }
         try { await Send(Kind.Open, link.Number, new[] { (byte)(port >> 8), (byte)port }, 2).ConfigureAwait(false); } catch (Exception) { link.Gone(); tcp.Close(); return; }
         await link.Carry(tcp).ConfigureAwait(false);

@@ -41,11 +41,11 @@ $t = Cage shell printf '%s|' 'a b' 'say "hi"' 'back\slash\' '$HOME' "it's"; Ok '
 Write-Host "`nThe window"
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type 'using System; using System.Runtime.InteropServices; public static class W { [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); [DllImport("user32.dll")] public static extern void mouse_event(int f, int x, int y, int d, int e); }'
-function Shot($name) { $b = [Windows.Forms.SystemInformation]::VirtualScreen; $i = New-Object Drawing.Bitmap $b.Width, $b.Height; $g = [Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); $i.Save("$Out\$name.png"); $g.Dispose(); $i.Dispose() }
+function Shot($name) { $b = [Windows.Forms.SystemInformation]::VirtualScreen; $i = New-Object Drawing.Bitmap $b.Width, $b.Height; $g = [Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); $s = New-Object Drawing.Bitmap $i, 900, ([int](900 * $b.Height / $b.Width)); $s.Save("$Out\$name.jpg", [Drawing.Imaging.ImageFormat]::Jpeg); $s.Dispose(); $g.Dispose(); $i.Dispose() }
 function Keys($k) { [Windows.Forms.SendKeys]::SendWait($k); Start-Sleep -Milliseconds 900 }
 New-Item -ItemType Directory -Force $Out | Out-Null
 $box = Cage docker ps -q --filter label=com.docker.compose.service=desktop --filter label=com.docker.compose.project=goldcage
-$null = Cage docker exec -d -u abc $box bash -c 'export DISPLAY=:1 XAUTHORITY=/config/.XDG/Xauthority XDG_RUNTIME_DIR=/config/.XDG DBUS_SESSION_BUS_ADDRESS=unix:path=/config/.XDG/bus; . /usr/local/lib/cage/clean-env; exec xfce4-terminal --maximize'
+$null = Cage docker exec -d -u abc $box bash -c 'export DISPLAY=:1 XAUTHORITY=/config/.XDG/Xauthority XDG_RUNTIME_DIR=/config/.XDG DBUS_SESSION_BUS_ADDRESS=unix:path=/config/.XDG/bus; . /usr/local/lib/cage/clean-env; xfconf-query -c xfce4-terminal -p /misc-show-unsafe-paste-dialog -n -t bool -s false; exec xfce4-terminal --maximize'
 $app = Start-Process "$home_\app\Claude Cage.exe" -PassThru; Start-Sleep 25; $app.Refresh()
 Ok 'the window is open' (-not $app.HasExited -and $app.MainWindowTitle -eq 'Claude Cage') "$($app.MainWindowTitle)"
 $null = [W]::SetForegroundWindow($app.MainWindowHandle); Start-Sleep 1; Shot 'window-1'
@@ -58,6 +58,29 @@ Shot 'window-2'
 $conn = Get-NetTCPConnection -State Established, SynSent -ErrorAction SilentlyContinue | Where-Object { (Get-CimInstance Win32_Process -Filter "ProcessId=$($_.OwningProcess)").CommandLine -match 'webview-3000' }
 Ok 'the window talks to 127.0.0.1 only' (@($conn).Count -gt 0 -and -not ($conn | Where-Object RemoteAddress -ne '127.0.0.1')) (($conn | ForEach-Object { "$($_.RemoteAddress):$($_.RemotePort)" }) -join ' ')
 $null = $app.CloseMainWindow(); $gone = $app.WaitForExit(10000); Ok 'it closes, and the desktop keeps running' ($gone -and (Cage status) -match 'running') ''
+
+Write-Host "`nNative commands"
+$t = Cage -y native on; $t; Ok 'native on, after its own attempts to escape' ($rc -eq 0) ''
+if ($rc -eq 0) {
+  function Host_($c) { $b = Cage docker ps -q --filter label=com.docker.compose.service=desktop --filter label=com.docker.compose.project=goldcage; Cage docker exec -u abc -w /workspace $b bash -c $c }
+  Set-Content "$share\a.js" "const fs=require('fs'),cp=require('child_process'),os=require('os');console.log(fs.realpathSync('a.js'),cp.execSync('echo child').toString().trim(),cp.spawnSync('cmd',['/c','exit 3'],{stdio:'ignore'}).status,Object.keys(os.networkInterfaces()).length>0);const s=require('http').createServer((q,r)=>r.end('served')).listen(+process.argv[2]||0,'127.0.0.1',()=>{if(!process.argv[2])fetch('http://127.0.0.1:'+s.address().port).then(r=>r.text()).then(t=>{console.log(t);process.exit()})})"
+  $t = Host_ 'hostrun -n "echo a & echo b >&2 & exit 7" 2>/dev/null; echo $?'; Ok 'output and exit code' ($t -match '^a\s+7$') $t
+  $t = Host_ 'hostrun -n node -p "process.argv.slice(1).join(\"|\")" "a b" "say \"hi\"" "back\\" "%PATH%" "x&y"'; $t; Ok 'arguments arrive unchanged' ($t -match [regex]::Escape('a b|say "hi"|back\|%PATH%|x&y')) ''
+  $t = Host_ 'head -c 30000000 /dev/urandom > /tmp/big; a=$(sha256sum < /tmp/big); b=$(hostrun node -e "process.stdin.pipe(process.stdout)" < /tmp/big | sha256sum); [ "$a" = "$b" ] && echo same'; Ok '30 MB in and out again unchanged' ($t -eq 'same') $t
+  $t = Host_ 'hostrun -n node a.js'; Ok 'Node: paths, child programs, its own server' ($t -match 'W:\\a.js child 3 true\s+served') $t
+  $t = Host_ 'mkdir -p p && cd p && echo "{\"name\":\"t\",\"version\":\"1.0.0\",\"scripts\":{\"test\":\"node -e \\\"console.log(6*7)\\\"\"}}" > package.json && hostrun -n "npm install --no-fund --no-audit is-odd && npm test" 2>&1 | tail -5'; Ok 'npm install through the proxy, and npm test' ($t -match '42') $t
+  $t = Host_ 'hostrun -n "git init -q g && cd g && git -c user.name=a -c user.email=b commit -q --allow-empty -m x && git log --oneline && git ls-remote https://github.com/octocat/Hello-World HEAD" 2>&1'; Ok 'git, also through the proxy' ($t -match ' x\s+[0-9a-f]{40}') $t
+  $t = Host_ 'hostrun -n "dotnet new console -o cs --force && cd cs && dotnet run" 2>&1 | tail -4'; Ok '.NET builds and runs a program' ($t -match 'Hello, World') $t
+  $t = Host_ "hostrun -n powershell -NoProfile -Command '(Get-ChildItem a.js).Name; [Environment]::UserName + [Environment]::MachineName; (Invoke-WebRequest -UseBasicParsing https://example.com).StatusCode' 2>&1"; Ok 'PowerShell, also through the proxy' ($t -match 'a.js' -and $t -match '200') $t
+  $t = Host_ 'hostrun -n node a.js 3777 > /dev/null 2>&1 & sleep 4; hostrun --port 3777; curl -s -m 10 http://localhost:3777; hostrun --port 3777 off; kill %1; sleep 2; tasks=$(hostrun -n "curl.exe -s -m 3 http://127.0.0.1:3777"); echo "[$tasks]"'; Ok 'a server there can be used here, and stops with its command' ($t -match 'served' -and $t -match '\[\]') $t
+  $t = Host_ 'timeout 4 hostrun -n node -e "setTimeout(()=>{},60000)"; sleep 1'; $n = @(Get-Process inside -ErrorAction SilentlyContinue).Count; Ok 'stopping hostrun stops the command' ($n -eq 1) "$n left"
+  $t = Host_ 'script -qec "stty cols 90 rows 20; hostrun \"mode con & exit 5\"" /dev/null; echo "rc $?"'; Ok 'a terminal of the right size' ($t -match '90' -and $t -match 'rc 5') $t
+  $t = Cage check; Ok 'the privacy check sees them, caged' ($t -match 'native Windows commands are on, and caged') $t
+  $t = Host_ 'grep -c "Running things on Windows" ~/.claude/CLAUDE.md'; Ok 'Claude Code is told' ($t -eq '1') $t
+  $t = Cage native gpu on; Ok 'gpu on' ($rc -eq 0) $t; $t = Cage native status; Ok 'status' ($t -match 'running') $t
+  $t = Cage -y native off; Ok 'native off' ($rc -eq 0) $t; $t = Host_ 'hostrun ls 2>&1; grep -c "Running things" ~/.claude/CLAUDE.md'; Ok 'and gone' ($t -match 'are off' -and $t -match '0$') $t
+  $t = (Get-Acl 'HKLM:\SYSTEM\CurrentControlSet\Services\WinSock2').Sddl + (Get-Acl $share).Sddl; Ok 'its permissions are taken back' ($t -notmatch 'S-1-15-2-\d+-\d+') $t
+}
 
 Write-Host "`nWhen things break"
 $px = Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object CommandLine -match 'proxy.py'
@@ -80,7 +103,12 @@ $t = In 'curl -s -m 5 -o /dev/null -w "%{http_code} " http://host.docker.interna
 $t = Cage -y profile new second --proxy $Proxy; Ok 'a second profile' ($rc -eq 0) $t
 $t = Cage -p second shell bash -c 'ls ~/marker /workspace/from-windows.txt 2>&1 | grep -c "No such"'; Ok 'which has none of the first one''s files' ($t -match '2$') $t
 $null = Cage -y profile rm second; Ok 'is removed again' ((Cage profiles) -notmatch 'second') ''
+Remove-Item "$share\*" -Recurse -Force -ErrorAction SilentlyContinue
 $t = Cage stop; Ok 'stop' ($rc -eq 0 -and $t -match 'Stopped') $t
 $t = & wsl.exe --list --running | Out-String; Ok 'and nothing keeps running' ($t -notmatch 'ClaudeCage') $t
+
+Write-Host "`nRemoving it"
+$t = '' | & $cage -y uninstall 2>&1 | Out-String; $rc = $LASTEXITCODE; $t; Ok 'uninstall keeps logins unless you say so' ($rc -eq 0 -and $t -match 'kept') ''
+$t = & wsl.exe --list --quiet | Out-String; Ok 'on the engine''s disk' ($t -match 'ClaudeCage') $t
 
 Write-Host "`n$bad problem(s)"; exit $bad

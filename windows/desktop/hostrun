@@ -1,0 +1,221 @@
+#!/usr/bin/python3 -I
+# hostrun: run a command on Windows itself, natively, inside the sandbox around native commands.
+# Turned on with `goldcage native on`. Output, input and exit code pass straight through.
+# The other end is app/Native.cs. Both speak in frames: a letter, a length (4 bytes), then that many bytes.
+import asyncio, os, re, select, signal, socket, struct, subprocess, sys, time
+
+CONF = os.environ.get("HOSTRUN_CONF", "/config/.config/hostrun")
+USAGE = """hostrun COMMAND [ARGS...]     run a command on Windows, in the folder that matches this one
+hostrun 'a && b | c'          one argument is run as a script (cmd; for PowerShell: hostrun powershell -Command '...')
+hostrun -C DIR COMMAND...     run it in another folder under /workspace
+hostrun -n COMMAND...         do not pass standard input (for use inside `while read` loops)
+hostrun --port 3000           make localhost:3000 on Windows appear as localhost:3000 here (`--port 3000 off` to stop)
+
+Windows sees /workspace and nothing else of yours. Its internet access goes through the same proxy as everything here."""
+DOCS = """# Running things on Windows
+This Linux desktop runs on a Windows PC. `hostrun` runs a command on Windows itself, natively and with every CPU core.
+- Use it for what needs Windows: .NET, MSBuild and MSVC projects, .exe files, checking that something works there. Linux here has every CPU core too, so do all other work here.
+- Files must be under /workspace. The current folder is matched automatically, and /workspace in the command is translated ({dir}\\ on Windows, a drive that only these commands see).
+- `hostrun npm test` or `hostrun "npm ci && npm test"`. One argument is a script for cmd; for PowerShell: `hostrun powershell -Command '...'`. Output and exit code are the real ones. For long jobs, run it as a background task.
+- Build products differ: node_modules, virtualenvs and binaries made on Windows do not run here, and the other way round. Pick one side per project.
+- To see a dev server started there: `hostrun --port 3000`, then http://localhost:3000 here.
+- The Windows side is sandboxed: it can only touch /workspace (use %TEMP% for temporary files), and the internet works through the proxy only. A refusal there is deliberate; do not look for ways around it. Git Bash and other MSYS or Cygwin programs do not start there; use this Linux for shell scripts. New Windows programs have to be installed by the user.
+"""
+
+
+def die(text, code=125):
+    print("hostrun:", text, file=sys.stderr)
+    sys.exit(code)
+
+
+def settings():
+    try:
+        with open(CONF + "/settings") as f:
+            return dict(line.rstrip("\n").split("=", 1) for line in f if "=" in line)
+    except FileNotFoundError:
+        return {}
+
+
+def refresh_docs():  # root, at start and when native commands are switched on or off
+    doc, begin, end = "/config/.claude/CLAUDE.md", "<!-- goldcage native -->", "<!-- /goldcage native -->"
+    old = open(doc).read() if os.path.exists(doc) else ""
+    new = re.sub(rf"^{re.escape(begin)}$.*?^{re.escape(end)}$\n?", "", old, flags=re.M | re.S)
+    conf = settings()
+    if conf:
+        if new and not new.endswith("\n"):
+            new += "\n"
+        new += f"{begin}\n{DOCS.format(dir=conf['DIR'])}{end}\n"
+    if new != old:
+        os.umask(0o022)
+        os.makedirs(os.path.dirname(doc), exist_ok=True)
+        with open(doc, "w") as f:
+            f.write(new)
+        subprocess.run(["chown", "abc:abc", os.path.dirname(doc), doc])
+
+
+def frame(kind, data=b""):
+    return kind + struct.pack(">I", len(data)) + data
+
+
+def translate(text, there):
+    """/workspace as a path of its own, wherever it stands in the command."""
+    def path(m):
+        rest = m[2] or ""
+        whole = there + (rest.replace("/", "\\") or ("\\." if text[m.end():m.end() + 1] == '"' else "\\"))      # W:\" would hide the quote
+        return m[1] + (whole if re.fullmatch(r"|[\s\"=:]", m[1]) else whole.replace("\\", "/"))      # in the middle of code, a \ would be an escape
+    return re.sub(r"(^|[^A-Za-z0-9_./\\-])/workspace((?:/[^\s\"'|&;<>()]*)?)(?![A-Za-z0-9_.-])", path, text)
+
+
+class Lost(Exception):
+    pass
+
+
+def connect(conf):
+    s = socket.create_connection((os.environ.get("HOSTRUN_HOST", "host.docker.internal"), int(conf["PORT"])), 10)
+    s.settimeout(None)
+    s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    return s
+
+
+def run(conf, folder, words, stdin):
+    tty = stdin and os.isatty(0) and os.isatty(1)
+    size = os.get_terminal_size(1) if tty else (120, 30)
+    ask = [conf["KEY"], folder, "tty" if tty else "pipe", str(size[0]), str(size[1]), "script" if len(words) == 1 else "words", *words]
+    s = connect(conf)
+    s.sendall(frame(b"R", "\0".join(ask).encode("utf-8", "surrogateescape")))
+    wake, woken = os.pipe()
+    os.set_blocking(woken, False)
+    signal.set_wakeup_fd(woken)
+    for n in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGWINCH):
+        signal.signal(n, lambda *_: None)
+    inbox, credit, reading, started, before = b"", 1 << 20, stdin, False, None
+    if not stdin:
+        s.sendall(frame(b"E"))
+    if tty:
+        import termios, tty as mode
+        before = termios.tcgetattr(0)
+        mode.setraw(0)
+    try:
+        while True:
+            ready = select.select([s, wake] + ([0] if reading and started and credit else []), [], [])[0]
+            if wake in ready:
+                for n in os.read(wake, 64):
+                    if n == signal.SIGWINCH:
+                        if tty:
+                            s.sendall(frame(b"W", struct.pack(">HH", *os.get_terminal_size(1))))
+                    else:
+                        return 128 + n  # the other end stops the command when this connection closes
+            if s in ready:
+                got = s.recv(1 << 16)
+                if not got:
+                    raise Lost
+                inbox += got
+                while len(inbox) >= 5:
+                    size = struct.unpack(">I", inbox[1:5])[0]
+                    if len(inbox) < 5 + size:
+                        break
+                    kind, data, inbox = inbox[:1], inbox[5:5 + size], inbox[5 + size:]
+                    if kind == b"S":
+                        started = True
+                    elif kind in b"OX":
+                        out = 1 if kind == b"O" else 2
+                        while data:
+                            data = data[os.write(out, data):]
+                    elif kind == b"G":
+                        credit += struct.unpack(">I", data)[0]
+                    elif kind == b"M":
+                        die(data.decode("utf-8", "replace"))
+                    elif kind == b"C":
+                        code = struct.unpack(">I", data)[0]
+                        if code >= 0xC0000000:
+                            print(f"hostrun: Windows ended the program with error 0x{code:08X}", end="\r\n" if tty else "\n", file=sys.stderr)
+                        return code & 255 or (1 if code else 0)
+            if reading and 0 in ready:
+                data = os.read(0, min(credit, 1 << 15))
+                credit -= len(data)
+                reading = bool(data)
+                s.sendall(frame(b"I", data) if data else frame(b"E"))
+    except BrokenPipeError:
+        return 141  # nobody reads our output any more, as with `| head`
+    finally:
+        if before:
+            termios.tcsetattr(0, termios.TCSADRAIN, before)
+        s.close()
+
+
+async def forward(conf, port):
+    async def one(reader, writer):
+        async def copy(a, b):
+            try:
+                while data := await a.read(1 << 16):
+                    b.write(data)
+                    await b.drain()
+                b.write_eof()
+            except OSError:
+                b.close()
+        try:
+            r, w = await asyncio.open_connection(os.environ.get("HOSTRUN_HOST", "host.docker.internal"), int(conf["PORT"]))
+            w.write(frame(b"P", f"{conf['KEY']}\0{port}".encode()))
+            if await r.readexactly(5) == frame(b"S"):
+                await asyncio.gather(copy(reader, w), copy(r, writer))
+            w.close()
+        except (OSError, asyncio.IncompleteReadError):
+            pass
+        writer.close()
+    server = await asyncio.start_server(one, "127.0.0.1", port)
+    async with server:
+        await server.serve_forever()
+
+
+def main():
+    a = sys.argv[1:]
+    if a[:1] == ["--refresh-docs"]:
+        return refresh_docs()
+    conf = settings()
+    if not conf and a[:1] not in ([], ["-h"], ["--help"]):
+        die("native Windows commands are off. Turn them on from Windows with: goldcage native on")
+    folder, stdin = os.getcwd(), True
+    while a and a[0].startswith("-") or not a:
+        o = a.pop(0) if a else "-h"
+        if o == "-C" and a:
+            folder = a.pop(0)
+        elif o == "-n":
+            stdin = False
+        elif o in ("-h", "--help"):
+            print(USAGE)
+            return 0
+        elif o == "--port":
+            port = a.pop(0) if a else ""
+            if not port.isdigit() or not 0 < int(port) < 65536:
+                die("which port? e.g. hostrun --port 3000")
+            me = f"^/usr/bin/python3 -I {os.path.abspath(__file__)} --forward {port}$"
+            if a == ["off"]:
+                if subprocess.run(["pkill", "-f", me]).returncode == 0:
+                    print("Stopped.")
+                return 0
+            p = subprocess.Popen(["/usr/bin/python3", "-I", os.path.abspath(__file__), "--forward", port], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            time.sleep(0.5)
+            if p.poll() is not None:
+                die(f"port {port} is already in use here")
+            print(f"http://localhost:{port} here now reaches port {port} on Windows.")
+            return 0
+        elif o == "--forward" and a:
+            return asyncio.run(forward(conf, int(a[0])))
+        elif o == "--":
+            break
+        else:
+            die(f"unknown option {o} (see hostrun --help)")
+    if not a:
+        die("which command? (see hostrun --help)")
+    real = os.path.realpath(folder)
+    if not os.path.isdir(real):
+        die(f"no such folder: {folder}")
+    if not (real + "/").startswith("/workspace/"):
+        die(f"Windows can only see /workspace; {real} is not in it")
+    try:
+        return run(conf, conf["DIR"] + (real[len("/workspace"):].replace("/", "\\") or "\\"), [translate(w, conf["DIR"]) for w in a], stdin)
+    except (OSError, Lost):
+        die("could not reach the Windows side. On Windows, run: goldcage native status", 255)
+
+
+sys.exit(main())

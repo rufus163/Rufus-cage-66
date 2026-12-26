@@ -34,9 +34,10 @@ static class Program {
 
     [STAThread]
     static void Main(string[] a) {
-        bool start = a.Length > 0 && a[0] == "--start"; if (start) a = a.Skip(1).ToArray();
+        bool start = a.Length > 0 && a[0] == "--start", files = a.Length > 0 && a[0] == "--files"; if (start || files) a = a.Skip(1).ToArray();
         string profile = a.Length > 0 && Regex.IsMatch(a[0], "^[a-z0-9-]{1,40}$") ? a[0] : "default";
         if (start) { Command.Run(profile, null, "start").Wait(); return; }       // when you sign in: no window, just the desktop
+        if (files) { Command.Run(profile, null, "files").Wait(); return; }       // from the taskbar's menu, see Jump
         bool first; using (new Mutex(true, "Local\\ClaudeCage-window-" + profile, out first)) {
             if (!first) { AllowSetForegroundWindow(-1); PostMessage((IntPtr)0xffff, Show, (IntPtr)Id(profile), IntPtr.Zero); return; }
             Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
@@ -76,7 +77,7 @@ class Cage : Form {
     readonly System.Windows.Forms.Timer watch = new System.Windows.Forms.Timer { Interval = 3000 };
     Dictionary<string, string> info = new Dictionary<string, string>();
     WebView2 web; bool live, busy, looking; int misses, asked; Action pressed;
-    FormWindowState before; ToolStripMenuItem login;
+    FormWindowState before; ToolStripMenuItem login, native;
 
     public Cage(string name) {
         profile = name; folder = Path.Combine(Program.Dir, "..", "profiles", profile);
@@ -87,7 +88,7 @@ class Cage : Form {
         Menus(); Controls.Add(menu); MainMenuStrip = menu;
         button.Click += (s, e) => { if (pressed != null) pressed(); };
         watch.Tick += (s, e) => { if (WindowState != FormWindowState.Minimized) Look(); };
-        KeyDown += Key;
+        KeyDown += Key; Shown += (s, e) => BeginInvoke((Action)(() => { try { Jump(); } catch (Exception) { } }));       // only a convenience
     }
     int Px(int n) { return n * DeviceDpi / 96; }
     void Arrange() {
@@ -128,7 +129,7 @@ class Cage : Form {
         var r = await Command.Run(profile, null, "app-info");
         if (r.Key != 0) { Tell(r.Value, false, "Try Again", Start); return false; }
         info = r.Value.Split('\n').Select(l => l.Trim().Split(new[] { '=' }, 2)).Where(x => x.Length == 2).ToDictionary(x => x[0], x => x[1]);
-        login.Checked = info["login"] == "on"; return true;
+        login.Checked = info["login"] == "on"; native.Checked = info["native"] == "on"; return true;
     }
     int Port { get { return int.Parse(info["port"]); } }
     async void Start() {
@@ -217,11 +218,13 @@ class Cage : Form {
         var d = new ToolStripMenuItem("Desktop"); var v = new ToolStripMenuItem("View"); menu.Items.Add(d); menu.Items.Add(v);
         add(d, "Claude Code in Terminal", () => Process.Start(new ProcessStartInfo(Command.Exe, "-p " + profile + " claude") { UseShellExecute = true }));
         add(d, "Show My Files in Explorer", () => Run("files")); add(d, "-", null);
-        add(d, "Privacy Check", () => Show("Privacy Check", "check")); add(d, "Update Claude and Chrome", () => Show("Updating Claude and Chrome", "update")); add(d, "Show Log", () => Show("Log", "logs")); add(d, "-", null);
+        add(d, "Privacy Check", () => Show("Privacy Check", "check")); add(d, "Update Claude and Chrome", () => Show("Updating Claude and Chrome", "update")); add(d, "Show Log", () => Show("Log", "logs"));
+        native = new ToolStripMenuItem("Native Windows Commands", null, (s, e) => Native()); d.DropDownItems.Add(native); add(d, "-", null);
         add(d, "Restart Desktop", () => Change("Restarting...", "restart")); add(d, "Stop Desktop", () => Change("Stopping...", "stop")); add(d, "-", null);
         login = new ToolStripMenuItem("Start When I Sign In", null, async (s, e) => { await Command.Run(profile, null, "login", login.Checked ? "off" : "on"); await ReadInfo(); }); d.DropDownItems.Add(login); add(d, "-", null);
         add(d, "Close Window (Desktop Keeps Running)", Close); add(d, "Stop Desktop and Quit", () => Change("Stopping...", "stop", true));
         add(v, "Full Screen", Full); ((ToolStripMenuItem)v.DropDownItems[0]).ShortcutKeyDisplayString = "F11"; add(v, "Reload Window", Start);
+        var h = new ToolStripMenuItem("Help"); menu.Items.Add(h); add(h, "About Claude Cage", About);
         d.DropDownOpening += (s, e) => { foreach (ToolStripItem i in d.DropDownItems) i.Enabled = !busy && info.Count > 0 || i.Text.StartsWith("Close"); };
     }
     async void Run(params string[] args) { var r = await Command.Run(profile, null, args); if (r.Key != 0) MessageBox.Show(this, r.Value, Text); }
@@ -230,11 +233,26 @@ class Cage : Form {
         busy = true; Drop(); Tell(text, true); var r = await Command.Run(profile, null, what); busy = false;
         if (quit) Close(); else if (r.Key != 0) Tell(r.Value, false, "Try Again", Start); else if (what == "stop") Tell("Stopped.", false, "Start", Start); else Start();
     }
-    async void Show(string title, string what) {
+    void About() {
+        MessageBox.Show(this, "Claude Cage " + Assembly.GetExecutingAssembly().GetName().Version.ToString(2) + "\n\nClaude in a sealed desktop. A personal version of GoldCage by jidouqie, free for noncommercial use.", "About Claude Cage", MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+    void Native() {
+        if (native.Checked) { Show("Native Windows Commands", "native", "off"); return; }
+        if (MessageBox.Show(this, NATIVE, "Let Claude run commands on Windows itself?", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK) Show("Native Windows Commands", "-y", "native", "on");
+    }
+    /// "Show My Files" when you right-click the icon in the taskbar.
+    static void Jump() {
+        var j = new System.Windows.Shell.JumpList();
+        foreach (string d in Directory.GetDirectories(Path.Combine(Program.Dir, "..", "profiles"))) {
+            string n = Path.GetFileName(d); j.JumpItems.Add(new System.Windows.Shell.JumpTask { Title = "Show My Files" + (n == "default" ? "" : " (" + n + ")"), ApplicationPath = Application.ExecutablePath, Arguments = "--files " + n, IconResourcePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe") });
+        }
+        j.Apply();
+    }
+    async void Show(string title, params string[] what) {
         var f = new Form { Text = title, Icon = Icon, StartPosition = FormStartPosition.CenterParent, Size = new Size(Px(820), Px(560)), Font = Font };
         var t = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false, Dock = DockStyle.Fill, Font = new Font("Consolas", 10), BackColor = SystemColors.Window };
         f.Controls.Add(t); f.Show(this); Action<string> line = s => { if (!t.IsDisposed) t.AppendText(s + "\r\n"); };
-        var r = await Command.Run(profile, line, what); line(""); line(r.Key == 0 ? "Done." : "Something needs attention; see above.");
+        var r = await Command.Run(profile, line, what); line(""); line(r.Key == 0 ? "Done." : "Something needs attention; see above."); if (!busy) await ReadInfo();
     }
     bool FullScreen { get { return FormBorderStyle == FormBorderStyle.None; } }
     void Full() {

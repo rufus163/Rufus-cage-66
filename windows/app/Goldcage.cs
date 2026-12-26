@@ -49,6 +49,7 @@ class Profile {
     public bool Default { get { return Name == "default"; } }
     public string Prefix { get { return "goldcage" + (Default ? "" : " -p " + Name); } }
     public string Project { get { return Default ? "goldcage" : "goldcage-" + Name; } }
+    public bool Native { get { return this["NATIVE"] == "on"; } }
     public IEnumerable<int> HostPorts { get { return this["HOST_PORTS"].Split(',').Where(x => x != "").Select(int.Parse); } }
 
     public bool ProxyIsHere { get { return IsHere(this["PROXY_HOST"]); } }
@@ -62,7 +63,8 @@ class Profile {
         double scale = Scale;
         var e = new Dictionary<string, string> {
             { "PROJECT", Project }, { "ENGINE_PROXY", ProxyFromEngine }, { "BUILD_PROXY", Kind + "://host.docker.internal:" + this["RELAY_PORT"] },
-            { "PROXY_HOST", "host.docker.internal" }, { "PROXY_PORT", this["RELAY_PORT"] }, { "PROXY_TYPE", this["PROXY_TYPE"] }, { "HOST_PORTS", this["HOST_PORTS"] },
+            { "PROXY_HOST", "host.docker.internal" }, { "PROXY_PORT", this["RELAY_PORT"] }, { "PROXY_TYPE", this["PROXY_TYPE"] }, { "HOST_PORTS", string.Join(",", (Native ? new[] { this["NATIVE_PORT"] } : new string[0]).Concat(HostPorts.Select(x => x.ToString()))) },
+            { "NATIVE", this["NATIVE"] }, { "GATEWAY_PORT", this["GATEWAY_PORT"] },
             { "WORKSPACE", "/run/cage/share/" + Name }, { "BOX_UID", "1000" }, { "MEM_LIMIT", memory.ToString() },
             { "SCALE", scale >= 2 ? "2" : "1" }, { "DPI", ((int)(96 * scale)).ToString() } };
         foreach (string k in new[] { "DESKTOP_PORT", "WINDOW_PASSWORD", "BOX_HOSTNAME", "DATA_VOLUME", "CAGE_TZ", "CAGE_LANG", "MICROPHONE", "DNS_SERVER" }) if (this[k] != "") e[k] = this[k];
@@ -82,6 +84,8 @@ goldcage check                 privacy check: tries to leak, and shows what prog
 goldcage update                update Claude Desktop, Claude Code, Chrome and your own apps
 goldcage apps                  the apps you installed yourself; they come back after an update (apps forget NAME: not this one)
 goldcage rebuild               build a fresh image (your data stays)
+goldcage native on | off       let Claude run commands on Windows itself, sandboxed
+goldcage native gpu on | off   also allow the graphics card there
 goldcage config [NAME VALUE]   show or change settings
 goldcage tune                  let WSL use most of the memory
 goldcage login on | off        start when you sign in to Windows
@@ -103,6 +107,7 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
             }
             p = new Profile(name);
             string cmd = a.Count > 0 ? a[0] : "help"; var rest = a.Skip(1).ToArray();
+            if (cmd == "doors") return Doors.Do(rest);        // the one thing that needs an administrator, see NativeCommands.cs
             if (new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator) && Environment.GetEnvironmentVariable("GOLDCAGE_ALLOW_ADMIN") == null)
                 throw new Problem("Please run this as yourself, not as administrator.");
             return Do(cmd, rest);
@@ -125,7 +130,8 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
             case "update": NeedSetup(); if (!Running) Start(); return InBox("box-update");
             case "apps": NeedSetup(); if (!Running) Start(); return InBox(new[] { "/usr/local/lib/cage/apps" }.Concat(a.Length > 0 ? a : new[] { "show" }).ToArray());
             case "rebuild": NeedSetup(); Engine.Up(p, true); Build("--pull", "--no-cache"); QuitApps(); Start(); return 0;
-            case "upgrade": NeedSetup(); Engine.Renew(p); BuildWindow(); Engine.Up(p, true); Build(); QuitApps(); Start(); return 0;
+            case "upgrade": NeedSetup(); Engine.Renew(p); BuildWindow(); Engine.Up(p, true); Build(); QuitApps(); if (p.Native) { Ui.Yes = true; NativeOn(); } else Start(); return 0;
+            case "native": return NativeCommands(a);
             case "config": Config(a); return 0;
             case "tune": Tune(); return 0;
             case "login": Login(a.FirstOrDefault()); return 0;
@@ -154,15 +160,15 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
         if (Directory.Exists(fresh)) Directory.Delete(fresh, true);
         Files.CopyTree(Path.Combine(from, "engine"), payload);
         Files.CopyTree(Path.Combine(mac, "gateway"), Path.Combine(payload, "gateway")); Files.CopyTree(Path.Combine(mac, "desktop"), Path.Combine(payload, "desktop"));
-        foreach (string f in new[] { "compose.yaml", "compose.nodmi.yaml" }) File.Copy(Path.Combine(mac, f), Path.Combine(payload, f));
+        foreach (string f in new[] { "compose.yaml", "compose.nodmi.yaml", "compose.native.yaml" }) File.Copy(Path.Combine(mac, f), Path.Combine(payload, f));
         File.Copy(Path.Combine(from, "compose.wsl.yaml"), Path.Combine(payload, "compose.wsl.yaml"));
-        File.Delete(Path.Combine(payload, "desktop", "root", "usr", "local", "bin", "hostrun"));     // native commands: macOS only
+        File.Copy(Path.Combine(from, "desktop", "hostrun"), Path.Combine(payload, "desktop", "root", "usr", "local", "bin", "hostrun"), true);     // the one that speaks to Windows
         Files.CopyTree(Path.Combine(from, "app"), Path.Combine(fresh, "app"));
         File.Copy(Path.Combine(from, "engine.list"), Path.Combine(fresh, "engine.list")); File.Copy(Path.Combine(from, "..", "LICENSE"), Path.Combine(fresh, "LICENSE.txt"));
         if (Directory.Exists(Place.Src)) Directory.Delete(Place.Src, true);
         Directory.Move(fresh, Place.Src);
         Replace(Assembly.GetExecutingAssembly().Location, Place.Command);
-        OnPath(true);
+        BuildInside(); OnPath(true);
         // from here on it is the installed one that works
         bool upgrade = a.Length == 1 && new Profile("default").Exists;
         if (upgrade) Ui.Say("Upgraded. Rebuilding the desktop with your data kept...");
@@ -174,6 +180,13 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
         foreach (string old in Directory.GetFiles(Path.GetDirectoryName(to), "*.old")) try { File.Delete(old); } catch (UnauthorizedAccessException) { } catch (IOException) { }
         if (File.Exists(to)) File.Move(to, to + "." + Files.Random(3) + ".old");
         File.Copy(file, to);
+    }
+    /// The program that runs within the sandbox around native commands.
+    static void BuildInside() {
+        string src = Path.Combine(Place.Src, "app"), made = Path.Combine(Place.Home, "inside.exe");
+        var r = Run.Get(Run.Info(Path.Combine(System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory(), "csc.exe"), "/nologo", "/optimize+", "/codepage:65001", "/out:" + made, Path.Combine(src, "Inside.cs"), Path.Combine(src, "Relay.cs")));
+        if (!r.Ok) throw new Problem("Could not build inside.exe:\n" + r.Text.Trim());
+        Replace(made, Path.Combine(Place.App, "inside.exe")); File.Delete(made); File.Copy(Path.Combine(src, "node-shim.cjs"), Path.Combine(Place.App, "node-shim.cjs"), true);
     }
     static void OnPath(bool on) {
         using (var k = Registry.CurrentUser.CreateSubKey("Environment")) {
@@ -200,6 +213,7 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
         string made = Path.Combine(Place.Home, "Claude Cage.exe");
         var r = Run.Get(Run.Info(Path.Combine(System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory(), "csc.exe"), "/nologo", "/optimize+", "/target:winexe", "/codepage:65001", "/platform:anycpu", "/out:" + made,
             "/win32icon:" + Path.Combine(src, "cage.ico"), "/win32manifest:" + Path.Combine(src, "window.manifest"), "/resource:" + Path.Combine(src, "page.js") + ",page.js", "/r:System.Windows.Forms.dll", "/r:System.Drawing.dll",
+            "/lib:" + Path.Combine(System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory(), "WPF"), "/r:PresentationFramework.dll", "/r:PresentationCore.dll", "/r:WindowsBase.dll", "/r:System.Xaml.dll",
             "/r:" + Path.Combine(dir, "Microsoft.Web.WebView2.Core.dll"), "/r:" + Path.Combine(dir, "Microsoft.Web.WebView2.WinForms.dll"), Path.Combine(src, "Window.cs")));
         if (!r.Ok) { Ui.Warn("The window could not be built, so the desktop will open in Microsoft Edge instead.\n" + r.Text.Trim()); return; }
         Replace(made, Place.Window); File.Delete(made);
@@ -242,7 +256,7 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
 
     // ---------- setting up ----------
     static int FreePort(int from) {        // nothing uses it, and no profile has claimed it
-        var open = Engine.Listening(); foreach (var x in Profile.All()) foreach (string k in new[] { "DESKTOP_PORT", "RELAY_PORT" }) open.Add(x.Number(k));
+        var open = Engine.Listening(); foreach (var x in Profile.All()) foreach (string k in new[] { "DESKTOP_PORT", "RELAY_PORT", "GATEWAY_PORT", "NATIVE_PORT" }) open.Add(x.Number(k));
         while (open.Contains(from)) from++;
         return from;
     }
@@ -277,6 +291,7 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
         if (p["DATA_VOLUME"] == "") {
             p["DESKTOP_PORT"] = FreePort(3000).ToString(); p["WINDOW_PASSWORD"] = Files.Random(16); p["BOX_HOSTNAME"] = "debian"; p["SCALE"] = MonitorScale();
             p["CAGE_TZ"] = "America/Los_Angeles"; p["CAGE_LANG"] = "en_US.UTF-8"; p["MEM_LIMIT"] = "auto"; p["MICROPHONE"] = "false"; p["HOST_PORTS"] = "";
+            p["GATEWAY_PORT"] = FreePort(3900).ToString(); p["NATIVE_PORT"] = FreePort(22022).ToString(); p["NATIVE"] = p["NATIVE_GPU"] = p["NATIVE_TRUST"] = "off";
             p["DATA_VOLUME"] = "desktop_config" + (p.Default ? "" : "_" + Files.Random(3));
         }
         if (folder != "" || p["WORKSPACE"] == "") p["WORKSPACE"] = folder != "" ? folder : Path.Combine(Environment.GetEnvironmentVariable("PUBLIC") ?? @"C:\Users\Public", "cage" + (p.Default ? "" : "-" + p.Name));
@@ -385,18 +400,18 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
         string box = Box;
         if (box != "") Ui.Say("running    profile " + p.Name + ", " + Engine.Docker("stats", "--no-stream", "--format", "{{.CPUPerc}} CPU, {{.MemUsage}}", box).Line); else Ui.Say("stopped    profile " + p.Name);
         Ui.Say("proxy      " + p.ProxyFromHere + (ProxyWorks(p.ProxyFromHere, 5) ? ", working" : ", NOT ANSWERING"));
-        Ui.Say("folder     " + p["WORKSPACE"]);
+        Ui.Say("folder     " + p["WORKSPACE"]); Ui.Say("native     " + p["NATIVE"] + (p["NATIVE_GPU"] == "on" ? ", with GPU" : ""));
         return box != "";
     }
     static void Open() {
         NeedSetup();
-        if (File.Exists(Place.Window)) { Process.Start(Run.Info(Place.Window, p.Name)); return; }      // the app starts it, and shows how far it is
+        if (File.Exists(Place.Window)) { Run.Apart(Place.Window, false, p.Name); return; }      // the app starts it, and shows how far it is
         if (!Running) Start();
         Process.Start(new ProcessStartInfo("msedge.exe", "--app=http://desktop:" + p["WINDOW_PASSWORD"] + "@127.0.0.1:" + p["DESKTOP_PORT"] + "/") { UseShellExecute = true });
     }
     static void AppInfo() {
         NeedSetup();
-        foreach (var x in new[] { "port=" + p["DESKTOP_PORT"], "password=" + p["WINDOW_PASSWORD"], "scale=" + p.Scale.ToString(System.Globalization.CultureInfo.InvariantCulture), "folder=" + p["WORKSPACE"], "login=" + (LoginOn ? "on" : "off"), "microphone=" + p["MICROPHONE"] }) Ui.Say(x);
+        foreach (var x in new[] { "port=" + p["DESKTOP_PORT"], "password=" + p["WINDOW_PASSWORD"], "scale=" + p.Scale.ToString(System.Globalization.CultureInfo.InvariantCulture), "folder=" + p["WORKSPACE"], "native=" + p["NATIVE"], "login=" + (LoginOn ? "on" : "off"), "microphone=" + p["MICROPHONE"] }) Ui.Say(x);
     }
 
     // ---------- settings ----------
@@ -413,14 +428,15 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
             case "CAGE_LANG": need(Regex.IsMatch(v, @"^[a-z]{2}_[A-Z]{2}\.UTF-8$"), "Write it like en_US.UTF-8"); p[k] = v; break;
             case "MICROPHONE": need(v == "true" || v == "false", "MICROPHONE is true or false"); p[k] = v; break;
             case "WORKSPACE": string old = p[k]; p[k] = v; try { CheckWorkspace(); } catch (Problem) { p[k] = old; throw; }
+                if (p[k] != old && p.Native) { string now = p[k]; p[k] = old; Native.Forget(p); p[k] = now; Native.Prepare(p); }
                 if (p[k] != old) Ui.Say("Your files so far are still in " + old + ". Move them over in Explorer if you want them in the new folder."); break;
             case "HOST_PORTS": need(Regex.IsMatch(v, @"^(\d{1,5}(,\d{1,5})*)?$") && v.Split(',').Where(x => x != "").All(x => int.Parse(x) > 0 && int.Parse(x) < 65536), "Write ports like 11434 or 11434,5432 (or \"\" for none)"); p[k] = v;
                 if (v != "") Ui.Warn("Programs in the cage can now reach port(s) " + v + " on your PC directly. Whatever listens there can see and answer them."); break;
-            case "DESKTOP_PORT": int n; need(int.TryParse(v, out n) && n > 0 && n < 65536, "That is not a port."); need(!Engine.Listening().Contains(n), "Port " + v + " is in use."); p[k] = v; break;
+            case "DESKTOP_PORT": case "GATEWAY_PORT": int n; need(int.TryParse(v, out n) && n > 0 && n < 65536, "That is not a port."); need(!Engine.Listening().Contains(n), "Port " + v + " is in use."); p[k] = v; break;
             case "MEM_LIMIT": need(Regex.IsMatch(v, "^(auto|[1-9][0-9]{0,4}[gm])$"), "MEM_LIMIT is auto, or a size like 12g"); p[k] = v; break;
             case "BOX_HOSTNAME": need(Regex.IsMatch(v, "^[A-Za-z0-9][A-Za-z0-9-]{0,62}$"), "Host names use letters, digits and -"); p[k] = v; break;
             case "DNS_SERVER": need(Regex.IsMatch(v, @"^\d+\.\d+\.\d+\.\d+$"), "Give the IP address of a DNS server that answers over HTTPS, such as 1.1.1.1 or 9.9.9.9"); p[k] = v; break;
-            default: throw new Problem(k.StartsWith("PROXY") ? "Use: " + p.Prefix + " config PROXY socks5://127.0.0.1:1080" : "No setting called " + k + ". Run: " + p.Prefix + " config");
+            default: throw new Problem(k.StartsWith("NATIVE") || k == "DATA_VOLUME" || k == "WINDOW_PASSWORD" ? "Change that with its own command (see goldcage help), not here." : k.StartsWith("PROXY") ? "Use: " + p.Prefix + " config PROXY socks5://127.0.0.1:1080" : "No setting called " + k + ". Run: " + p.Prefix + " config");
         }
         if (Running) { QuitApps(); Start(); }
     }
@@ -471,30 +487,34 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
         if (!Engine.Docker("volume", "create", fresh).Ok || !Engine.Get(s => { using (var f = File.OpenRead(file)) f.CopyTo(s); }, null, "docker", "run", "-i", "--rm", "--network", "none", "--entrypoint", "tar", "-v", fresh + ":/d", "goldcage-desktop", "-C", "/d", "-xzpf", "-").Ok)
             throw new Problem("The restore failed. Nothing was changed.");
         if (Running) Stop(false);
-        p["DATA_VOLUME"] = fresh; Start();
+        p["DATA_VOLUME"] = fresh; Start(); if (p.Native) NativeLink();
         Ui.Say("Restored. The data from before is still in the Docker volume " + old + "; delete it when you are sure: goldcage docker volume rm " + old);
     }
 
     // ---------- profiles, removing ----------
     static int Profiles(string[] a) {
         if (a.Length >= 2 && a[0] == "new") { p = new Profile(a[1]); if (p.Exists) throw new Problem("There already is a profile called " + a[1] + "."); Setup(a.Skip(2).ToArray()); return 0; }
-        if (a.Length == 2 && a[0] == "rm") { p = new Profile(a[1]); NeedSetup(); Remove(true); return 0; }
+        if (a.Length == 2 && a[0] == "rm") { p = new Profile(a[1]); NeedSetup(); Remove(true); if (Engine.Installed) Engine.DownIfIdle(); return 0; }
         throw new Problem("Usage: goldcage profile new NAME | profile rm NAME");
     }
-    static void Remove(bool ask) {
-        if (ask && !Ui.Ask("Remove the profile " + p.Name + "? Its containers and settings go; you are asked about its logins next.")) return;
+    /// Returns whether its logins are still there.
+    static bool Remove(bool ask) {
+        if (ask && !Ui.Ask("Remove the profile " + p.Name + "? Its containers and settings go; you are asked about its logins next.")) return true;
         Login("off"); Engine.Up(p); QuitApps(); PushEnvironment(); Engine.Get("compose", p.Name, "down");
-        bool yes = Ui.Yes; Ui.Yes = false;       // never by -y
-        if (Ui.Ask("Also delete its logins, browser profile and history for good (volume " + p["DATA_VOLUME"] + ")?")) { if (Engine.Docker("volume", "rm", p["DATA_VOLUME"]).Ok) Ui.Say("Deleted."); } else Ui.Say("Kept in the Docker volume " + p["DATA_VOLUME"] + ".");
+        if (p["NATIVE_KEY"] != "") { NativeOff(); Engine.Get("compose", p.Name, "down"); }
+        bool yes = Ui.Yes, kept = true; Ui.Yes = false;       // never by -y
+        if (Ui.Ask("Also delete the logins, browser profile and history of the profile " + p.Name + " for good (volume " + p["DATA_VOLUME"] + ")?")) { if (Engine.Docker("volume", "rm", p["DATA_VOLUME"]).Ok) { Ui.Say("Deleted."); kept = false; } }
+        if (kept) Ui.Say("Its logins are kept in the Docker volume " + p["DATA_VOLUME"] + ".");
         Ui.Yes = yes; string to = Path.Combine(Place.Home, "removed-" + p.Name + "-" + DateTime.Now.ToString("yyyyMMddHHmmss")), folder = p["WORKSPACE"];
         Directory.Move(p.Dir, to); Ui.Say("Settings moved to " + to + ". Your files in " + folder + " were not touched.");
-        Engine.DownIfIdle();
+        return kept;
     }
     static void Uninstall() {
-        Ui.Say("This removes Claude Cage: its engine, start-up items, Start menu entry and command."); Ui.Say("The engine's disk holds the logins and settings of every profile, so they go too. Make a backup first if you want them: goldcage backup");
-        if (!Ui.Ask("Remove it?")) return;
-        foreach (var x in Profile.All().ToList()) { p = x; Login("off"); }
-        Engine.Remove(); OnPath(false); if (File.Exists(Shortcut)) File.Delete(Shortcut);
-        Ui.Say("Done. Left for you to delete: " + Place.Home + " (settings and the program itself) and your shared folders: " + string.Join(", ", Profile.All().Select(x => x["WORKSPACE"])));
+        if (!Ui.Ask("Remove Claude Cage: its containers, engine, app and start-up items? You are asked about logins separately.")) return;
+        bool kept = false; if (Engine.Installed) foreach (var x in Profile.All().ToList()) { p = x; kept |= Remove(false); }
+        if (kept) Engine.Down(); else Engine.Remove();
+        OnPath(false); if (File.Exists(Shortcut)) File.Delete(Shortcut);
+        Ui.Say(); Ui.Say("Done. Left for you to delete: " + Place.Home + " (the program itself and old settings). Your shared folders are yours.");
+        if (kept) Ui.Say("The logins you kept are on the engine's disk, in the same folder. To delete them too, first run: wsl --unregister ClaudeCage");
     }
 }

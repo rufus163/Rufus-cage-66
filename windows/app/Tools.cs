@@ -52,6 +52,12 @@ static class Run {
     /// In this console, with its input and output.
     public static int Here(ProcessStartInfo i) { using (var p = Process.Start(i)) { p.WaitForExit(); return p.ExitCode; } }
 
+    /// Something that stays when this program ends. Windows' shell starts it, so that it does not hold on to our output:
+    /// whoever reads that, such as the window, would otherwise wait for its end.
+    public static Process Apart(string exe, bool hidden, params string[] args) {
+        return Process.Start(new ProcessStartInfo(exe, Quote(args)) { UseShellExecute = true, WindowStyle = hidden ? ProcessWindowStyle.Hidden : ProcessWindowStyle.Normal, WorkingDirectory = Path.GetDirectoryName(exe) });
+    }
+
     /// In a console set to UTF-8, .NET puts an invisible mark in front of what it feeds to a program, which spoils files and the pipe.
     public static void NoMark() { if (Console.InputEncoding.GetPreamble().Length > 0) Console.InputEncoding = new UTF8Encoding(false); }
 
@@ -95,7 +101,7 @@ class Settings {
             if (Exists) File.Replace(file + ".new", file, null); else File.Move(file + ".new", file);
         }
     }
-    public IEnumerable<string> Show() { return Lines().Where(l => !l.StartsWith("WINDOW_PASSWORD=", StringComparison.Ordinal)); }
+    public IEnumerable<string> Show() { return Lines().Where(l => !Regex.IsMatch(l, "^(WINDOW_PASSWORD|NATIVE_KEY)=")); }
 }
 
 static class Files {

@@ -11,7 +11,9 @@ if not exist "%~dp0app\Goldcage.cs" echo Please unpack the whole download first,
 rem The C# compiler that is part of Windows turns the readable source in app\ into goldcage.exe, which does the rest
 set "NEW=%TEMP%\ClaudeCage-%RANDOM%%RANDOM%"
 mkdir "%NEW%" || goto failed
-"%CSC%" /nologo /optimize+ /codepage:65001 /platform:anycpu /out:"%NEW%\goldcage.exe" /win32icon:"%~dp0app\cage.ico" /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll "%~dp0app\Goldcage.cs" "%~dp0app\Engine.cs" "%~dp0app\Relay.cs" "%~dp0app\Tools.cs" || goto failed
+set "S=%~dp0app"
+"%CSC%" /nologo /optimize+ /codepage:65001 /platform:anycpu /out:"%NEW%\goldcage.exe" /win32icon:"%~dp0app\cage.ico" /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Management.dll ^
+  "%S%\Goldcage.cs" "%S%\Engine.cs" "%S%\Relay.cs" "%S%\Tools.cs" "%S%\Native.cs" "%S%\NativeCommands.cs" "%S%\Sandbox.cs" "%S%\Doors.cs" "%S%\Loopback.cs" || goto failed
 "%NEW%\goldcage.exe" install "%~dp0." %*
 set "RC=%ERRORLEVEL%"
 rmdir /s /q "%NEW%"

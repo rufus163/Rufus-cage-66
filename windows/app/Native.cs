@@ -1,0 +1,196 @@
+// Native commands: what `hostrun` in the desktop asks for runs on Windows itself, in a sandbox (see Sandbox.cs).
+//
+//   hostrun in the desktop ──► the gateway ──► the pipe ──► the keeper (this file) ──► inside.exe run, in the sandbox
+//   a command's internet ──► inside.exe net, in the same sandbox ──► the keeper ──► the gateway ──► your proxy
+//
+// Nothing listens on this PC for it. The keeper itself only ever starts inside.exe, whatever the desktop asks for.
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Pipes;
+using System.Linq;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Text;
+using System.Threading;
+using Microsoft.Win32;
+using Microsoft.Win32.SafeHandles;
+
+class Native : IDisposable {
+    // ---------- what the sandbox is made of ----------
+    public const string Drive = "W:";                      // the shared folder, as programs in the sandbox see it
+    const string Home = @"W:\.windows\home", Temp = @"W:\.windows\tmp";
+    static string Name(Profile p) { return "ClaudeCage." + p.Name; }
+
+    /// The shared folder may be used by the sandbox of this profile, and by no other sandbox.
+    public static void Prepare(Profile p) {
+        string own = Path.Combine(p["WORKSPACE"], ".windows"); foreach (string d in new[] { @"home\AppData\Roaming", @"home\AppData\Local", "tmp" }) Directory.CreateDirectory(Path.Combine(own, d));
+        var sid = Sid(p); var acl = Directory.GetAccessControl(p["WORKSPACE"], AccessControlSections.Access); acl.PurgeAccessRules(sid);
+        acl.AddAccessRule(new FileSystemAccessRule(sid, FileSystemRights.Modify | FileSystemRights.DeleteSubdirectoriesAndFiles, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow)); Directory.SetAccessControl(p["WORKSPACE"], acl);
+        Mine(sid, true);
+    }
+    /// Of your own settings: only that there are some, and how you write dates and numbers. Without the first, many programs do not start.
+    static void Mine(System.Security.Principal.SecurityIdentifier sid, bool open) {
+        foreach (string name in new[] { "", @"Control Panel\International" }) using (var k = Registry.CurrentUser.OpenSubKey(name, RegistryKeyPermissionCheck.ReadWriteSubTree, RegistryRights.ChangePermissions | RegistryRights.ReadPermissions)) {
+            var acl = k.GetAccessControl(AccessControlSections.Access); acl.PurgeAccessRules(sid);
+            if (open) acl.AddAccessRule(new RegistryAccessRule(sid, RegistryRights.ReadKey, InheritanceFlags.None, PropagationFlags.None, AccessControlType.Allow)); k.SetAccessControl(acl);
+        }
+    }
+    /// Takes all of that back.
+    public static void Forget(Profile p) {
+        var sid = Sid(p);
+        if (Directory.Exists(p["WORKSPACE"])) { var acl = Directory.GetAccessControl(p["WORKSPACE"], AccessControlSections.Access); acl.PurgeAccessRules(sid); Directory.SetAccessControl(p["WORKSPACE"], acl); }
+        Mine(sid, false);
+        Sandbox.Forget(Name(p));
+    }
+
+    static Dictionary<string, string> Surroundings(Profile p) {
+        var e = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); string me = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        using (var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Session Manager\Environment")) foreach (string n in k.GetValueNames()) {
+            string v = k.GetValue(n).ToString(); if (n.Equals("USERNAME", StringComparison.OrdinalIgnoreCase) || n.Equals("Path", StringComparison.OrdinalIgnoreCase)) continue;
+            if (v.IndexOf(me, StringComparison.OrdinalIgnoreCase) < 0) e[n] = v;
+        }
+        foreach (string n in "SystemRoot SystemDrive ProgramData ALLUSERSPROFILE ProgramFiles ProgramFiles(x86) ProgramW6432 CommonProgramFiles CommonProgramFiles(x86) CommonProgramW6432".Split(' ')) { string v = Environment.GetEnvironmentVariable(n); if (v != null) e[n] = v; }
+        string path = (string)Registry.GetValue(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager\Environment", "Path", "");
+        e["PATH"] = string.Join(";", new[] { @"bin", @".local\bin", @"AppData\Roaming\npm", @".cargo\bin", @".dotnet\tools", @"go\bin" }.Select(d => Path.Combine(Home, d)).Concat(path.Split(';').Where(d => d != "" && d.IndexOf(me, StringComparison.OrdinalIgnoreCase) < 0)));
+        e["USERPROFILE"] = e["HOME"] = Home; e["HOMEDRIVE"] = Drive; e["HOMEPATH"] = Home.Substring(2); e["USERNAME"] = "user"; e["COMPUTERNAME"] = e["USERDOMAIN"] = e["_CLUSTER_NETWORK_NAME_"] = "DESKTOP";     // the last is what Windows itself answers with when asked
+        e["APPDATA"] = Path.Combine(Home, @"AppData\Roaming"); e["LOCALAPPDATA"] = Path.Combine(Home, @"AppData\Local"); e["TEMP"] = e["TMP"] = Temp;
+        string port = p["GATEWAY_PORT"], proxy = "http://127.0.0.1:" + port;
+        foreach (string n in new[] { "HTTP_PROXY", "HTTPS_PROXY" }) e[n] = proxy;
+        e["ALL_PROXY"] = "socks5h://127.0.0.1:" + port; e["NO_PROXY"] = "localhost,127.0.0.1,::1";
+        e["JAVA_TOOL_OPTIONS"] = "-Djava.net.preferIPv4Stack=true -Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=" + port + " -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=" + port;
+        e["NODE_OPTIONS"] = "--require=\"" + Path.Combine(Doors.Safe, "node-shim.cjs").Replace('\\', '/') + "\""; e["NODE_USE_ENV_PROXY"] = "1";
+        e["PYTHONUTF8"] = "1"; e["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1"; e["DOTNET_NOLOGO"] = "1"; e["POWERSHELL_TELEMETRY_OPTOUT"] = "1"; e["MSBUILDDISABLENODEREUSE"] = "1";
+        if (p["NATIVE_GPU"] != "on") e["CUDA_VISIBLE_DEVICES"] = e["HIP_VISIBLE_DEVICES"] = "-1";
+        return e;
+    }
+    static string[] Rights(Profile p) { return Capabilities.Concat(p["NATIVE_TRUST"] == "on" ? new[] { "lpacCryptoServices" } : new string[0]).ToArray(); }
+    static readonly string[] Capabilities = { "lpacInstrumentation" };       // PowerShell does not start without this one
+
+    static Sandbox Box(Profile p) { var box = new Sandbox(Name(p)); box.OwnNames(Drive, p["WORKSPACE"]); return box; }
+    static Sandbox.Started Launch(Sandbox box, Profile p, SafeHandle[] stdio, IntPtr console, params string[] words) {
+        return box.Start(Run.Quote(new[] { Path.Combine(Doors.Safe, "inside.exe") }.Concat(words)), Environment.SystemDirectory, Surroundings(p), stdio, console, true, Rights(p));
+    }
+
+    public static System.Security.Principal.SecurityIdentifier Sid(Profile p) { return new Sandbox(Name(p)).Sid; }
+    /// Runs something in the sandbox from here, to see what happens. `TryInside` starts inside.exe itself with these words.
+    public static Output Try(Profile p, string script, int seconds = 15) { return TryInside(p, seconds, "run", Convert.ToBase64String(Encoding.UTF8.GetBytes(Drive + "\\\0script\0" + script))); }
+    public static Output TryInside(Profile p, int seconds, params string[] words) { return TryInside(p, seconds, "", words); }
+    public static Output TryInside(Profile p, int seconds, string input, string[] words) {
+        var r = new Output();
+        using (var i = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.Inheritable)) using (var o = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable)) using (var x = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable))
+        using (var box = Box(p)) using (var c = Launch(box, p, new SafeHandle[] { i.ClientSafePipeHandle, o.ClientSafePipeHandle, x.ClientSafePipeHandle }, IntPtr.Zero, words)) {
+            i.DisposeLocalCopyOfClientHandle(); o.DisposeLocalCopyOfClientHandle(); x.DisposeLocalCopyOfClientHandle(); var typed = Encoding.UTF8.GetBytes(input); try { i.Write(typed, 0, typed.Length); } catch (IOException) { } i.Close();
+            var text = System.Threading.Tasks.Task.Run(() => new StreamReader(o, Encoding.UTF8).ReadToEnd()); var errors = System.Threading.Tasks.Task.Run(() => new StreamReader(x, Encoding.UTF8).ReadToEnd());
+            bool ended = c.Wait(seconds * 1000); int code = ended ? c.Code : -1; if (ended) System.Threading.Tasks.Task.WaitAll(new System.Threading.Tasks.Task[] { text, errors }, 500);
+            c.Kill(); r.Text = text.Result; r.Errors = errors.Result; r.Code = code;
+        }
+        return r;
+    }
+
+    // ---------- in the keeper: one of these for each profile that has native commands on ----------
+    readonly Profile p; readonly Relay engine; readonly Action<string> log; readonly int way; readonly Sandbox box; Sandbox.Started net; Relay through; bool over;
+    public readonly string Facts;
+    public static string About(Profile p) { return string.Join("|", new[] { "WORKSPACE", "GATEWAY_PORT", "NATIVE_KEY", "NATIVE_GPU", "NATIVE_TRUST" }.Select(k => p[k])); }
+
+    public Native(Profile profile, Relay engine, Action<string> log) {
+        p = profile; this.engine = engine; this.log = log; way = p.Number("GATEWAY_PORT"); Facts = About(p); box = Box(p);
+        new Thread(Net) { IsBackground = true }.Start();
+    }
+    public bool Ready { get; private set; }
+    public void Dispose() { over = true; var n = net; if (n != null) n.Kill(); box.Dispose(); }
+
+    void Net() {        // inside.exe net, started again should it ever end
+        while (!over) {
+            try {
+                using (var to = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.Inheritable)) using (var from = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable))
+                using (net = Launch(box, p, new SafeHandle[] { to.ClientSafePipeHandle, from.ClientSafePipeHandle, from.ClientSafePipeHandle }, IntPtr.Zero, "net", way.ToString())) {
+                    to.DisposeLocalCopyOfClientHandle(); from.DisposeLocalCopyOfClientHandle();
+                    var r = new Relay(to, from) { Here = port => port == way ? c => engine.Connect(c, way) : (Action<TcpClient>)null, Log = s => log("native commands of " + p.Name + ": " + s), Ready = () => { Ready = true; } };
+                    through = r; r.Run().Wait(); through = null; Ready = false; net.Kill();
+                }
+            } catch (Exception e) { log("native commands of " + p.Name + ": " + e); }
+            if (!over) Thread.Sleep(2000);
+        }
+    }
+
+    // ---------- answering hostrun: frames of a letter, a length and that many bytes ----------
+    static void Send(NetworkStream s, char kind, byte[] data, int n) {
+        var f = new byte[5 + n]; f[0] = (byte)kind; f[1] = (byte)(n >> 24); f[2] = (byte)(n >> 16); f[3] = (byte)(n >> 8); f[4] = (byte)n;
+        if (n > 0) Buffer.BlockCopy(data, 0, f, 5, n);
+        lock (s) s.Write(f, 0, f.Length);
+    }
+    static byte[] Number(uint n) { return new[] { (byte)(n >> 24), (byte)(n >> 16), (byte)(n >> 8), (byte)n }; }
+    static byte[] Fill(NetworkStream s, int n) { var b = new byte[n]; int have = 0; while (have < n) { int got = s.Read(b, have, n - have); if (got == 0) throw new EndOfStreamException(); have += got; } return b; }
+    static char Receive(NetworkStream s, out byte[] data) {
+        var h = Fill(s, 5); int n = h[1] << 24 | h[2] << 16 | h[3] << 8 | h[4]; if (n < 0 || n > 1 << 20) throw new InvalidDataException("not from hostrun");
+        data = Fill(s, n); return (char)h[0];
+    }
+    static bool Same(string a, string b) { int d = a.Length ^ b.Length; for (int i = 0; i < a.Length && i < b.Length; i++) d |= a[i] ^ b[i]; return d == 0 && b.Length > 0; }
+
+    public void Handle(TcpClient c) {
+        new Thread(() => {
+            bool mine = true;
+            try {
+                c.NoDelay = true; var s = c.GetStream(); s.ReadTimeout = 15000; byte[] data; char kind = Receive(s, out data); s.ReadTimeout = Timeout.Infinite;
+                var ask = Encoding.UTF8.GetString(data).Split('\0'); int port;
+                if (!Same(ask[0], p["NATIVE_KEY"])) { Tell(s, "Windows does not know this desktop. On Windows, run: goldcage native on"); return; }
+                if (kind == 'P' && ask.Length == 2 && int.TryParse(ask[1], out port) && port > 0 && port < 65536) { var r = through; if (r != null) { Send(s, 'S', null, 0); mine = false; r.Connect(c, port); } }
+                else if (kind == 'R' && ask.Length >= 7) Command(s, ask);
+            } catch (IOException) { } catch (ObjectDisposedException) { } catch (Exception e) { log(e.ToString()); } finally { if (mine) c.Close(); }
+        }) { IsBackground = true }.Start();
+    }
+    static void Tell(NetworkStream s, string text) { var b = Encoding.UTF8.GetBytes(text); Send(s, 'M', b, b.Length); }
+
+    void Command(NetworkStream s, string[] ask) {
+        string request = Convert.ToBase64String(Encoding.UTF8.GetBytes(string.Join("\0", new[] { ask[1] }.Concat(ask.Skip(5)))));
+        if (request.Length > 31000) { Tell(s, "that command is too long for Windows. Put it in a file and run that."); return; }
+        bool terminal = ask[2] == "tty"; SafeHandle[] far = null; Stream input, output, errors = null; var screen = IntPtr.Zero; Sandbox.Started command;
+        if (terminal) {
+            SafeFileHandle inFar, inNear, outNear, outFar; short w, h; if (!short.TryParse(ask[3], out w) || !short.TryParse(ask[4], out h)) { w = 120; h = 30; }
+            if (!CreatePipe(out inFar, out inNear, IntPtr.Zero, 0) || !CreatePipe(out outNear, out outFar, IntPtr.Zero, 0)) throw new System.ComponentModel.Win32Exception();
+            int rc = CreatePseudoConsole(Size(w, h), inFar, outFar, 0, out screen); inFar.Dispose(); outFar.Dispose(); if (rc != 0) throw new System.ComponentModel.Win32Exception(rc);
+            input = new FileStream(inNear, FileAccess.Write); output = new FileStream(outNear, FileAccess.Read);
+        } else {
+            var i = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.Inheritable); var o = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable); var x = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
+            far = new SafeHandle[] { i.ClientSafePipeHandle, o.ClientSafePipeHandle, x.ClientSafePipeHandle }; input = i; output = o; errors = x;
+        }
+        try { command = Launch(box, p, far, screen, "run", request); } catch (Exception e) { log(e.ToString()); Tell(s, "Windows could not start it: " + e.Message); return; } finally { if (far != null) foreach (var h in far) h.Dispose(); }
+        using (command) using (input) using (output) using (errors) {
+            Send(s, 'S', null, 0);
+            var pumps = new[] { Pump(s, 'O', output), Pump(s, 'X', errors) }.Where(t => t != null).ToArray();
+            var typed = new System.Collections.Concurrent.BlockingCollection<byte[]>();
+            new Thread(() => {      // what is typed or piped in; hostrun never sends more than 1 MB ahead
+                try { foreach (var b in typed.GetConsumingEnumerable()) { if (b.Length == 0) { if (!terminal) input.Close(); continue; } input.Write(b, 0, b.Length); input.Flush(); Send(s, 'G', Number((uint)b.Length), 4); } }
+                catch (IOException) { } catch (ObjectDisposedException) { }
+            }) { IsBackground = true }.Start();
+            new Thread(() => {
+                try {
+                    while (true) {
+                        byte[] data; char kind = Receive(s, out data);
+                        if (kind == 'I') typed.Add(data); else if (kind == 'E') typed.Add(new byte[0]);
+                        else if (kind == 'W' && data.Length == 4 && terminal) lock (typed) { if (screen != IntPtr.Zero) ResizePseudoConsole(screen, Size((short)(data[0] << 8 | data[1]), (short)(data[2] << 8 | data[3]))); }
+                    }
+                } catch (Exception) { command.Kill(); typed.CompleteAdding(); }      // hostrun is gone: stop it rather than leave it running unseen
+            }) { IsBackground = true }.Start();
+            command.Wait(-1); uint code = (uint)command.Code;
+            foreach (var t in pumps) t.Join(300);
+            command.Kill();         // what it left running ends with it
+            if (terminal) lock (typed) { ClosePseudoConsole(screen); screen = IntPtr.Zero; }
+            foreach (var t in pumps) t.Join();
+            Send(s, 'C', Number(code), 4);
+        }
+    }
+    static Thread Pump(NetworkStream to, char kind, Stream from) {
+        if (from == null) return null;
+        var t = new Thread(() => { var b = new byte[1 << 15]; int n; try { while ((n = from.Read(b, 0, b.Length)) > 0) Send(to, kind, b, n); } catch (IOException) { } catch (ObjectDisposedException) { } }) { IsBackground = true };
+        t.Start(); return t;
+    }
+
+    static int Size(short w, short h) { return Math.Max((short)1, h) << 16 | (ushort)Math.Max((short)1, w); }
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool CreatePipe(out SafeFileHandle read, out SafeFileHandle write, IntPtr security, int size);
+    [DllImport("kernel32.dll")] static extern int CreatePseudoConsole(int size, SafeFileHandle input, SafeFileHandle output, uint flags, out IntPtr console);
+    [DllImport("kernel32.dll")] static extern int ResizePseudoConsole(IntPtr console, int size);
+    [DllImport("kernel32.dll")] static extern void ClosePseudoConsole(IntPtr console);
+}
