@@ -23,7 +23,7 @@ jobs:
         run: |
           $c = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe', 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\*.exe' -ErrorAction SilentlyContinue; $c | select -First 5 FullName
           $cdb = 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'; if (!(Test-Path $cdb)) { 'no cdb'; Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10' | select Name; exit 0 }
-          & $cdb -z C:\Windows\System32\ntoskrnl.exe -y 'srv*C:\sym*https://msdl.microsoft.com/download/symbols' -logo C:\log.txt -c 'x nt!*fsctl*; x nt!*Lpac*; x nt!Iop*AppContainer*; x nt!*Sandbox*; uf nt!IopXxxControlFile; q' | Out-Null
+          & $cdb -z C:\Windows\System32\ntoskrnl.exe -y 'srv*C:\sym*https://msdl.microsoft.com/download/symbols' -logo C:\log.txt -c '.reload /f; x ntoskrnl!*fsctl*; x ntoskrnl!*Lpac*; x ntoskrnl!Iop*AppContainer*; x ntoskrnl!Iop*Sandbox*; x ntoskrnl!Iop*Access*; uf ntoskrnl!IopXxxControlFile; q' | Out-Null
           Get-Content C:\log.txt | select -First 6000
   native:
     if: false
