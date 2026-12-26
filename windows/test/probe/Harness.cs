@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 // The native commands without the engine: opens the doors, starts the host as the keeper does, tries to escape, then runs commands as hostrun does.
 using System; using System.Collections.Generic; using System.Diagnostics; using System.IO; using System.IO.Pipes; using System.Linq; using System.Net; using System.Net.Sockets; using System.Reflection; using System.Text; using System.Threading; using System.Threading.Tasks;
 static class Harness {
@@ -40,7 +41,7 @@ static class Harness {
         One(note, "words", "pwsh", "-NoProfile", "-Command", "(Invoke-WebRequest https://example.com).StatusCode");
     }
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool ConvertStringSecurityDescriptorToSecurityDescriptorW(string s, int rev, out IntPtr sd, IntPtr size);
-    [DllImport("advapi32.dll")] static extern int RegSetKeySecurity(SafeHandle key, int what, IntPtr sd);
+    [DllImport("advapi32.dll")] static extern int RegSetKeySecurity(Microsoft.Win32.SafeHandles.SafeRegistryHandle key, int what, IntPtr sd);
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr process, int access, out IntPtr token);
     [DllImport("ntdll.dll")] static extern int NtSetInformationToken(IntPtr token, int what, IntPtr value, int size);
     [DllImport("ntdll.dll")] static extern int RtlAdjustPrivilege(int privilege, bool on, bool thread, out bool was);
