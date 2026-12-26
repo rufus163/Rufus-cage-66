@@ -68,8 +68,8 @@ static class Harness {
         sh("tracerpt C:\\Users\\Public\\cage.etl -o C:\\Users\\Public\\cage.xml -of XML -y >NUL"); sh("python windows\\test\\probe\\trace.py C:\\Users\\Public\\cage.xml pwsh.exe powershell.exe inside.exe"); sh("del /q C:\\Users\\Public\\cage.*");
     }
     static void Diagnose() {
-        Trace("words", "pwsh", "-NoProfile", "-Command", "1+1"); Trace("words", "powershell", "-NoProfile", "-Command", "1+1");
-        p["NATIVE_TRUST"] = "on"; One("trust", "words", "pwsh", "-NoProfile", "-Command", "(Invoke-WebRequest https://example.com).StatusCode"); One("trust", "words", "powershell", "-NoProfile", "-Command", "(Invoke-WebRequest -UseBasicParsing https://example.com).StatusCode"); p["NATIVE_TRUST"] = "off";
+        Console.WriteLine("nothing at all:"); Trace("script", "ping -n 6 127.0.0.1 >NUL"); foreach (int i in new[] { 1, 2, 3 }) Trace("words", "powershell", "-NoProfile", "-Command", "Start-Sleep 1; 1+1");
+        foreach (var x in System.Diagnostics.Process.GetProcesses()) try { Console.WriteLine(x.Id + " " + x.ProcessName); } catch (Exception) { }
     }
     static void LookIn2() { One("", "script", "reg query HKLM\\SYSTEM\\CurrentControlSet\\Services\\EventLog\\State & reg query HKLM\\SYSTEM\\CurrentControlSet\\Services\\EventLog | findstr /c:System"); }
     static readonly HashSet<string> heard = new HashSet<string>(); static int multicast, packets;

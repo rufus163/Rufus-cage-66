@@ -7,7 +7,7 @@ for _, e in E.iterparse(sys.argv[1]):
     s = e.find(ns + "System"); prov = s.find(ns + "Provider").get("Name") or ""; i = int(s.find(ns + "EventID").text); pid = int(s.find(ns + "Execution").get("ProcessID"))
     d = {x.get("Name"): (x.text or "").strip() for x in e.iter(ns + "Data")}
     if prov.endswith("Kernel-Process") and i == 1:
-        names[int(d.get("ProcessID", "0"), 0)] = d.get("ImageName", "")
+        names[int(d.get("ProcessID", "0"), 0)] = d.get("ImageName", ""); print("start", d.get("ImageName", "").split("\\")[-1], d.get("ProcessID"), "by", d.get("ParentProcessID"), names.get(int(d.get("ParentProcessID", "0"), 0), "?").split("\\")[-1], "session", d.get("SessionID"), d.get("CreateTime"), {k: v for k, v in d.items() if "Token" in k or "Label" in k or "Package" in k})
     elif prov.endswith("Kernel-Registry") and i in (1, 2):
         try: st = int(d.get("Status", "0"), 0) & 0xffffffff
         except ValueError: st = 0
