@@ -203,7 +203,7 @@ static class Engine {
         own = first.ProxyFromEngine;
         var i = Run.Info(Wsl, "-d", Name, "-u", "root", "--cd", "/", "--exec", "/opt/cage/engine", "boot");
         i.CreateNoWindow = true; i.RedirectStandardInput = i.RedirectStandardOutput = i.RedirectStandardError = true;
-        i.StandardErrorEncoding = i.StandardOutputEncoding = Encoding.UTF8;
+        i.StandardErrorEncoding = i.StandardOutputEncoding = Encoding.UTF8; Run.NoMark();
         using (var linux = Process.Start(i)) {
             linux.ErrorDataReceived += (s, e) => { if (!string.IsNullOrEmpty(e.Data)) note(e.Data); }; linux.BeginErrorReadLine();
             relay = new Relay(linux.StandardInput.BaseStream, linux.StandardOutput.BaseStream) { Where = Where, Log = note, Ready = () => { state = "ready"; note("ready"); } };

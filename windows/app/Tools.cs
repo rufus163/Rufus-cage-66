@@ -52,11 +52,14 @@ static class Run {
     /// In this console, with its input and output.
     public static int Here(ProcessStartInfo i) { using (var p = Process.Start(i)) { p.WaitForExit(); return p.ExitCode; } }
 
+    /// In a console set to UTF-8, .NET puts an invisible mark in front of what it feeds to a program, which spoils files and the pipe.
+    public static void NoMark() { if (Console.InputEncoding.GetPreamble().Length > 0) Console.InputEncoding = new UTF8Encoding(false); }
+
     /// Without a window; returns what it printed.
     public static Output Get(ProcessStartInfo i, Action<Stream> input = null, Action<Stream> output = null) {
         i.CreateNoWindow = true; i.RedirectStandardInput = i.RedirectStandardOutput = i.RedirectStandardError = true;
         i.StandardErrorEncoding = Encoding.UTF8; i.StandardOutputEncoding = Encoding.UTF8;
-        var r = new Output();
+        var r = new Output(); NoMark();
         using (var p = Process.Start(i)) {
             var errors = new StringBuilder();
             p.ErrorDataReceived += (s, e) => { if (e.Data != null) lock (errors) errors.AppendLine(e.Data); };
