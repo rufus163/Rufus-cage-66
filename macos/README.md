@@ -9,7 +9,7 @@ A macOS version of [jidouqie/goldcage](https://github.com/jidouqie/goldcage). Th
 - macOS 13 or newer, Apple silicon or Intel, with about 10 GB of free disk space
 - A VPN or proxy app that offers a **local port** (SOCKS5 or HTTP). VLESS, VMess, Trojan and Shadowsocks apps have one, usually under "local port", "SOCKS port", "mixed port" or "inbound". `ssh -N -D 1080 you@your-server` works too. Without one the desktop starts but stays offline, on purpose.
 
-Set your VPN app to its **global** mode. In "rule" or "bypass" mode the app itself sends some sites over your normal connection, and Claude Cage cannot see that.
+Set your VPN app to its **global** mode. In "rule" or "bypass" mode the app itself sends some sites over your normal connection, and Claude Cage cannot stop that. The Safety Check below notices it.
 
 ## Install
 
@@ -29,12 +29,16 @@ Open **Claude Cage**. Mac shortcuts work inside: Cmd-C, Cmd-V, Cmd-T, Cmd-W. Clo
 
 **Microphone:** off until you allow it. Press the microphone button at the side of the window, or let a program such as Claude's voice input ask, and choose Allow. Asked for by a program, it listens only while that program records; switched on with the button, until you press it again. The window has to be open, also for Claude Code in your own Terminal. **Desktop > Microphone** turns it off again.
 
+**Is it safe right now?** Click the green shield, **Safety Check**, in the bar of the desktop. From the inside, it tries to get around your VPN, reach your network, read things about your Mac and break out, and shows what websites learn through Chrome. The answer is on top: green, amber or red, with what to do. The first time it asks whether the address websites see is your VPN's; the cage does not know your real one, on purpose. After that it warns you if the network changes.
+
+To find sites that your VPN app sends around the VPN, it asks for its address at ipinfo.io, Cloudflare, Amazon, ipify.org and one site in China, myip.ipip.net (and ipwho.is if ipinfo.io does not answer). They see your VPN's address like any site you visit. No check can see what you type, the accounts you sign in to, or what your VPN company records.
+
 Or stay in Terminal:
 
 | | |
 |---|---|
 | `claudecage claude` | Claude Code in your own Terminal, running inside the cage |
-| `claudecage check` | try to leak, and show what programs can see |
+| `claudecage check` | the Safety Check without the part about Chrome. Also compares the cage's address with your Mac's |
 | `claudecage files` | your files, in Finder |
 | `claudecage apps` | the apps you added |
 | `claudecage update` | update Claude Desktop, Claude Code, Chrome and the apps you added |

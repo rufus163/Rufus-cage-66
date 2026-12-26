@@ -265,7 +265,7 @@ static BOOL answering(int port) {
 }
 - (void)stop:(id)s { [self change:@[ @"stop" ] text:@"Stopping…" title:@"Stop"]; }
 - (void)reload:(id)s { if (!self.busy) { [self show:@"Reloading…" busy:YES button:nil]; [self start:nil]; } }
-- (void)check:(id)s { [self showOutput:@"Privacy Check" args:@[ @"check" ] then:nil]; }
+- (void)check:(id)s { [self showOutput:@"Safety Check" args:@[ @"check" ] then:nil]; }
 - (void)updateApps:(id)s { [self showOutput:@"Updating Claude and Chrome" args:@[ @"update" ] then:nil]; }
 - (void)logs:(id)s { [self showOutput:@"Log" args:@[ @"logs" ] then:nil]; }
 - (void)folder:(id)s { if (self.info[@"folder"]) [NSWorkspace.sharedWorkspace openURL:[NSURL fileURLWithPath:self.info[@"folder"] isDirectory:YES]]; }
@@ -356,7 +356,7 @@ static BOOL answering(int port) {
   [m addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"]; [m addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
   m = menu(@"Desktop");
   cage(m, @"Claude Code in Terminal", @"terminal:"); cage(m, @"Show My Files in Finder", @"folder:"); [m addItem:NSMenuItem.separatorItem];
-  cage(m, @"Privacy Check", @"check:"); cage(m, @"Microphone", @"microphone:"); cage(m, @"Native Mac Commands", @"native:"); [m addItem:NSMenuItem.separatorItem];
+  cage(m, @"Safety Check", @"check:"); cage(m, @"Microphone", @"microphone:"); cage(m, @"Native Mac Commands", @"native:"); [m addItem:NSMenuItem.separatorItem];
   cage(m, @"Update Claude and Chrome", @"updateApps:"); cage(m, @"Reload Window", @"reload:"); cage(m, @"Restart Desktop", @"restart:"); cage(m, @"Stop Desktop", @"stop:"); [m addItem:NSMenuItem.separatorItem];
   cage(m, @"Show Log", @"logs:");
   m = menu(@"Window");

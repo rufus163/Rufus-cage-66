@@ -362,7 +362,7 @@ inside() {  # inside [-u user] cmd...   with a terminal when there is one
 }
 cmd_check() {
   need_setup; running || cmd_start || return 1
-  docker exec "$(box)" box-check; local rc=$? mine theirs
+  docker exec "$(box)" safety-check; local rc=$? mine theirs
   mine="$(curl -s -m 8 --noproxy '*' https://ipinfo.io/ip)"; theirs="$(docker exec "$(box)" curl -s -m 12 https://ipinfo.io/ip)"
   if [ -n "$mine" ] && [ -n "$theirs" ]; then
     if [ "$mine" = "$theirs" ]; then warn "The cage and your Mac have the same internet address ($mine). Fine if your VPN covers the whole Mac; otherwise your proxy is not hiding it."
