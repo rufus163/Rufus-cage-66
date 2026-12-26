@@ -60,6 +60,7 @@ class Native {
         e["PATH"] = Path.Combine(Doors.Safe, "bin") + ";" + string.Join(";", new[] { @"bin", @".local\bin", @"AppData\Roaming\npm", @".cargo\bin", @".dotnet\tools", @"go\bin" }.Select(d => Path.Combine(Home, d)).Concat(path.Split(';').Where(d => d != "" && d.IndexOf(me, StringComparison.OrdinalIgnoreCase) < 0)));
         e["USERPROFILE"] = e["HOME"] = Home; e["HOMEDRIVE"] = Drive; e["HOMEPATH"] = Home.Substring(2); e["USERNAME"] = "user"; e["COMPUTERNAME"] = e["USERDOMAIN"] = e["_CLUSTER_NETWORK_NAME_"] = "DESKTOP";     // the last is what Windows itself answers with when asked
         e["APPDATA"] = Path.Combine(Home, @"AppData\Roaming"); e["LOCALAPPDATA"] = Path.Combine(Home, @"AppData\Local"); e["TEMP"] = e["TMP"] = Temp;
+        e["npm_config_prefix"] = Path.Combine(Home, @"AppData\Roaming\npm"); e["npm_config_cache"] = Path.Combine(Home, @"AppData\Local\npm-cache");
         string port = p["GATEWAY_PORT"], proxy = "http://127.0.0.1:" + port;
         foreach (string n in new[] { "HTTP_PROXY", "HTTPS_PROXY" }) e[n] = proxy;
         e["ALL_PROXY"] = "socks5h://127.0.0.1:" + port; e["NO_PROXY"] = "localhost,127.0.0.1,::1";

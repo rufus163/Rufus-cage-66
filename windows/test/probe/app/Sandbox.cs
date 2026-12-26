@@ -46,7 +46,7 @@ class Sandbox {
             IntPtr security = room(IntPtr.Size * 2 + 8); Marshal.WriteIntPtr(security, me); Marshal.WriteIntPtr(security, IntPtr.Size, can.Length > 0 ? caps : IntPtr.Zero); Marshal.WriteInt32(security, IntPtr.Size * 2, can.Length); Marshal.WriteInt32(security, IntPtr.Size * 2 + 4, 0);
             Action<int, IntPtr, int> add = (what, value, n) => { if (!UpdateProcThreadAttribute(list, 0, (IntPtr)what, value, (IntPtr)n, IntPtr.Zero, IntPtr.Zero)) throw new Win32Exception(); };
             add(0x20009, security, IntPtr.Size * 2 + 8);
-            var both = network == null ? new[] { job } : new[] { network.DangerousGetHandle(), job }; IntPtr jobs = room(IntPtr.Size * both.Length); for (int i = 0; i < both.Length; i++) Marshal.WriteIntPtr(jobs, i * IntPtr.Size, both[i]); add(0x2000D, jobs, IntPtr.Size * both.Length);
+            var both = network == null || (Without & 1) != 0 ? new[] { job } : new[] { network.DangerousGetHandle(), job }; IntPtr jobs = room(IntPtr.Size * both.Length); for (int i = 0; i < both.Length; i++) Marshal.WriteIntPtr(jobs, i * IntPtr.Size, both[i]); add(0x2000D, jobs, IntPtr.Size * both.Length);
             if (bare) { IntPtr one = room(4); Marshal.WriteInt32(one, 1); add(0x2000F, one, 4); }
             var si = new StartupInfoEx(); si.cb = Marshal.SizeOf(typeof(StartupInfoEx)); si.list = list;
             if (console != IntPtr.Zero) { add(0x20016, console, IntPtr.Size); si.flags = 0x100; }
@@ -58,7 +58,7 @@ class Sandbox {
             }
             IntPtr block = Marshal.StringToHGlobalUni(string.Concat(environment.OrderBy(e => e.Key, StringComparer.OrdinalIgnoreCase).Select(e => e.Key + "=" + e.Value + "\0")) + "\0"); keep.Add(block);
             ProcessInformation p;
-            using (var account = Token()) if (!CreateProcessAsUser(account, null, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, console == IntPtr.Zero, 0x80000 | 0x400 | (console == IntPtr.Zero ? 0x08000000 : 0), block, folder, ref si, out p)) throw new Win32Exception();
+            using (var account = (Without & 2) != 0 ? Mine_() : Token()) if (!CreateProcessAsUser(account, null, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, console == IntPtr.Zero, 0x80000 | 0x400 | (console == IntPtr.Zero ? 0x08000000 : 0), block, folder, ref si, out p)) throw new Win32Exception();
             CloseHandle(p.thread); Share();
             return new Started { Process = new SafeFileHandle(p.process, true), Job = new SafeFileHandle(job, true) };
         } catch { CloseHandle(job); throw; } finally { DeleteProcThreadAttributeList(list); foreach (var k in keep) Marshal.FreeHGlobal(k); }
@@ -77,6 +77,8 @@ class Sandbox {
     public static SecurityIdentifier Mark(SecurityIdentifier sid) { return new SecurityIdentifier("S-1-9-" + string.Join("-", sid.Value.Split('-').Skip(4).Take(4))); }
     /// Your account without its privileges, and restricted: it may only do what one of these may do as well, your account, its groups or
     /// the mark. That changes nothing by itself, but now what is refused to the mark is refused to these programs.
+    static SafeFileHandle Mine_() { SafeFileHandle mine; if (!OpenProcessToken(GetCurrentProcess(), 0x8B, out mine)) throw new Win32Exception(); return mine; }
+    public static int Without;
     SafeFileHandle Token() {
         SafeFileHandle mine, made; if (!OpenProcessToken(GetCurrentProcess(), 0x8B, out mine)) throw new Win32Exception();
         using (mine) {

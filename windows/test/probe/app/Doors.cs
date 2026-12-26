@@ -27,7 +27,7 @@ static class Doors {
         SecurityIdentifier sid; if (a.Length != 2 || (a[0] != "open" && a[0] != "close") || !a[1].StartsWith("S-1-15-2-", StringComparison.Ordinal) || a[1].Split('-').Length != 11) return 2;
         bool open = a[0] == "open"; sid = new SecurityIdentifier(a[1]); Directory.CreateDirectory(Safe); bool bad = false;
         using (var log = new StreamWriter(Log)) {
-            Say = s => { log.WriteLine(s); }; Action<string, Action> step = (what, act) => { try { act(); log.WriteLine(what + ": done"); } catch (Exception e) { log.WriteLine(what + ": " + e); bad = true; } };
+            Say = s => { log.WriteLine(s); }; Action<string, Action> step = (what, act) => { var time = Stopwatch.StartNew(); try { act(); log.WriteLine(what + ", " + time.ElapsedMilliseconds / 1000 + " s: done"); } catch (Exception e) { log.WriteLine(what + ": " + e); bad = true; } };
             step("settings", () => { if (Registry(sid, open) == 0 && open && !Readable(sid)) throw new Exception("none could be changed"); }); step("folders", () => { Folders(sid, open); Tools(sid, open); });
             if (!open) { step("network", () => Network.Remove(sid)); step("services", () => Ports.Shut(Sandbox.Mark(sid), false)); }
             int left = 0; step("list", () => { using (var k = Microsoft.Win32.Registry.LocalMachine.CreateSubKey(Known)) { if (open) k.SetValue(sid.Value, ""); else k.DeleteValue(sid.Value, false); left = k.ValueCount; } });
@@ -88,7 +88,7 @@ static class Doors {
     [DllImport("advapi32.dll")] static extern int RegSetKeySecurity(SafeRegistryHandle key, int what, byte[] sd);
     public static int Registry(SecurityIdentifier sid, bool open) {
         Privilege("SeRestorePrivilege"); Privilege("SeBackupPrivilege"); int n = 0;
-        foreach (string s in Settings) n += Key(s.TrimEnd('*').TrimEnd('\\'), s.EndsWith("*"), sid, open);
+        foreach (string s in Settings) { var time = Stopwatch.StartNew(); int one = Key(s.TrimEnd('*').TrimEnd('\\'), s.EndsWith("*"), sid, open); n += one; if (time.ElapsedMilliseconds > 2000) Say(s + ": " + one + " settings in " + time.ElapsedMilliseconds / 1000 + " s"); }
         return n + Close(sid, open);
     }
     static int Close(SecurityIdentifier sid, bool on) { return Shut.Sum(s => Key(s, true, Sandbox.Mark(sid), on, true)); }
