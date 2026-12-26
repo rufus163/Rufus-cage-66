@@ -18,8 +18,9 @@ static class Network {
         var about = new byte[540]; Guid.NewGuid().ToByteArray().CopyTo(about, 0); Encoding.Unicode.GetBytes("Claude Cage, native commands").CopyTo(about, 20);        // identity, its number once made, description
         Doors.Privilege("SeCreatePermanentPrivilege"); Check(CreateCompartment(about)); int number = BitConverter.ToInt32(about, 16);
         try {
-            // whoever is signed in may start programs in it (1) and ask about it (4), administrators may remove it
-            using (var name = new NtName(@"\BaseNamedObjects\" + Name(sid).Substring(7), IntPtr.Zero, "O:SYD:P(A;;0x1F003F;;;SY)(A;;0x1F003F;;;BA)(A;;0x20005;;;AU)", 0x10)) {
+            // Whoever is signed in may start programs in it (1) and ask about it (4), administrators may remove it. ML: what SYSTEM makes
+            // is for SYSTEM alone unless it says otherwise; this says ordinary programs (medium), so not those in a sandbox.
+            using (var name = new NtName(@"\BaseNamedObjects\" + Name(sid).Substring(7), IntPtr.Zero, "O:SYD:P(A;;0x1F003F;;;SY)(A;;0x1F003F;;;BA)(A;;0x20005;;;AU)S:(ML;;NW;;;ME)", 0x10)) {
                 Job h; int rc = NtCreateJobObject(out h, All, name.At); if (rc != 0) throw new Win32Exception(RtlNtStatusToDosError(rc));
                 using (h) Check(SetJobCompartmentId(h, number));
             }

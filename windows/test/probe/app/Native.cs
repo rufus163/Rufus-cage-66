@@ -112,8 +112,9 @@ class Native {
     }
 
     void Net() {        // inside.exe net, started again should it ever end
-        for (int pause = 2; !over; pause = Math.Min(60, pause * 2)) {
+        for (int pause = 1; !over; pause = Math.Min(60, pause * 2)) {
             try {
+                Doors.Again();          // what does not outlast a restart, should it not be there
                 using (var to = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.Inheritable)) using (var from = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable))
                 using (net = Launch(box, p, new SafeHandle[] { to.ClientSafePipeHandle, from.ClientSafePipeHandle, from.ClientSafePipeHandle }, IntPtr.Zero, "net", way.ToString())) {
                     to.DisposeLocalCopyOfClientHandle(); from.DisposeLocalCopyOfClientHandle();
@@ -121,7 +122,7 @@ class Native {
                     r.Ready = () => { through = r; pause = 1; keeper.SayReady(); };
                     r.Run().Wait(); through = null; net.Kill();
                 }
-            } catch (Exception e) { log(e.ToString()); }
+            } catch (Problem e) { if (pause > 4) log(e.Message); } catch (Exception e) { log(e.ToString()); }
             if (!over) Thread.Sleep(pause * 1000);
         }
     }

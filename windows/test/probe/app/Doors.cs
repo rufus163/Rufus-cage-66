@@ -21,7 +21,7 @@ static class Doors {
 
     public static int Do(string[] a) {
         if (a.Length == 1 && a[0] == "again") {
-            using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(Known)) if (k != null) foreach (string id in k.GetValueNames()) try { var one = new SecurityIdentifier(id); Close(one, true); Devices(one); Network.Make(one); } catch (Exception e) { File.WriteAllText(Path.Combine(Safe, "again.txt"), DateTime.Now + " " + e); }
+            using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(Known)) if (k != null) foreach (string id in k.GetValueNames()) try { var one = new SecurityIdentifier(id); Close(one, true); Devices(one); Network.Make(one); Ports.Shut(Sandbox.Mark(one), true); } catch (Exception e) { File.WriteAllText(Path.Combine(Safe, "again.txt"), DateTime.Now + " " + e); }
             return 0;
         }
         SecurityIdentifier sid; if (a.Length != 2 || (a[0] != "open" && a[0] != "close") || !a[1].StartsWith("S-1-15-2-", StringComparison.Ordinal) || a[1].Split('-').Length != 11) return 2;
@@ -29,7 +29,7 @@ static class Doors {
         using (var log = new StreamWriter(Log)) {
             Say = s => { log.WriteLine(s); }; Action<string, Action> step = (what, act) => { try { act(); log.WriteLine(what + ": done"); } catch (Exception e) { log.WriteLine(what + ": " + e); bad = true; } };
             step("settings", () => { if (Registry(sid, open) == 0 && open && !Readable(sid)) throw new Exception("none could be changed"); }); step("folders", () => { Folders(sid, open); Tools(sid, open); });
-            if (!open) step("network", () => Network.Remove(sid));
+            if (!open) { step("network", () => Network.Remove(sid)); step("services", () => Ports.Shut(Sandbox.Mark(sid), false)); }
             int left = 0; step("list", () => { using (var k = Microsoft.Win32.Registry.LocalMachine.CreateSubKey(Known)) { if (open) k.SetValue(sid.Value, ""); else k.DeleteValue(sid.Value, false); left = k.ValueCount; } });
             string copy = Path.Combine(Safe, "goldcage.exe");
             if (open) {
@@ -50,8 +50,10 @@ static class Doors {
         if (!open && !bad && !File.Exists(Path.Combine(Safe, "goldcage.exe"))) Directory.Delete(Safe, true);
         return bad ? 1 : 0;
     }
-    /// When anyone signs in, as SYSTEM, and also on battery, which is not what schtasks.exe does by itself.
-    const string Plan = "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\n<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\"><Triggers><LogonTrigger /></Triggers>"
+    /// When anyone signs in, as SYSTEM, and also on battery, which is not what schtasks.exe does by itself. Everyone may start it (GX):
+    /// it takes no orders, and does nothing but this.
+    public static void Again() { Run.Get(Run.Info(Run.System32("schtasks.exe"), "/run", "/tn", Task)); }
+    const string Plan = "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\n<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\"><RegistrationInfo><SecurityDescriptor>D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;GRGX;;;AU)</SecurityDescriptor></RegistrationInfo><Triggers><LogonTrigger /></Triggers>"
         + "<Principals><Principal id=\"A\"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals><Settings><MultipleInstancesPolicy>Queue</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>"
         + "<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><StartWhenAvailable>true</StartWhenAvailable><ExecutionTimeLimit>PT5M</ExecutionTimeLimit><Priority>4</Priority></Settings><Actions Context=\"A\"><Exec><Command>{0}</Command><Arguments>doors again</Arguments></Exec></Actions></Task>";
     static bool Readable(SecurityIdentifier sid) { using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(Settings[0].TrimEnd('*', '\\'))) return k.GetAccessControl().GetSecurityDescriptorSddlForm(AccessControlSections.Access).Contains(sid.Value); }

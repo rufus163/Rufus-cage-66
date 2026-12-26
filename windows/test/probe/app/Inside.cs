@@ -25,6 +25,7 @@ static class Inside {
         if (a.Length == 1 && a[0] == "search") return Search(Console.In.ReadToEnd().Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries));
         if (a.Length == 1 && a[0] == "clipboard") { if (!OpenClipboard(IntPtr.Zero)) return 1; bool some = EnumClipboardFormats(0) != 0; CloseClipboard(); return some ? 0 : 1; }
         if (a.Length == 3 && a[0] == "reach") { foreach (string to in a[2].Split(',')) Reach(to, int.Parse(a[1])); Console.WriteLine("tried"); return 0; }
+        if (a.Length == 1 && a[0] == "services") { foreach (string s in new[] { "DNSResolver", "dhcpcsvc", "dhcpcsvc6", "nlaapi" }) { int rc = Answers(s); if (rc != Refused && rc != Missing) Console.WriteLine("REACHED " + s + ": " + rc.ToString("x")); } Console.WriteLine("tried"); return 0; }
         if (a.Length == 1 && a[0] == "cores") { Console.WriteLine(Environment.ProcessorCount); return 0; }
         return 2;
     }
@@ -40,12 +41,18 @@ static class Inside {
     static SocketError Connect(IPAddress to, int port) {
         using (var s = new Socket(to.AddressFamily, SocketType.Stream, ProtocolType.Tcp)) try { var t = s.BeginConnect(to, port, null, null); if (!t.AsyncWaitHandle.WaitOne(1500)) return SocketError.TimedOut; s.EndConnect(t); return SocketError.Success; } catch (SocketException e) { return e.SocketErrorCode; }
     }
-    /// The rules that keep these commands off every network (Network.cs) refuse 127.0.0.2 as well, so that shows whether they are there.
-    /// This is the network of the sandbox's own (see Network.cs), and what Windows has written down about yours cannot be read.
-    static bool Walled() {
-        try { using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters")) return false; } catch (System.Security.SecurityException) { return GetCurrentThreadCompartmentId() > 1; }
+    /// This is the network of the sandbox's own (see Network.cs), and Windows' DNS service does not answer here (see Ports.cs): it would
+    /// put questions to the real one.
+    static bool Walled() { return GetCurrentThreadCompartmentId() > 1 && Answers("DNSResolver") == Refused; }
+    const int Refused = unchecked((int)0xC0000022), Missing = unchecked((int)0xC0000034);
+    static int Answers(string port) {
+        string name = @"\RPC Control\" + port; IntPtr text = Marshal.StringToHGlobalUni(name), about = Marshal.AllocHGlobal(16), h; Marshal.WriteInt64(about, 0); Marshal.WriteInt16(about, (short)(name.Length * 2)); Marshal.WriteInt16(about, 2, (short)(name.Length * 2 + 2)); Marshal.WriteIntPtr(about, 8, text);
+        var message = new byte[1024]; message[2] = 40; int length = 1024; long wait = -20000000; int rc = NtAlpcConnectPort(out h, about, IntPtr.Zero, IntPtr.Zero, 0x20000, IntPtr.Zero, message, ref length, IntPtr.Zero, IntPtr.Zero, ref wait);
+        if (rc == 0) NtClose(h); Marshal.FreeHGlobal(text); Marshal.FreeHGlobal(about); return rc;
     }
     [DllImport("iphlpapi.dll")] static extern int GetCurrentThreadCompartmentId();
+    [DllImport("ntdll.dll")] static extern int NtAlpcConnectPort(out IntPtr h, IntPtr name, IntPtr attributes, IntPtr port, int flags, IntPtr who, byte[] message, ref int length, IntPtr a, IntPtr b, ref long wait);
+    [DllImport("ntdll.dll")] static extern int NtClose(IntPtr h);
 
     [DllImport("user32.dll")] static extern bool OpenClipboard(IntPtr window);
     [DllImport("user32.dll")] static extern int EnumClipboardFormats(int after);
