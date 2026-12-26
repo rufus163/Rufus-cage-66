@@ -66,6 +66,7 @@ class Native {
         e["ALL_PROXY"] = "socks5h://127.0.0.1:" + port; e["NO_PROXY"] = "localhost,127.0.0.1,::1";
         string shims = Path.Combine(Doors.Safe, "shims"); e["PYTHONPATH"] = shims;       // what "localhost" is, which Windows does not tell these programs
         e["JAVA_TOOL_OPTIONS"] = "\"-Djdk.net.hosts.file=" + Path.Combine(shims, "hosts") + "\" -Djava.net.preferIPv4Stack=true -Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=" + port + " -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=" + port;
+        e["JDK_JAVA_OPTIONS"] = "\"-Djava.security.properties=" + Path.Combine(shims, "java.security").Replace('\\', '/') + "\"";     // read from Java 9 on, as the names in it are
         e["NODE_OPTIONS"] = "--require=\"" + Path.Combine(shims, "node-shim.cjs").Replace('\\', '/') + "\""; e["NODE_USE_ENV_PROXY"] = "1"; e["DOTNET_STARTUP_HOOKS"] = Path.Combine(Doors.Safe, "dotnet-shim.dll"); e["CLAUDE_CAGE_USER"] = OwnSettings(p);
         e["GIT_CONFIG_COUNT"] = "1"; e["GIT_CONFIG_KEY_0"] = "http.sslBackend"; e["GIT_CONFIG_VALUE_0"] = "openssl";       // it brings its own list of certificates, as Windows' needs more than the sandbox may do
         if (File.Exists(Path.Combine(p["WORKSPACE"], ".windows", "certificates.pem"))) e["SSL_CERT_FILE"] = @"W:\.windows\certificates.pem";      // the desktop's list, for the same reason: Python and others with an OpenSSL

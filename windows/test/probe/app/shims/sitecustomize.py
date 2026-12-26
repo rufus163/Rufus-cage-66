@@ -116,7 +116,7 @@ def _wrap_mkdir(real):
 # Where a path really leads, past links. Windows does not name the drive in here, as the same answer gives away the numbers of the drives.
 # It does say which of its devices it is, so what W: and C: are on the way there tells which drive is meant.
 def _wrap_final(real):
-    drives = {}
+    drives, busy = {}, []
 
     def device(path):
         import ctypes
@@ -141,9 +141,13 @@ def _wrap_final(real):
         try:
             return real(path)
         except PermissionError as refused:
-            if refused.winerror != 5:
+            if refused.winerror != 5 or busy:       # busy: ctypes asks this too while it is loaded
                 raise
-            where = device(path)
+            busy.append(path)
+            try:
+                where = device(path)
+            finally:
+                busy.clear()
             if not drives:
                 system = os.environ.get("SystemRoot", "C:\\Windows")
                 for drive, known in (("W:", "W:\\"), (system[:2], system)):       # W: first, as it is a folder on another
