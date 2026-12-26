@@ -21,12 +21,12 @@ jobs:
       - uses: actions/checkout@v5
       - run: |
           $csc = "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe"; $d = "$env:RUNNER_TEMP\cage"; mkdir "$d\sandbox\bin" | Out-Null
-          $src = 'Tools','Relay','Engine','Goldcage','Sandbox','Native','NativeCommands','Doors','Network','Ports' | % { "windows\app\$_.cs" }
+          $src = 'Tools','Relay','Engine','Goldcage','Sandbox','Native','NativeCommands','Doors','Network','Ports' | % { "windows\test\probe\app\$_.cs" }
           & $csc /nologo /codepage:65001 /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Management.dll "/out:$d\goldcage.exe" $src
-          & $csc /nologo "/out:$d\sandbox\inside.exe" windows\app\Inside.cs windows\app\Relay.cs
-          & $csc /nologo "/out:$d\sandbox\bin\powershell.exe" windows\app\PowerShell.cs windows\app\Shims.cs
-          & $csc /nologo /target:library "/out:$d\sandbox\dotnet-shim.dll" windows\app\Shims.cs
-          copy windows\app\node-shim.cjs "$d\sandbox\"
+          & $csc /nologo "/out:$d\sandbox\inside.exe" windows\test\probe\app\Inside.cs windows\test\probe\app\Relay.cs
+          & $csc /nologo "/out:$d\sandbox\bin\powershell.exe" windows\test\probe\app\PowerShell.cs windows\test\probe\app\Shims.cs
+          & $csc /nologo /target:library "/out:$d\sandbox\dotnet-shim.dll" windows\test\probe\app\Shims.cs
+          copy windows\test\probe\app\node-shim.cjs "$d\sandbox\"
           foreach ($way in 'open', 'open', 'close') {
             $t = Measure-Command { & "$d\goldcage.exe" doors $way S-1-15-2-11-22-33-44-55-66-77 | Out-Default }; "== $way : $LASTEXITCODE in $([int]$t.TotalSeconds) s"
             Get-Content 'C:\Program Files\Claude Cage\log.txt', 'C:\Program Files\Claude Cage\again.txt' -ErrorAction SilentlyContinue | Select-Object -First 60

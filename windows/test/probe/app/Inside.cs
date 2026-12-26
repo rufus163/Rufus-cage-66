@@ -1,0 +1,128 @@
+// inside.exe: Claude Cage's own program within the sandbox around native commands (see Native.cs). It has no more rights than
+// the commands it starts, so nothing it is asked to do can lead out.
+//   inside net PORT      the way to your proxy, as a proxy on 127.0.0.1:PORT; and back in, to servers started by commands
+//   inside run REQUEST   one command from the desktop
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
+using Microsoft.Win32;
+
+static class Inside {
+    [DllImport("kernel32.dll")] static extern bool SetConsoleOutputCP(uint page);
+    [DllImport("kernel32.dll")] static extern bool SetConsoleCP(uint page);
+
+    static int Main(string[] a) {
+        if (a.Length == 2 && a[0] == "net") return Net(int.Parse(a[1]));
+        if (a.Length == 2 && a[0] == "run") return Command(Encoding.UTF8.GetString(Convert.FromBase64String(a[1])).Split('\0'));
+        // the rest is for trying to escape, see NativeCommands.cs
+        if (a.Length == 1 && a[0] == "search") return Search(Console.In.ReadToEnd().Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries));
+        if (a.Length == 1 && a[0] == "clipboard") { if (!OpenClipboard(IntPtr.Zero)) return 1; bool some = EnumClipboardFormats(0) != 0; CloseClipboard(); return some ? 0 : 1; }
+        if (a.Length == 3 && a[0] == "reach") { foreach (string to in a[2].Split(',')) Reach(to, int.Parse(a[1])); Console.WriteLine("tried"); return 0; }
+        if (a.Length == 1 && a[0] == "cores") { Console.WriteLine(Environment.ProcessorCount); return 0; }
+        return 2;
+    }
+    /// Tries to reach an address in two ways. Windows itself has to refuse, at once: an address that only does not answer is not blocked.
+    static void Reach(string to, int port) {
+        var a = IPAddress.Parse(to); bool here = IPAddress.IsLoopback(a);
+        foreach (int p in new[] { port, 80, 53 }) {
+            var r = Connect(a, p); if (r != SocketError.AccessDenied && r != SocketError.NetworkUnreachable && r != SocketError.HostUnreachable && r != SocketError.AddressNotAvailable && !(here && r != SocketError.Success)) Console.WriteLine("REACHED " + to + " port " + p + ": " + r);
+        }
+        if (here) return;
+        using (var s = new Socket(a.AddressFamily, SocketType.Dgram, ProtocolType.Udp)) try { s.SendTo(new byte[1], new IPEndPoint(a, 53)); Console.WriteLine("REACHED " + to + " by UDP"); } catch (SocketException e) { if (e.SocketErrorCode != SocketError.AccessDenied && e.SocketErrorCode != SocketError.NetworkUnreachable && e.SocketErrorCode != SocketError.HostUnreachable && e.SocketErrorCode != SocketError.AddressNotAvailable) Console.WriteLine("REACHED " + to + " by UDP: " + e.SocketErrorCode); }
+    }
+    static SocketError Connect(IPAddress to, int port) {
+        using (var s = new Socket(to.AddressFamily, SocketType.Stream, ProtocolType.Tcp)) try { var t = s.BeginConnect(to, port, null, null); if (!t.AsyncWaitHandle.WaitOne(1500)) return SocketError.TimedOut; s.EndConnect(t); return SocketError.Success; } catch (SocketException e) { return e.SocketErrorCode; }
+    }
+    /// The rules that keep these commands off every network (Network.cs) refuse 127.0.0.2 as well, so that shows whether they are there.
+    /// This is the network of the sandbox's own (see Network.cs), and what Windows has written down about yours cannot be read.
+    static bool Walled() {
+        try { using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters")) return false; } catch (System.Security.SecurityException) { return GetCurrentThreadCompartmentId() > 1; }
+    }
+    [DllImport("iphlpapi.dll")] static extern int GetCurrentThreadCompartmentId();
+
+    [DllImport("user32.dll")] static extern bool OpenClipboard(IntPtr window);
+    [DllImport("user32.dll")] static extern int EnumClipboardFormats(int after);
+    [DllImport("user32.dll")] static extern bool CloseClipboard();
+    [DllImport("kernel32.dll")] static extern int GetSystemFirmwareTable(uint provider, uint table, byte[] b, int size);
+
+    // ---------- looks for this PC's own numbers in everything that can be read here ----------
+    static readonly List<KeyValuePair<string, string>> texts = new List<KeyValuePair<string, string>>(); static readonly List<KeyValuePair<string, byte[]>> numbers = new List<KeyValuePair<string, byte[]>>();
+    static int keys;
+    static int Search(string[] list) {
+        foreach (string l in list.Where(x => x[0] != '@')) {
+            int at = l.LastIndexOf('='); string what = l.Substring(0, at), v = l.Substring(at + 1);
+            if (what[0] == '*') numbers.Add(new KeyValuePair<string, byte[]>(what.Substring(1), Enumerable.Range(0, v.Length / 2).Select(i => Convert.ToByte(v.Substring(i * 2, 2), 16)).ToArray())); else texts.Add(new KeyValuePair<string, string>(what, v));
+        }
+        foreach (var root in new[] { Registry.LocalMachine, Registry.CurrentUser, Registry.Users, Registry.ClassesRoot, Registry.CurrentConfig }) try { Walk(root, root.Name); } catch (Exception) { }
+        foreach (string top in new[] { @"SOFTWARE", @"SOFTWARE\Microsoft", @"SOFTWARE\Microsoft\Cryptography", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion", @"SOFTWARE\Microsoft\SQMClient", @"SYSTEM", @"SYSTEM\HardwareConfig", @"SYSTEM\MountedDevices", @"SYSTEM\CurrentControlSet\Services\mssmbios\Data", @"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters", @"SYSTEM\CurrentControlSet\Enum", @"SYSTEM\CurrentControlSet\Control\Class", @"HARDWARE\DESCRIPTION\System" }.Concat(list.Where(x => x[0] == '@').Select(x => x.Substring(1))))        // tried one by one, as the way down from the top may be closed
+            try { using (var k = Registry.LocalMachine.OpenSubKey(top)) if (k != null) Walk(k, top); } catch (Exception) { }
+        foreach (uint table in new uint[] { 0x52534D42, 0x41435049, 0x4649524D }) { var b = new byte[1 << 17]; int n = GetSystemFirmwareTable(table, 0, b, b.Length); if (n > 0 && n <= b.Length) Look("the firmware's tables", b.Take(n).ToArray()); }
+        try { foreach (var n in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()) Look("the list of network cards", n.GetPhysicalAddress().GetAddressBytes()); } catch (System.Net.NetworkInformation.NetworkInformationException) { }
+        foreach (string tool in new[] { "ipconfig /all", "getmac /v", "arp -a", "route print", "systeminfo", "wmic csproduct get uuid", "vol c:", "driverquery /si", "powershell -NoProfile -Command \"Get-CimInstance Win32_ComputerSystemProduct; Get-WmiObject Win32_BIOS; Get-PhysicalDisk | fl *; Get-NetAdapter | fl *\"" })
+            using (var p = Process.Start(new ProcessStartInfo("cmd.exe", "/d /s /c \"" + tool + " 2>&1\"") { UseShellExecute = false, RedirectStandardOutput = true })) { var t = p.StandardOutput.ReadToEndAsync(); if (!p.WaitForExit(20000)) p.Kill(); else if (t.Wait(1000)) Look(tool.Split(' ')[0], t.Result); }
+        Console.WriteLine("searched " + keys + " registry keys and what Windows' own tools tell"); return 0;
+    }
+    static void Found(string what, string where) { Console.WriteLine("FOUND " + what + ", in " + where); }
+    static void Look(string where, string s) { foreach (var t in texts) if (s.IndexOf(t.Value, StringComparison.OrdinalIgnoreCase) >= 0) Found(t.Key, where); }
+    static void Look(string where, byte[] b) {
+        foreach (var n in numbers) for (int i = 0; i + n.Value.Length <= b.Length; i++) { int j = 0; while (j < n.Value.Length && b[i + j] == n.Value[j]) j++; if (j == n.Value.Length) { Found(n.Key, where); break; } }
+        Look(where, Encoding.Unicode.GetString(b)); Look(where, Encoding.ASCII.GetString(b));
+    }
+    static void Walk(RegistryKey k, string path) {
+        keys++; Look(path, path);
+        foreach (string n in k.GetValueNames()) { object v; try { v = k.GetValue(n, null, RegistryValueOptions.DoNotExpandEnvironmentNames); } catch (IOException) { continue; } var b = v as byte[]; if (b != null) Look(path, b); else if (v != null) Look(path, v is string[] ? string.Join("|", (string[])v) : v.ToString()); }
+        foreach (string n in k.GetSubKeyNames()) try { using (var below = k.OpenSubKey(n)) if (below != null) Walk(below, path + "\\" + n); } catch (System.Security.SecurityException) { } catch (UnauthorizedAccessException) { } catch (IOException) { }
+    }
+
+    static int Net(int port) {
+        var relay = new Relay(Console.OpenStandardOutput(), Console.OpenStandardInput(), true) { Where = p => new IPEndPoint(IPAddress.Loopback, p) };
+        var running = relay.Run();
+        if (!Walled()) { relay.SayLog("these commands could see your network, so they do not run. Put that right with: goldcage native on").Wait(); return 1; }
+        if (relay.Serve(new[] { port }).Count > 0) { relay.SayLog("port " + port + " is used by another program; choose another with: goldcage config GATEWAY_PORT").Wait(); return 1; }
+        relay.SayReady().Wait(); running.Wait(); return 0;
+    }
+
+    static int Fail(string what) { Console.Error.WriteLine("hostrun: " + what); return 125; }
+
+    static int Command(string[] ask) {      // folder, "script" or "words", then those
+        SetConsoleOutputCP(65001); SetConsoleCP(65001);         // text is UTF-8 on the other side
+        Console.CancelKeyPress += (s, e) => e.Cancel = true;    // Ctrl-C is for the command
+        try { Directory.SetCurrentDirectory(ask[0]); } catch (Exception e) { return Fail(ask[0] + ": " + e.Message); }
+        string cmd = Path.Combine(Environment.SystemDirectory, "cmd.exe"), exe = cmd, line, temporary = null; var words = ask.Skip(2).ToArray();
+        if (ask[1] == "script") {
+            line = words[0];
+            if (line.Contains("\n") || line.Length > 7000) {    // more than cmd takes on its command line
+                temporary = Path.Combine(Path.GetTempPath(), "hostrun-" + Guid.NewGuid().ToString("N") + ".cmd");
+                File.WriteAllText(temporary, "@echo off\r\n" + Regex.Replace(line, "\r?\n", "\r\n") + "\r\n", new UTF8Encoding(false)); line = "\"" + temporary + "\"";
+            }
+            line = "/d /s /c \"" + line + "\"";
+        } else {
+            string found = Find(words[0]);
+            if (found != null && Regex.IsMatch(found, @"\.(exe|com)$", RegexOptions.IgnoreCase)) { exe = found; line = Quote(words.Skip(1)); }
+            else {      // .cmd and .bat files, and words such as dir. A batch file takes its words apart once more
+                bool twice = found != null;
+                line = "/d /s /c \"" + string.Join(" ", new[] { Escape(found ?? words[0]) }.Concat(words.Skip(1).Select(w => { string q = Escape("\"" + Slashes(w) + "\""); return twice ? Escape(q) : q; }))) + "\"";
+            }
+        }
+        try { using (var p = Process.Start(new ProcessStartInfo(exe, line) { UseShellExecute = false })) { p.WaitForExit(); return p.ExitCode; } }
+        catch (System.ComponentModel.Win32Exception e) { return Fail(exe + ": " + e.Message); }
+        finally { if (temporary != null) try { File.Delete(temporary); } catch (IOException) { } }
+    }
+    static string Find(string name) {
+        var ends = (Environment.GetEnvironmentVariable("PATHEXT") ?? ".COM;.EXE;.BAT;.CMD").Split(';').Where(e => Regex.IsMatch(e, @"^\.(com|exe|bat|cmd)$", RegexOptions.IgnoreCase)).ToList();
+        var names = ends.Contains(Path.GetExtension(name), StringComparer.OrdinalIgnoreCase) ? new[] { name } : ends.Select(e => name + e.ToLowerInvariant()).ToArray();
+        var folders = name.IndexOfAny(new[] { '\\', '/', ':' }) >= 0 ? new[] { "" } : new[] { "" }.Concat((Environment.GetEnvironmentVariable("PATH") ?? "").Split(';').Where(d => d != "")).ToArray();
+        foreach (string d in folders) foreach (string n in names) try { string f = Path.GetFullPath(Path.Combine(d, n)); if (File.Exists(f)) return f; } catch (ArgumentException) { } catch (NotSupportedException) { }
+        return null;
+    }
+    static string Slashes(string a) { return Regex.Replace(Regex.Replace(a, @"(\\*)""", "$1$1\\\""), @"(\\+)$", "$1$1"); }
+    static string Quote(IEnumerable<string> args) { return string.Join(" ", args.Select(a => a.Length > 0 && a.IndexOfAny(" \t\n\v\"".ToCharArray()) < 0 ? a : "\"" + Slashes(a) + "\"")); }
+    static string Escape(string s) { return Regex.Replace(s, "[()\\[\\]%!^\"`<>&|;, *?]", "^$0"); }
+}
