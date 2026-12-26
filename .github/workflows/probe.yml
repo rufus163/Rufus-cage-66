@@ -16,13 +16,14 @@ jobs:
           & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:library /out:$env:RUNNER_TEMP\hook.dll windows\test\probe\shim\Shims.cs
           & "$env:RUNNER_TEMP\probe.exe" "$env:RUNNER_TEMP\inside.exe"; exit 0
   native:
-    strategy: { fail-fast: false, matrix: { part: [ admin ] } }
-    runs-on: windows-2025
+    strategy: { fail-fast: false, matrix: { part: [ admin, user ] } }
+    runs-on: windows-11-arm
     timeout-minutes: 14
     env: { GOLDCAGE_ALLOW_ADMIN: '1', ONLY: '1' }
     steps:
       - uses: actions/checkout@v5
       - run: |
+          (Get-CimInstance Win32_OperatingSystem).Caption + ' ' + [Environment]::OSVersion.Version + ' ' + $env:PROCESSOR_ARCHITECTURE; Get-Service seclogon | Format-Table Name, Status, StartType
           $csc = "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe"; $d = "$env:RUNNER_TEMP\cage"; $a = "windows\test\probe\app"; mkdir "$d\sandbox\bin", "$d\sandbox\shims" | Out-Null
           Start-Process python -ArgumentList "windows\test\proxy.py 1080 $env:RUNNER_TEMP\proxy.log" -WindowStyle Hidden
           $src = 'Tools','Relay','Engine','Goldcage','Sandbox','Native','NativeCommands','Doors','Network','Ports' | % { "$a\$_.cs" }

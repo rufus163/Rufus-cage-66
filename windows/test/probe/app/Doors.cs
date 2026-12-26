@@ -9,6 +9,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
+using System.Security.Cryptography.X509Certificates;
 using System.Security.Principal;
 using Microsoft.Win32.SafeHandles;
 
@@ -98,8 +99,16 @@ static class Doors {
         return n + Close(sid, open);
     }
     static int Close(SecurityIdentifier sid, bool on) { return Shut.Sum(s => Key(s, true, sid, on, true)); }
-    /// This PC's name, as a word of its own.
-    static bool Tells(byte[] b) { return new[] { System.Text.Encoding.ASCII, System.Text.Encoding.Unicode }.Any(e => Enumerable.Range(0, 2).Any(i => System.Text.RegularExpressions.Regex.IsMatch(e.GetString(b, i, b.Length - i), "(?<![a-z0-9])" + System.Text.RegularExpressions.Regex.Escape(Environment.MachineName) + "(?![a-z0-9])", System.Text.RegularExpressions.RegexOptions.IgnoreCase))); }
+    /// Whether a certificate has this PC's name in it. Windows keeps it as a row of parts: a number, 4 bytes, a length, the part.
+    static bool Tells(byte[] b) {
+        string all = "";
+        for (int at = 0, n; at + 12 <= b.Length; at += 12 + n) {
+            int what = BitConverter.ToInt32(b, at); n = BitConverter.ToInt32(b, at + 8); if (n < 0 || n > b.Length - at - 12) break;
+            if (what == 11) all += System.Text.Encoding.Unicode.GetString(b, at + 12, n) + "\n";       // the name shown for it
+            if (what == 32) try { var c = new X509Certificate2(b.Skip(at + 12).Take(n).ToArray()); all += c.Subject + "\n" + c.Issuer + "\n" + string.Join("\n", c.Extensions.Cast<X509Extension>().Where(x => x.Oid.Value == "2.5.29.17").Select(x => x.Format(false))) + "\n"; } catch (System.Security.Cryptography.CryptographicException) { }
+        }
+        return System.Text.RegularExpressions.Regex.IsMatch(all, @"(?<!\w)" + System.Text.RegularExpressions.Regex.Escape(Environment.MachineName) + @"(?!\w)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    }
     public static int Key(string path, bool below, SecurityIdentifier sid, bool open, bool shut = false) {
         if (shut && Settings.Any(s => path.Equals(s.TrimEnd('*').TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))) return 0;
         SafeRegistryHandle k; if (RegOpenKeyEx((IntPtr)unchecked((int)0x80000002), path, 4, 0x60119, out k) != 0) return 0;     // as a backup program: some keys belong to Windows' installer

@@ -160,7 +160,7 @@ static class Session {
         foreach (var x in System.Diagnostics.Process.GetProcessesByName("goldcage")) using (x) {
             System.Threading.EventWaitHandle answer; try { if (!System.Threading.EventWaitHandle.TryOpenExisting(Question(sid, x.Id), EventWaitHandleRights.ReadPermissions | EventWaitHandleRights.Modify, out answer)) continue; } catch (UnauthorizedAccessException) { continue; }
             using (answer) {
-                SafeFileHandle token; if (!OpenProcessToken(x.Handle, 0x8A, out token)) throw new Win32Exception();
+                SafeFileHandle token; try { if (!OpenProcessToken(x.Handle, 0x8A, out token)) throw new Win32Exception(); } catch (InvalidOperationException) { continue; }       // it ended meanwhile
                 using (token) using (var who = new WindowsIdentity(token.DangerousGetHandle())) {
                     if (!answer.GetAccessControl().GetOwner(typeof(SecurityIdentifier)).Equals(who.Owner)) continue;
                     int rc = Write(token, Name(sid)); if (rc != 0) throw new Win32Exception(RtlNtStatusToDosError(rc)); answer.Set();
