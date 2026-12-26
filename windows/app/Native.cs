@@ -63,8 +63,10 @@ class Native {
         string port = p["GATEWAY_PORT"], proxy = "http://127.0.0.1:" + port;
         foreach (string n in new[] { "HTTP_PROXY", "HTTPS_PROXY" }) e[n] = proxy;
         e["ALL_PROXY"] = "socks5h://127.0.0.1:" + port; e["NO_PROXY"] = "localhost,127.0.0.1,::1";
-        e["JAVA_TOOL_OPTIONS"] = "-Djava.net.preferIPv4Stack=true -Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=" + port + " -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=" + port;
-        e["NODE_OPTIONS"] = "--require=\"" + Path.Combine(Doors.Safe, "node-shim.cjs").Replace('\\', '/') + "\""; e["NODE_USE_ENV_PROXY"] = "1"; e["DOTNET_STARTUP_HOOKS"] = Path.Combine(Doors.Safe, "dotnet-shim.dll"); e["CLAUDE_CAGE_USER"] = OwnSettings(p);
+        string shims = Path.Combine(Doors.Safe, "shims"); e["PYTHONPATH"] = shims;       // what "localhost" is, which Windows does not tell these programs
+        e["JAVA_TOOL_OPTIONS"] = "\"-Djdk.net.hosts.file=" + Path.Combine(shims, "hosts") + "\" -Djava.net.preferIPv4Stack=true -Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=" + port + " -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=" + port;
+        e["NODE_OPTIONS"] = "--require=\"" + Path.Combine(shims, "node-shim.cjs").Replace('\\', '/') + "\""; e["NODE_USE_ENV_PROXY"] = "1"; e["DOTNET_STARTUP_HOOKS"] = Path.Combine(Doors.Safe, "dotnet-shim.dll"); e["CLAUDE_CAGE_USER"] = OwnSettings(p);
+        string modules; e.TryGetValue("PSModulePath", out modules); e["PSModulePath"] = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\Modules") + ";" + modules;      // Windows' own first: PowerShell stops looking at the first folder it may not read
         e["PYTHONUTF8"] = "1"; e["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1"; e["DOTNET_NOLOGO"] = "1"; e["DOTNET_GENERATE_ASPNET_CERTIFICATE"] = e["DOTNET_ADD_GLOBAL_TOOLS_TO_PATH"] = "false"; e["POWERSHELL_TELEMETRY_OPTOUT"] = "1"; e["MSBUILDDISABLENODEREUSE"] = "1";
         if (p["NATIVE_GPU"] != "on") e["CUDA_VISIBLE_DEVICES"] = e["HIP_VISIBLE_DEVICES"] = "-1";
         return e;
@@ -76,7 +78,6 @@ class Native {
 
     static Started Launch(Sandbox box, Profile p, SafeHandle[] stdio, IntPtr console, params string[] words) {
         using (var net = Network.Mine(box.Sid)) {
-            if (net == null) throw new Problem("Windows has not made the sandbox's own empty network yet. If this stays so: goldcage native on");
             return box.Start(Run.Quote(new[] { Path.Combine(Doors.Safe, "inside.exe") }.Concat(words)), Environment.SystemDirectory, Surroundings(p), stdio, console, true, net, Rights(p));
         }
     }
@@ -112,8 +113,9 @@ class Native {
     }
 
     void Net() {        // inside.exe net, started again should it ever end
-        for (int pause = 2; !over; pause = Math.Min(60, pause * 2)) {
+        for (int pause = 1; !over; pause = Math.Min(60, pause * 2)) {
             try {
+                Doors.Again();          // what does not outlast a restart, should it not be there
                 using (var to = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.Inheritable)) using (var from = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable))
                 using (net = Launch(box, p, new SafeHandle[] { to.ClientSafePipeHandle, from.ClientSafePipeHandle, from.ClientSafePipeHandle }, IntPtr.Zero, "net", way.ToString())) {
                     to.DisposeLocalCopyOfClientHandle(); from.DisposeLocalCopyOfClientHandle();
@@ -121,7 +123,7 @@ class Native {
                     r.Ready = () => { through = r; pause = 1; keeper.SayReady(); };
                     r.Run().Wait(); through = null; net.Kill();
                 }
-            } catch (Exception e) { log(e.ToString()); }
+            } catch (Problem e) { if (pause > 4) log(e.Message); } catch (Exception e) { log(e.ToString()); }
             if (!over) Thread.Sleep(pause * 1000);
         }
     }

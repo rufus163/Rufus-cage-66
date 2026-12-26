@@ -21,7 +21,7 @@ static class Doors {
 
     public static int Do(string[] a) {
         if (a.Length == 1 && a[0] == "again") {
-            using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(Known)) if (k != null) foreach (string id in k.GetValueNames()) try { var one = new SecurityIdentifier(id); Close(one, true); Devices(one); Network.Make(one); } catch (Exception e) { File.WriteAllText(Path.Combine(Safe, "again.txt"), DateTime.Now + " " + e); }
+            using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(Known)) if (k != null) foreach (string id in k.GetValueNames()) try { var one = new SecurityIdentifier(id); Close(one, true); Devices(one); Network.Make(one); Ports.Shut(Sandbox.Mark(one), true); } catch (Exception e) { File.WriteAllText(Path.Combine(Safe, "again.txt"), DateTime.Now + " " + e); }
             return 0;
         }
         SecurityIdentifier sid; if (a.Length != 2 || (a[0] != "open" && a[0] != "close") || !a[1].StartsWith("S-1-15-2-", StringComparison.Ordinal) || a[1].Split('-').Length != 11) return 2;
@@ -29,19 +29,20 @@ static class Doors {
         using (var log = new StreamWriter(Log)) {
             Say = s => { log.WriteLine(s); }; Action<string, Action> step = (what, act) => { try { act(); log.WriteLine(what + ": done"); } catch (Exception e) { log.WriteLine(what + ": " + e); bad = true; } };
             step("settings", () => { if (Registry(sid, open) == 0 && open && !Readable(sid)) throw new Exception("none could be changed"); }); step("folders", () => { Folders(sid, open); Tools(sid, open); });
-            if (!open) step("network", () => Network.Remove(sid));
+            if (!open) { step("network", () => Network.Remove(sid)); step("services", () => Ports.Shut(Sandbox.Mark(sid), false)); }
             int left = 0; step("list", () => { using (var k = Microsoft.Win32.Registry.LocalMachine.CreateSubKey(Known)) { if (open) k.SetValue(sid.Value, ""); else k.DeleteValue(sid.Value, false); left = k.ValueCount; } });
             string copy = Path.Combine(Safe, "goldcage.exe");
             if (open) {
-                step("programs", () => { Directory.CreateDirectory(Path.Combine(Safe, "bin")); foreach (string f in new[] { "inside.exe", @"bin\powershell.exe", "dotnet-shim.dll", "node-shim.cjs" }) File.Copy(Path.Combine(Me, "sandbox", f), Path.Combine(Safe, f), true); });
+                step("programs", () => { foreach (string d in new[] { "bin", "shims" }) Directory.CreateDirectory(Path.Combine(Safe, d)); foreach (string f in new[] { "inside.exe", @"bin\powershell.exe", "dotnet-shim.dll", @"shims\node-shim.cjs", @"shims\sitecustomize.py", @"shims\hosts" }) File.Copy(Path.Combine(Me, "sandbox", f), Path.Combine(Safe, f), true); });
                 step("devices", () => Devices(sid));
                 step("again after a restart", () => {
                     File.Copy(System.Reflection.Assembly.GetExecutingAssembly().Location, copy, true);
-                    var x = Run.Get(Run.Info(Run.System32("schtasks.exe"), "/create", "/f", "/tn", Task, "/ru", "SYSTEM", "/rl", "HIGHEST", "/sc", "ONLOGON", "/tr", "\"" + copy + "\" doors again")); if (!x.Ok) throw new Exception(x.Text + x.Errors);
+                    string plan = Path.Combine(Safe, "task.xml"); File.WriteAllText(plan, string.Format(Plan, System.Security.SecurityElement.Escape(copy)), System.Text.Encoding.Unicode);
+                    var x = Run.Get(Run.Info(Run.System32("schtasks.exe"), "/create", "/f", "/tn", Task, "/xml", plan)); if (!x.Ok) throw new Exception(x.Text + x.Errors);
                 });
                 step("network", () => {       // by the same task, as SYSTEM
                     var x = Run.Get(Run.Info(Run.System32("schtasks.exe"), "/run", "/tn", Task)); if (!x.Ok) throw new Exception(x.Text + x.Errors);
-                    for (int i = 0; ; i++) { using (var there = Network.Mine(sid)) if (there != null) return; if (i == 100) { string why = Path.Combine(Safe, "again.txt"); throw new Exception(File.Exists(why) ? File.ReadAllText(why) : "it did not come up"); } System.Threading.Thread.Sleep(200); }
+                    for (int i = 0; ; i++) try { Network.Mine(sid).Dispose(); return; } catch (Problem e) { string why = Path.Combine(Safe, "again.txt"); if (i == 100) throw new Exception(e.Message + (File.Exists(why) ? "\n" + File.ReadAllText(why) : "")); System.Threading.Thread.Sleep(200); }
                 });
             } else if (left == 0) { Run.Get(Run.Info(Run.System32("schtasks.exe"), "/delete", "/f", "/tn", Task)); Microsoft.Win32.Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\Claude Cage", false); }
             if (!open && left == 0) File.Delete(copy);
@@ -49,6 +50,12 @@ static class Doors {
         if (!open && !bad && !File.Exists(Path.Combine(Safe, "goldcage.exe"))) Directory.Delete(Safe, true);
         return bad ? 1 : 0;
     }
+    /// When anyone signs in, as SYSTEM, and also on battery, which is not what schtasks.exe does by itself. Everyone may start it (GX):
+    /// it takes no orders, and does nothing but this.
+    public static void Again() { Run.Get(Run.Info(Run.System32("schtasks.exe"), "/run", "/tn", Task)); }
+    const string Plan = "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\n<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\"><RegistrationInfo><SecurityDescriptor>D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;GRGX;;;AU)</SecurityDescriptor></RegistrationInfo><Triggers><LogonTrigger /></Triggers>"
+        + "<Principals><Principal id=\"A\"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals><Settings><MultipleInstancesPolicy>Queue</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>"
+        + "<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><StartWhenAvailable>true</StartWhenAvailable><ExecutionTimeLimit>PT5M</ExecutionTimeLimit><Priority>4</Priority></Settings><Actions Context=\"A\"><Exec><Command>{0}</Command><Arguments>doors again</Arguments></Exec></Actions></Task>";
     static bool Readable(SecurityIdentifier sid) { using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(Settings[0].TrimEnd('*', '\\'))) return k.GetAccessControl().GetSecurityDescriptorSddlForm(AccessControlSections.Access).Contains(sid.Value); }
 
     /// Below HKEY_LOCAL_MACHINE. With \* at the end: everything below it too.
@@ -66,9 +73,10 @@ static class Doors {
         @"SYSTEM\CurrentControlSet\Control\Session Manager", @"SYSTEM\CurrentControlSet\Control\Session Manager\Environment", @"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management", @"HARDWARE\DESCRIPTION\System\CentralProcessor\*",
         @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\*", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\GRE_Initialize", @"SOFTWARE\Policies\Microsoft\Windows\Safer\CodeIdentifiers\*", @"SYSTEM\CurrentControlSet\Control\FileSystem", @"SOFTWARE\Microsoft\Windows\CurrentVersion\SideBySide\*", @"SOFTWARE\Classes\Installer\Assemblies\Global", @"SYSTEM\CurrentControlSet\Control\MUI\Settings", @"SYSTEM\CurrentControlSet\Control\Srp\GP\*", @"SOFTWARE\Policies\Microsoft\Windows\Appx", @"SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock", @"SOFTWARE\Microsoft\AMSI\*", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Server\*", @"SYSTEM\CurrentControlSet\Control\ProductOptions", @"SYSTEM\CurrentControlSet\Services\EventLog\*", @"SOFTWARE\Microsoft\Windows\CurrentVersion\WSMAN\*", @"SOFTWARE\Policies\Microsoft\Windows\System", @"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\FolderDescriptions\*", @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Explorer\FolderDescriptions\*", @"SOFTWARE\Microsoft\Windows\CurrentVersion\SMI\WinSxs Settings\*", @"SOFTWARE\Microsoft\Windows\CurrentVersion\KnownPackageManagers\*",
         @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Windows", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Console\*", @"SOFTWARE\Microsoft\Command Processor", @"SYSTEM\CurrentControlSet\Control\Lsa", @"SYSTEM\CurrentControlSet\Control\Lsa\FipsAlgorithmPolicy", @"SOFTWARE\Policies\Microsoft\Cryptography\*", @"SOFTWARE\Microsoft\Rpc\SecurityService",
-        @"SOFTWARE\Microsoft\Ole", @"SOFTWARE\Microsoft\Rpc", @"SOFTWARE\Microsoft\COM3" };
+        @"SOFTWARE\Microsoft\Ole", @"SOFTWARE\Microsoft\Ole\AppCompat", @"SOFTWARE\Microsoft\Rpc", @"SOFTWARE\Microsoft\Rpc\Extensions", @"SOFTWARE\Microsoft\COM3" };
 
     /// Windows shows these to every sandbox with a network, even one with nothing in it: this PC's name, its addresses. Not to this one.
+    /// (Of Interfaces only its list and what is below: programs that ask for the network cards of their own network start there.)
     static readonly string[] Shut = { @"SYSTEM\CurrentControlSet\Services\Tcpip", @"SYSTEM\CurrentControlSet\Services\Tcpip6", @"SYSTEM\CurrentControlSet\Services\Dnscache", @"SYSTEM\CurrentControlSet\Control\Nsi" };
 
     public static IEnumerable<string> Opened { get { return Settings.Select(s => s.TrimEnd('*').TrimEnd('\\')); } }
@@ -90,20 +98,21 @@ static class Doors {
         int n = 0;
         using (k) {
             int size = 0; RegGetKeySecurity(k, 4, null, ref size); var b = new byte[size];
-            if (RegGetKeySecurity(k, 4, b, ref size) == 0) { b = Change(b, sid, !open ? 0 : shut ? 0xF003F : 0x20019, shut); if (b != null && RegSetKeySecurity(k, 4, b) == 0) n++; }
+            if (RegGetKeySecurity(k, 4, b, ref size) == 0) { b = Change(b, sid, !open ? 0 : !shut ? 0x20019 : path.EndsWith(@"\Parameters\Interfaces") ? 8 : 0xF003F, shut, open && shut ? 0xF003F : 0); if (b != null && RegSetKeySecurity(k, 4, b) == 0) n++; }
             bool parts = path.EndsWith(@"\SideBySide\Winners");       // of the tens of thousands here, those that programs name: Windows' controls and the C++ libraries
             if (below) for (int i = 0; ; i++) { var name = new System.Text.StringBuilder(256); int length = 256; if (RegEnumKeyEx(k, i, name, ref length, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero) != 0) break; if (!parts || name.ToString().Contains("_6595b64144ccf1df_") || name.ToString().Contains("_1fc8b3b9a1e18e3b_")) n += Key(path + "\\" + name, true, sid, open, shut); }
         }
         return n;
     }
-    /// The same permissions, with this allowed or refused to the sandbox (0: neither). Null if that is how they are already.
-    public static byte[] Change(byte[] was, SecurityIdentifier sid, int access, bool refuse = false) {
+    /// The same permissions, with this allowed or refused to one identity (0: neither), and with that refused below, also for what is
+    /// made there later. Null if that is how they are already.
+    public static byte[] Change(byte[] was, SecurityIdentifier sid, int access, bool refuse = false, int below = 0) {
         var sd = new RawSecurityDescriptor(was, 0); var acl = sd.DiscretionaryAcl; if (acl == null) return null;
-        bool there = false, changed = false;
-        for (int i = acl.Count - 1; i >= 0; i--) { var a = acl[i] as CommonAce; if (a == null || a.SecurityIdentifier != sid || (!refuse && (a.AceFlags & AceFlags.Inherited) != 0)) continue; if (access != 0 && a.AccessMask == access && refuse == (a.AceQualifier == AceQualifier.AccessDenied)) there = true; else { acl.RemoveAce(i); changed = true; } }
-        if (access != 0 && !there) { int at = 0; while (!refuse && at < acl.Count && (acl[at].AceFlags & AceFlags.Inherited) == 0) at++; acl.InsertAce(at, new CommonAce(refuse ? AceFlags.ContainerInherit : AceFlags.None, refuse ? AceQualifier.AccessDenied : AceQualifier.AccessAllowed, access, sid, false, null)); changed = true; }
-        if (!changed) return null;
-        var b = new byte[sd.BinaryLength]; sd.GetBinaryForm(b, 0); return b;
+        for (int i = acl.Count - 1; i >= 0; i--) { var a = acl[i] as CommonAce; if (a != null && a.SecurityIdentifier == sid && (refuse || (a.AceFlags & AceFlags.Inherited) == 0)) acl.RemoveAce(i); }
+        int at = 0; while (!refuse && at < acl.Count && (acl[at].AceFlags & AceFlags.Inherited) == 0) at++;
+        if (access != 0) acl.InsertAce(at, new CommonAce(AceFlags.None, refuse ? AceQualifier.AccessDenied : AceQualifier.AccessAllowed, access, sid, false, null));
+        if (below != 0) acl.InsertAce(0, new CommonAce(AceFlags.ContainerInherit | AceFlags.InheritOnly, AceQualifier.AccessDenied, below, sid, false, null));
+        var b = new byte[sd.BinaryLength]; sd.GetBinaryForm(b, 0); return b.SequenceEqual(was) ? null : b;
     }
 
     // ---------- the drive itself: that it exists, not what is on it. Programs look at it on the way to themselves ----------

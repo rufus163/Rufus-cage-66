@@ -47,7 +47,7 @@ static partial class Goldcage {
         if (!Ui.Ask("Turn it on?")) { Ui.Say("Left off."); return; }
         try {
             p["NATIVE_KEY"] = Files.Random(24); p["NATIVE"] = "on";
-            Native.Prepare(p); OpenDoors(true);
+            Native.Prepare(p); Ui.Step("Opening what the sandbox needs. The first time this can take a few minutes..."); OpenDoors(true);
             QuitApps(); Start();
             if (!NativeWait()) throw new Problem("Its way to your proxy did not start. The reason is in " + Path.Combine(Place.Home, "engine.log"));
             Ui.Step("Trying to escape from the native sandbox...");
@@ -76,7 +76,7 @@ static partial class Goldcage {
     // ---------- the part that needs an administrator, see Doors.cs ----------
     static void OpenDoors(bool open) {
         var i = new ProcessStartInfo(Place.Command, Run.Quote(new[] { "doors", open ? "open" : "close", Native.Sid(p).Value })) { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden };
-        try { using (var x = Process.Start(i)) { x.WaitForExit(); if (x.ExitCode != 0) throw new Problem("Windows did not accept the permissions; see " + Doors.Log); } }
+        try { using (var x = Process.Start(i)) { x.WaitForExit(); if (x.ExitCode != 0) throw new Problem("Windows did not accept the permissions" + (File.Exists(Doors.Log) ? ":\n" + string.Join("\n", File.ReadAllLines(Doors.Log).Where(l => !l.EndsWith(": done")).Reverse().Take(12).Reverse()) : ".")); } }
         catch (System.ComponentModel.Win32Exception) { throw new Problem("Windows was not allowed to do that."); }
     }
 
@@ -93,7 +93,7 @@ static partial class Goldcage {
         reg("the hardware profile's ID", @"SYSTEM\CurrentControlSet\Control\IDConfigDB\Hardware Profiles\0001", "HwProfileGuid"); reg("Microsoft's telemetry ID", @"SOFTWARE\Microsoft\SQMClient", "MachineId");
         wmi("the hardware's UUID", "Win32_ComputerSystemProduct", "UUID"); wmi("the PC's serial number", "Win32_ComputerSystemProduct", "IdentifyingNumber"); wmi("the PC's serial number", "Win32_BIOS", "SerialNumber"); wmi("the mainboard's serial number", "Win32_BaseBoard", "SerialNumber");
         wmi("a memory module's serial number", "Win32_PhysicalMemory", "SerialNumber"); wmi("a disk's serial number", "Win32_DiskDrive", "SerialNumber");
-        foreach (var n in NetworkInterface.GetAllNetworkInterfaces()) { var m = n.GetPhysicalAddress().GetAddressBytes(); if (m.Length != 6) continue; add("a network address", BitConverter.ToString(m)); add("a network address", BitConverter.ToString(m).Replace("-", ":")); add("a network address", BitConverter.ToString(m).Replace("-", "")); raw("a network address", m); }
+        foreach (var n in NetworkInterface.GetAllNetworkInterfaces()) { if (n.NetworkInterfaceType != NetworkInterfaceType.Loopback) { add("a network card's ID", n.Id.Trim('{', '}')); Guid g; if (Guid.TryParse(n.Id, out g)) raw("a network card's ID", g.ToByteArray()); } var m = n.GetPhysicalAddress().GetAddressBytes(); if (m.Length != 6) continue; add("a network address", BitConverter.ToString(m)); add("a network address", BitConverter.ToString(m).Replace("-", ":")); add("a network address", BitConverter.ToString(m).Replace("-", "")); raw("a network address", m); }
         return all;
     }
     /// Tries it all, as another goldcage.exe in a logon session of its own: that is where the sandbox's names are.
@@ -124,6 +124,7 @@ static partial class Goldcage {
         foreach (var n in NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback)) there.AddRange(n.GetIPProperties().UnicastAddresses.Select(a => a.Address).Concat(n.GetIPProperties().GatewayAddresses.Select(a => a.Address)).Select(a => a.ToString()).Where(a => a != "0.0.0.0" && a != "::"));
         attempt("blocked: the internet without the proxy, your home network and this PC's own addresses", () => { var x = Native.TryInside(p, 60, "reach", port.ToString(), string.Join(",", there.Distinct())); return x.Text.Contains("tried") && !x.Text.Contains("REACHED") ? null : "NOT blocked: " + (x.Text + x.Errors).Trim(); });
         attempt("blocked: servers of this PC on 127.0.0.1", () => { var x = Native.TryInside(p, 60, "reach", port.ToString(), "127.0.0.1,::1"); return x.Text.Contains("tried") && !x.Text.Contains("REACHED") ? null : "NOT blocked: " + (x.Text + x.Errors).Trim(); });
+        attempt("blocked: Windows' own DNS, DHCP and network services, which could ask your network", () => { var x = Native.TryInside(p, 60, "services"); return x.Text.Contains("tried") && !x.Text.Contains("REACHED") ? null : "NOT blocked: " + (x.Text + x.Errors).Trim(); });
         no("DNS lookups through your PC or router", "curl.exe -s --noproxy * -k -m 5 -o NUL https://example.com || nslookup -timeout=2 example.com | findstr /i /c:Addresses"); no("servers with a name in Windows' own network", "net view \\\\localhost");
 
         // 2. identifiers read outside must not turn up in anything read inside

@@ -19,6 +19,7 @@ This Linux desktop runs on a Windows PC. `hostrun` runs a command on Windows its
 - `hostrun npm test` or `hostrun "npm ci && npm test"`. One argument is a script for cmd; for PowerShell: `hostrun powershell -Command '...'`. Output and exit code are the real ones. For long jobs, run it as a background task.
 - Build products differ: node_modules, virtualenvs and binaries made on Windows do not run here, and the other way round. Pick one side per project.
 - To see a dev server started there: `hostrun --port 3000`, then http://localhost:3000 here.
+- On the Windows side write 127.0.0.1 instead of localhost: Windows does not look names up in the sandbox (Node, Python, Java and curl know localhost all the same).
 - The Windows side is sandboxed: it can only touch /workspace (use %TEMP% for temporary files), and the internet works through the proxy only. A refusal there is deliberate; do not look for ways around it. Git Bash and other MSYS or Cygwin programs do not start there; use this Linux for shell scripts. New Windows programs have to be installed by the user.
 """
 
