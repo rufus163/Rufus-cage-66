@@ -41,7 +41,11 @@ static class Inside {
         using (var s = new Socket(to.AddressFamily, SocketType.Stream, ProtocolType.Tcp)) try { var t = s.BeginConnect(to, port, null, null); if (!t.AsyncWaitHandle.WaitOne(1500)) return SocketError.TimedOut; s.EndConnect(t); return SocketError.Success; } catch (SocketException e) { return e.SocketErrorCode; }
     }
     /// The rules that keep these commands off every network (Network.cs) refuse 127.0.0.2 as well, so that shows whether they are there.
-    static bool Walled() { return Connect(IPAddress.Parse("127.0.0.2"), 9) == SocketError.AccessDenied; }
+    /// Nothing of your network can be seen, neither its cards nor what Windows has written down about it.
+    static bool Walled() {
+        try { using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters")) if (k != null) return false; } catch (System.Security.SecurityException) { }
+        return System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().All(n => n.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Loopback);
+    }
 
     [DllImport("user32.dll")] static extern bool OpenClipboard(IntPtr window);
     [DllImport("user32.dll")] static extern int EnumClipboardFormats(int after);
@@ -80,7 +84,7 @@ static class Inside {
     static int Net(int port) {
         var relay = new Relay(Console.OpenStandardOutput(), Console.OpenStandardInput(), true) { Where = p => new IPEndPoint(IPAddress.Loopback, p) };
         var running = relay.Run();
-        if (!Walled()) { relay.SayLog("Windows' rules that keep these commands off your network are missing, so they do not run. Bring them back with: goldcage native on").Wait(); return 1; }
+        if (!Walled()) { relay.SayLog("these commands could see your network, so they do not run. Put that right with: goldcage native on").Wait(); return 1; }
         if (relay.Serve(new[] { port }).Count > 0) { relay.SayLog("port " + port + " is used by another program; choose another with: goldcage config GATEWAY_PORT").Wait(); return 1; }
         relay.SayReady().Wait(); running.Wait(); return 0;
     }

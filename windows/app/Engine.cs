@@ -233,7 +233,7 @@ static class Engine {
                     }
                     new StreamWriter(s) { AutoFlush = true }.WriteLine(answer); s.WaitForPipeDrain();
                 }
-            } catch (IOException) { } catch (Exception e) { note(e.ToString()); Thread.Sleep(200); }
+            } catch (IOException) { Thread.Sleep(50); } catch (Exception e) { note(e.ToString()); Thread.Sleep(200); }
         }
     }
     /// The only answers to "where does this connection go?": your proxies, and ports of this PC that you opened yourself.

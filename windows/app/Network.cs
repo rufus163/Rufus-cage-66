@@ -1,51 +1,53 @@
-// Programs in the sandbox around native commands may use 127.0.0.1 among themselves: that is where the way to the proxy is, and where
-// servers under development listen. Windows allows that only together with the home network, which they must not reach. So these rules
-// of Windows' network filter refuse everything else, for one sandbox (its SID) only, before any other rule is asked. They outlast
-// restarts, and inside.exe refuses to run without them (see `Walled` there). Needs an administrator.
+// The network of the programs in the sandbox around native commands: one of their own with nothing in it but 127.0.0.1, where the way
+// to the proxy is and where servers under development listen. Windows calls that a compartment. No network card is in it, so there is
+// no other address to reach or to read, and nothing outside can reach in. A program gets there by being started in a job that belongs
+// to the compartment, and cannot leave. Both last until Windows restarts and are made by goldcage.exe as SYSTEM ("goldcage doors again").
 using System;
-using System.Collections.Generic;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
+using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
 
 static class Network {
-    static readonly Guid Group = new Guid("0e6f2b43-7c1e-4b52-9a5d-1b7a3f0c9d21"), Package = new Guid("71bc78fa-f17c-4997-a602-6abb261f351c"), Remote = new Guid("b235ae9a-1d64-49b8-a44c-5ff3d9095045");
-    /// Where Windows asks: may it connect or send, accept or receive? For IPv4, then IPv6.
-    static readonly string[] Four = { "c38d57d1-05a7-4c33-904f-7fbceee60e82", "e1cd9fe7-f4b5-4273-96c0-592e487b8650" }, Six = { "4a72393b-319f-44bc-84c3-ba54dcb3b6b4", "a3b42c97-9f04-4672-b87e-cee9c483257f" };
+    static string Name(SecurityIdentifier sid) { return @"Global\ClaudeCage " + sid.Value; }
 
-    public static void Close(SecurityIdentifier sid, bool on) {
-        IntPtr e; Check(FwpmEngineOpen0(null, 10, IntPtr.Zero, IntPtr.Zero, out e));
+    /// As SYSTEM, which alone may make things that stay without a program holding them.
+    public static void Make(SecurityIdentifier sid) {
+        using (var there = Open(sid, All)) if (there != null) return;
+        var about = new byte[540]; Guid.NewGuid().ToByteArray().CopyTo(about, 0); Encoding.Unicode.GetBytes("Claude Cage, native commands").CopyTo(about, 20);        // identity, its number once made, description
+        Doors.Privilege("SeCreatePermanentPrivilege"); Check(CreateCompartment(about)); int number = BitConverter.ToInt32(about, 16);
         try {
-            Check(FwpmTransactionBegin0(e, 0));       // all of them or none
-            foreach (var layers in new[] { Four, Six }) foreach (string where in layers) {
-                var key = new Guid(MD5.Create().ComputeHash(Encoding.ASCII.GetBytes(sid.Value + where))); uint rc = FwpmFilterDeleteByKey0(e, ref key); if (rc != 0x80320003) Check(rc);
-                if (on) Add(e, sid, key, new Guid(where), layers == Six);
+            // whoever is signed in may start programs in it (1) and ask about it (4), administrators may remove it
+            using (var name = new NtName(@"\BaseNamedObjects\" + Name(sid).Substring(7), IntPtr.Zero, "O:SYD:P(A;;0x1F003F;;;SY)(A;;0x1F003F;;;BA)(A;;0x20005;;;AU)", 0x10)) {
+                Job h; int rc = NtCreateJobObject(out h, All, name.At); if (rc != 0) throw new Win32Exception(RtlNtStatusToDosError(rc));
+                using (h) Check(SetJobCompartmentId(h, number));
             }
-            Check(FwpmTransactionCommit0(e));
-        } finally { FwpmEngineClose0(e); }
+        } catch { DeleteCompartment(number); throw; }
     }
-    static void Add(IntPtr e, SecurityIdentifier sid, Guid key, Guid layer, bool six) {
-        var made = new List<IntPtr>(); Func<int, IntPtr> room = n => { var p = Marshal.AllocHGlobal(n); made.Add(p); for (int i = 0; i < n; i++) Marshal.WriteByte(p, i, 0); return p; };
-        Action<IntPtr, int, Guid> guid = (p, at, g) => Marshal.Copy(g.ToByteArray(), 0, IntPtr.Add(p, at), 16);
-        try {
-            IntPtr text = Marshal.StringToHGlobalUni("Claude Cage: native commands may not reach any network"); made.Add(text);
-            IntPtr group = room(72); guid(group, 0, Group); Marshal.WriteIntPtr(group, 16, text); Marshal.WriteInt32(group, 32, 1); Marshal.WriteInt16(group, 64, -1);      // persistent, asked first
-            uint rc = FwpmSubLayerAdd0(e, group, IntPtr.Zero); if (rc != 0x80320009) Check(rc);
-            IntPtr conditions = room(80); Action<int, Guid, int, int, IntPtr> condition = (n, field, match, type, value) => { guid(conditions, n * 40, field); Marshal.WriteInt32(conditions, n * 40 + 16, match); Marshal.WriteInt32(conditions, n * 40 + 24, type); Marshal.WriteIntPtr(conditions, n * 40 + 32, value); };
-            var b = new byte[sid.BinaryLength]; sid.GetBinaryForm(b, 0); IntPtr who = room(b.Length); Marshal.Copy(b, 0, who, b.Length); condition(0, Package, 0, 13, who);
-            if (six) { IntPtr one = room(16); Marshal.WriteByte(one, 15, 1); condition(1, Remote, 10, 11, one); } else condition(1, Remote, 10, 3, (IntPtr)0x7F000001);       // other than ::1, other than 127.0.0.1
-            IntPtr f = room(200); guid(f, 0, key); Marshal.WriteIntPtr(f, 16, text); Marshal.WriteInt32(f, 32, 1 | 8); guid(f, 64, layer); guid(f, 80, Group); Marshal.WriteInt32(f, 112, 2); Marshal.WriteIntPtr(f, 120, conditions); Marshal.WriteInt32(f, 128, 0x1001);      // persistent, final; block
-            ulong id; Check(FwpmFilterAdd0(e, f, IntPtr.Zero, out id));
-        } finally { foreach (var p in made) Marshal.FreeHGlobal(p); }
+    /// As administrator.
+    public static void Remove(SecurityIdentifier sid) {
+        using (var h = Open(sid, All)) { if (h == null) return; int number = GetJobCompartmentId(h); NtMakeTemporaryObject(h); if (number > 1) Check(DeleteCompartment(number)); }
     }
-    static void Check(uint rc) { if (rc != 0) throw new Win32Exception(unchecked((int)rc), "Windows' network filter answered " + rc.ToString("x")); }
-    [DllImport("fwpuclnt.dll", CharSet = CharSet.Unicode)] static extern uint FwpmEngineOpen0(string server, uint authentication, IntPtr identity, IntPtr session, out IntPtr engine);
-    [DllImport("fwpuclnt.dll")] static extern uint FwpmEngineClose0(IntPtr engine);
-    [DllImport("fwpuclnt.dll")] static extern uint FwpmTransactionBegin0(IntPtr engine, uint flags);
-    [DllImport("fwpuclnt.dll")] static extern uint FwpmTransactionCommit0(IntPtr engine);
-    [DllImport("fwpuclnt.dll")] static extern uint FwpmSubLayerAdd0(IntPtr engine, IntPtr sublayer, IntPtr sd);
-    [DllImport("fwpuclnt.dll")] static extern uint FwpmFilterAdd0(IntPtr engine, IntPtr filter, IntPtr sd, out ulong id);
-    [DllImport("fwpuclnt.dll")] static extern uint FwpmFilterDeleteByKey0(IntPtr engine, ref Guid key);
+    /// The job to start programs in, or null. Only one that Windows itself made counts, and only with a network of its own.
+    public static SafeHandle Mine(SecurityIdentifier sid) {
+        var h = Open(sid, 0x20005); if (h == null) return null;
+        int n; GetKernelObjectSecurity(h, 1, null, 0, out n); var b = new byte[n]; if (n > 0 && GetKernelObjectSecurity(h, 1, b, n, out n) && new RawSecurityDescriptor(b, 0).Owner.IsWellKnown(WellKnownSidType.LocalSystemSid) && GetJobCompartmentId(h) > 1) return h;
+        h.Dispose(); return null;
+    }
+
+    const int All = 0x1F003F;
+    static Job Open(SecurityIdentifier sid, int access) { var h = OpenJobObject(access, false, Name(sid)); if (!h.IsInvalid) return h; h.Dispose(); return null; }
+    static void Check(int rc) { if (rc != 0) throw new Win32Exception(rc); }
+    sealed class Job : Microsoft.Win32.SafeHandles.SafeHandleZeroOrMinusOneIsInvalid { Job() : base(true) { } protected override bool ReleaseHandle() { return CloseHandle(handle); } }
+    [DllImport("iphlpapi.dll")] static extern int CreateCompartment(byte[] about);
+    [DllImport("iphlpapi.dll")] static extern int DeleteCompartment(int number);
+    [DllImport("iphlpapi.dll")] static extern int SetJobCompartmentId(SafeHandle job, int number);
+    [DllImport("iphlpapi.dll")] static extern int GetJobCompartmentId(SafeHandle job);
+    [DllImport("ntdll.dll")] static extern int NtCreateJobObject(out Job h, int access, IntPtr attributes);
+    [DllImport("ntdll.dll")] static extern int NtMakeTemporaryObject(SafeHandle h);
+    [DllImport("ntdll.dll")] static extern int RtlNtStatusToDosError(int status);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern Job OpenJobObject(int access, bool inherit, string name);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetKernelObjectSecurity(SafeHandle h, int what, byte[] sd, int n, out int need);
 }

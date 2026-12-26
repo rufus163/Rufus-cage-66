@@ -70,11 +70,15 @@ class Native {
         return e;
     }
     static string[] Rights(Profile p) { return Capabilities.Concat(p["NATIVE_TRUST"] == "on" ? new[] { "lpacCryptoServices" } : new string[0]).ToArray(); }
-    /// PowerShell does not start without the first, nor .NET 11 without the second. Neither shows it anything about this PC.
-    static readonly string[] Capabilities = { "lpacInstrumentation", "lpacCom" };
+    /// PowerShell does not start without the first, nor .NET 11 without the second, and without the third Windows allows not even
+    /// 127.0.0.1. There is nothing else on its network, see Network.cs.
+    static readonly string[] Capabilities = { "lpacInstrumentation", "lpacCom", "privateNetworkClientServer" };
 
     static Started Launch(Sandbox box, Profile p, SafeHandle[] stdio, IntPtr console, params string[] words) {
-        return box.Start(Run.Quote(new[] { Path.Combine(Doors.Safe, "inside.exe") }.Concat(words)), Environment.SystemDirectory, Surroundings(p), stdio, console, true, Rights(p));
+        using (var net = Network.Mine(box.Sid)) {
+            if (net == null) throw new Problem("Windows has not made the sandbox's own empty network yet. If this stays so: goldcage native on");
+            return box.Start(Run.Quote(new[] { Path.Combine(Doors.Safe, "inside.exe") }.Concat(words)), Environment.SystemDirectory, Surroundings(p), stdio, console, true, net, Rights(p));
+        }
     }
 
     public static System.Security.Principal.SecurityIdentifier Sid(Profile p) { return new Sandbox(Name(p)).Sid; }
