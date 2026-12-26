@@ -16,6 +16,7 @@ jobs:
           & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:library /out:$env:RUNNER_TEMP\hook.dll windows\test\probe\shim\Shims.cs
           & "$env:RUNNER_TEMP\probe.exe" "$env:RUNNER_TEMP\inside.exe"; exit 0
   look:
+    if: false
     runs-on: windows-2025
     timeout-minutes: 8
     steps:
@@ -28,7 +29,6 @@ jobs:
           python -c "import re;b=open(r'C:\Windows\System32\drivers\bfs.sys','rb').read();print('STRINGS',[m.group()[:-2].decode('utf-16le') for m in re.finditer(rb'(?:[ -~]\x00){4,80}\x00\x00',b)])"
           fltmc filters; fltmc instances; exit 0
   native:
-    if: false
     strategy: { fail-fast: false, matrix: { part: [ admin ], os: [ windows-11-arm, windows-2025 ] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 14
