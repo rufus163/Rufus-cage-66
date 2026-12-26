@@ -30,7 +30,8 @@ class Sandbox {
         return Marshal.ReadIntPtr(sids);
     }
 
-    /// `bare`: leave out even what every store app may see. `can`: capabilities by name.
+    /// `bare`: leave out even what every store app may see. `can`: capabilities by name. `Outer`: a job to be in as well.
+    public IntPtr Outer;
     public Started Start(string commandLine, string folder, IDictionary<string, string> environment, SafeHandle[] stdio, IntPtr console, bool bare, params string[] can) {
         IntPtr job = CreateJobObject(IntPtr.Zero, null);
         var limits = new byte[IntPtr.Size == 8 ? 144 : 112]; BitConverter.GetBytes(0x2000).CopyTo(limits, 16);      // ends with goldcage.exe
@@ -46,7 +47,7 @@ class Sandbox {
             IntPtr security = room(IntPtr.Size * 2 + 8); Marshal.WriteIntPtr(security, me); Marshal.WriteIntPtr(security, IntPtr.Size, can.Length > 0 ? caps : IntPtr.Zero); Marshal.WriteInt32(security, IntPtr.Size * 2, can.Length); Marshal.WriteInt32(security, IntPtr.Size * 2 + 4, 0);
             Action<int, IntPtr, int> add = (what, value, n) => { if (!UpdateProcThreadAttribute(list, 0, (IntPtr)what, value, (IntPtr)n, IntPtr.Zero, IntPtr.Zero)) throw new Win32Exception(); };
             add(0x20009, security, IntPtr.Size * 2 + 8);
-            IntPtr jobs = room(IntPtr.Size); Marshal.WriteIntPtr(jobs, job); add(0x2000D, jobs, IntPtr.Size);
+            var both = new[] { Outer, job }.Where(j => j != IntPtr.Zero).ToArray(); IntPtr jobs = room(IntPtr.Size * both.Length); for (int i = 0; i < both.Length; i++) Marshal.WriteIntPtr(jobs, i * IntPtr.Size, both[i]); add(0x2000D, jobs, IntPtr.Size * both.Length);
             if (bare) { IntPtr one = room(4); Marshal.WriteInt32(one, 1); add(0x2000F, one, 4); }
             var si = new StartupInfoEx(); si.cb = Marshal.SizeOf(typeof(StartupInfoEx)); si.list = list;
             if (console != IntPtr.Zero) { add(0x20016, console, IntPtr.Size); si.flags = 0x100; }
