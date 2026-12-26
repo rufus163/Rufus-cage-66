@@ -21,7 +21,7 @@ static class Doors {
 
     public static int Do(string[] a) {
         if (a.Length == 1 && a[0] == "again") {
-            using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(Known)) if (k != null) foreach (string id in k.GetValueNames()) try { var one = new SecurityIdentifier(id); Devices(one); Network.Make(one); } catch (Exception e) { File.WriteAllText(Path.Combine(Safe, "again.txt"), DateTime.Now + " " + e); }
+            using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(Known)) if (k != null) foreach (string id in k.GetValueNames()) try { var one = new SecurityIdentifier(id); Close(one, true); Devices(one); Network.Make(one); } catch (Exception e) { File.WriteAllText(Path.Combine(Safe, "again.txt"), DateTime.Now + " " + e); }
             return 0;
         }
         SecurityIdentifier sid; if (a.Length != 2 || (a[0] != "open" && a[0] != "close") || !a[1].StartsWith("S-1-15-2-", StringComparison.Ordinal) || a[1].Split('-').Length != 11) return 2;
@@ -64,7 +64,7 @@ static class Doors {
         @"SOFTWARE\Python\*", @"SOFTWARE\Node.js\*", @"SOFTWARE\GitForWindows", @"SOFTWARE\JavaSoft\*",
         // how the processor and memory are to be used
         @"SYSTEM\CurrentControlSet\Control\Session Manager", @"SYSTEM\CurrentControlSet\Control\Session Manager\Environment", @"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management", @"HARDWARE\DESCRIPTION\System\CentralProcessor\*",
-        @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\*", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\GRE_Initialize", @"SOFTWARE\Policies\Microsoft\Windows\Safer\CodeIdentifiers\*", @"SYSTEM\CurrentControlSet\Control\FileSystem", @"SOFTWARE\Microsoft\Windows\CurrentVersion\SideBySide\*", @"SOFTWARE\Classes\Installer\Assemblies\Global", @"SYSTEM\CurrentControlSet\Control\MUI\Settings", @"SYSTEM\CurrentControlSet\Control\Srp\GP\*", @"SOFTWARE\Policies\Microsoft\Windows\Appx", @"SOFTWARE\Microsoft\AMSI\*", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Server\*", @"SYSTEM\CurrentControlSet\Control\ProductOptions", @"SYSTEM\CurrentControlSet\Services\EventLog\*", @"SOFTWARE\Microsoft\Windows\CurrentVersion\WSMAN\*", @"SOFTWARE\Policies\Microsoft\Windows\System", @"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\FolderDescriptions\*", @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Explorer\FolderDescriptions\*", @"SOFTWARE\Microsoft\Windows\CurrentVersion\SMI\WinSxs Settings\*", @"SOFTWARE\Microsoft\Windows\CurrentVersion\KnownPackageManagers\*",
+        @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\*", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\GRE_Initialize", @"SOFTWARE\Policies\Microsoft\Windows\Safer\CodeIdentifiers\*", @"SYSTEM\CurrentControlSet\Control\FileSystem", @"SOFTWARE\Microsoft\Windows\CurrentVersion\SideBySide\*", @"SOFTWARE\Classes\Installer\Assemblies\Global", @"SYSTEM\CurrentControlSet\Control\MUI\Settings", @"SYSTEM\CurrentControlSet\Control\Srp\GP\*", @"SOFTWARE\Policies\Microsoft\Windows\Appx", @"SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock", @"SOFTWARE\Microsoft\AMSI\*", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Server\*", @"SYSTEM\CurrentControlSet\Control\ProductOptions", @"SYSTEM\CurrentControlSet\Services\EventLog\*", @"SOFTWARE\Microsoft\Windows\CurrentVersion\WSMAN\*", @"SOFTWARE\Policies\Microsoft\Windows\System", @"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\FolderDescriptions\*", @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Explorer\FolderDescriptions\*", @"SOFTWARE\Microsoft\Windows\CurrentVersion\SMI\WinSxs Settings\*", @"SOFTWARE\Microsoft\Windows\CurrentVersion\KnownPackageManagers\*",
         @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Windows", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Console\*", @"SOFTWARE\Microsoft\Command Processor", @"SYSTEM\CurrentControlSet\Control\Lsa", @"SYSTEM\CurrentControlSet\Control\Lsa\FipsAlgorithmPolicy", @"SOFTWARE\Policies\Microsoft\Cryptography\*", @"SOFTWARE\Microsoft\Rpc\SecurityService",
         @"SOFTWARE\Microsoft\Ole", @"SOFTWARE\Microsoft\Rpc", @"SOFTWARE\Microsoft\COM3" };
 
@@ -81,9 +81,9 @@ static class Doors {
     public static int Registry(SecurityIdentifier sid, bool open) {
         Privilege("SeRestorePrivilege"); Privilege("SeBackupPrivilege"); int n = 0;
         foreach (string s in Settings) n += Key(s.TrimEnd('*').TrimEnd('\\'), s.EndsWith("*"), sid, open);
-        foreach (string s in Shut) n += Key(s, true, sid, open, true);
-        return n;
+        return n + Close(sid, open);
     }
+    static int Close(SecurityIdentifier sid, bool on) { return Shut.Sum(s => Key(s, true, Sandbox.Mark(sid), on, true)); }
     static int Key(string path, bool below, SecurityIdentifier sid, bool open, bool shut = false) {
         if (shut && Settings.Any(s => path.Equals(s.TrimEnd('*').TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))) return 0;
         SafeRegistryHandle k; if (RegOpenKeyEx((IntPtr)unchecked((int)0x80000002), path, 4, 0x60119, out k) != 0) return 0;     // as a backup program: some keys belong to Windows' installer
@@ -100,8 +100,8 @@ static class Doors {
     public static byte[] Change(byte[] was, SecurityIdentifier sid, int access, bool refuse = false) {
         var sd = new RawSecurityDescriptor(was, 0); var acl = sd.DiscretionaryAcl; if (acl == null) return null;
         bool there = false, changed = false;
-        for (int i = acl.Count - 1; i >= 0; i--) { var a = acl[i] as CommonAce; if (a == null || a.SecurityIdentifier != sid || (a.AceFlags & AceFlags.Inherited) != 0) continue; if (access != 0 && a.AccessMask == access && refuse == (a.AceQualifier == AceQualifier.AccessDenied)) there = true; else { acl.RemoveAce(i); changed = true; } }
-        if (access != 0 && !there) { int at = 0; while (!refuse && at < acl.Count && (acl[at].AceFlags & AceFlags.Inherited) == 0) at++; acl.InsertAce(at, new CommonAce(AceFlags.None, refuse ? AceQualifier.AccessDenied : AceQualifier.AccessAllowed, access, sid, false, null)); changed = true; }
+        for (int i = acl.Count - 1; i >= 0; i--) { var a = acl[i] as CommonAce; if (a == null || a.SecurityIdentifier != sid || (!refuse && (a.AceFlags & AceFlags.Inherited) != 0)) continue; if (access != 0 && a.AccessMask == access && refuse == (a.AceQualifier == AceQualifier.AccessDenied)) there = true; else { acl.RemoveAce(i); changed = true; } }
+        if (access != 0 && !there) { int at = 0; while (!refuse && at < acl.Count && (acl[at].AceFlags & AceFlags.Inherited) == 0) at++; acl.InsertAce(at, new CommonAce(refuse ? AceFlags.ContainerInherit : AceFlags.None, refuse ? AceQualifier.AccessDenied : AceQualifier.AccessAllowed, access, sid, false, null)); changed = true; }
         if (!changed) return null;
         var b = new byte[sd.BinaryLength]; sd.GetBinaryForm(b, 0); return b;
     }
