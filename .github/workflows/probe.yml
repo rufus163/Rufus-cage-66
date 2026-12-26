@@ -23,8 +23,9 @@ jobs:
         run: |
           $c = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe', 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\*.exe' -ErrorAction SilentlyContinue; $c | select -First 5 FullName
           $cdb = 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'; if (!(Test-Path $cdb)) { 'no cdb'; Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10' | select Name; exit 0 }
-          & $cdb -z C:\Windows\System32\ntoskrnl.exe -y 'srv*C:\sym*https://msdl.microsoft.com/download/symbols' -logo C:\log.txt -c '.reload /f; x ntoskrnl!*fsctl*; x ntoskrnl!*Lpac*; x ntoskrnl!Iop*AppContainer*; x ntoskrnl!Iop*Sandbox*; x ntoskrnl!Iop*Access*; uf ntoskrnl!IopXxxControlFile; q' | Out-Null
-          Get-Content C:\log.txt | select -First 6000
+          foreach ($m in 'ntfs', 'fltmgr', 'bfs', 'wcifs', 'bindflt') { "#### $m"; & $cdb -z "C:\Windows\System32\drivers\$m.sys" -y 'srv*C:\sym*https://msdl.microsoft.com/download/symbols' -logo C:\log.txt -c ".reload /f; x $m!*Lpac*; x $m!*AppContainer*; x $m!*Sandbox*; x $m!*LowBox*; x $m!*Capab*; x $m!*_imp_Se*; x $m!*_imp_Rtl*Sand*; x $m!*_imp_Rtl*Cap*; q" | Out-Null; Get-Content C:\log.txt | Select-String "$m!" }
+          foreach ($q in @('ntfs', 'NtfsUserFsRequest'), @('ntfs', 'NtfsCommonFileSystemControl'), @('ntfs', 'NtfsFsdFileSystemControl'), @('ntfs', 'NtfsGetReparsePoint')) { "#### $q"; & $cdb -z "C:\Windows\System32\drivers\$($q[0]).sys" -y 'srv*C:\sym*https://msdl.microsoft.com/download/symbols' -logo C:\log.txt -c ".reload /f; uf $($q[0])!$($q[1]); q" | Out-Null; Get-Content C:\log.txt | Select-String 'call|c0000022|0C0000022h' | select -First 400 }
+          fltmc filters; fltmc instances; exit 0
   native:
     if: false
     strategy: { fail-fast: false, matrix: { part: [ admin ], os: [ windows-11-arm, windows-2025 ] } }
