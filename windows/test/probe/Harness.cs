@@ -67,10 +67,19 @@ static class Harness {
         sh("logman create trace cage -o C:\\Users\\Public\\cage.etl -ets -nb 64 256 -bs 512 -p Microsoft-Windows-Kernel-Registry 0xffff 5"); sh("logman update cage -p Microsoft-Windows-Kernel-Process 0x10 5 -ets"); sh("logman update cage -p Microsoft-Windows-Kernel-File 0xffffff 5 -ets"); One("traced", w); sh("logman stop cage -ets");
         sh("tracerpt C:\\Users\\Public\\cage.etl -o C:\\Users\\Public\\cage.xml -of XML -y >NUL"); sh("python windows\\test\\probe\\trace.py C:\\Users\\Public\\cage.xml pwsh.exe powershell.exe inside.exe"); sh("del /q C:\\Users\\Public\\cage.*");
     }
+    [System.Runtime.InteropServices.DllImport("advapi32.dll", SetLastError = true)] static extern bool SetKernelObjectSecurity(System.Runtime.InteropServices.SafeHandle h, int what, byte[] sd);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFileW(string name, uint access, int share, IntPtr sa, int how, int flags, IntPtr t);
+    static byte[] Drives(byte[] set) { using (var h = CreateFileW(@"\\.\MountPointManager", 0x60000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero)) { if (set != null) { Console.WriteLine("set back: " + SetKernelObjectSecurity(h, 4, set)); return null; } int n; GetKernelObjectSecurity(h, 4, null, 0, out n); var b = new byte[n]; GetKernelObjectSecurity(h, 4, b, n, out n); Console.WriteLine("drives: " + new System.Security.AccessControl.RawSecurityDescriptor(b, 0).GetSddlForm(System.Security.AccessControl.AccessControlSections.Access)); return b; } }
+    static byte[] asItWas = Drives(null);
     static void Diagnose() {
-        One("", "script", "mountvol | findstr /c:Volume{ & python -c \"import os;print(os.path.realpath('.'),os.path.realpath('W:/'))\" & node -p \"require('fs').realpathSync.native('.')\"");
-        One("", "script", "rmdir /s /q g 2>NUL & git init -q g && cd g && git -c user.name=a -c user.email=b commit -q --allow-empty -m x && git log --oneline && git ls-remote https://github.com/octocat/Hello-World HEAD && cd .. && git clone -q https://github.com/octocat/Hello-World h && dir /b h & git -C g worktree add -q ..\\g2 -b two & git -C g2 log --oneline");
-        Say("test: " + Call("NativeTest"));
+        foreach (string how in new[] { "closed", "as Windows has it" }) { if (how != "closed") Drives(asItWas); Drives(null); Console.WriteLine("=== " + how);
+            One(how, "script", "mountvol | findstr /c:Volume{ & ver");
+            One(how, "script", "python -c \"print(1)\" & python -c \"import os;print(os.path.realpath('.'),os.path.realpath('W:/'))\"");
+            One(how, "script", "rmdir /s /q v 2>NUL & python -m venv v && v\\Scripts\\python -c \"import sys;print(sys.prefix)\"");
+            One(how, "script", "node -p \"let f=require('fs'),r=n=>{try{return n()}catch(e){return e.code}};[r(()=>f.realpathSync.native('.')),r(()=>f.realpathSync('.')),r(()=>f.realpathSync.native(process.execPath))].join()\"");
+            One(how, "script", "git --version & rmdir /s /q g h g2 2>NUL & git init -q g && cd g && git -c user.name=a -c user.email=b commit -q --allow-empty -m x && git log --oneline && cd .. && git -C g worktree add -q ..\\g2 -b two & git -C g2 log --oneline");
+            One(how, "script", "rmdir /s /q vt 2>NUL & mkdir vt & cd vt & (echo {\"name\":\"t\",\"version\":\"1.0.0\"})>package.json & npm install --no-fund --no-audit --silent vite typescript && (echo console.log(1))>m.js && (echo ^<script type=module src=./m.js^>^</script^>)>index.html && npx vite build & (echo let a: number = 1)>t.ts & npx tsc t.ts && node t.js && echo tsc fine");
+        }
     }
     static void LookIn2() { One("", "script", "reg query HKLM\\SYSTEM\\CurrentControlSet\\Services\\EventLog\\State & reg query HKLM\\SYSTEM\\CurrentControlSet\\Services\\EventLog | findstr /c:System"); }
     static readonly HashSet<string> heard = new HashSet<string>(); static int multicast, packets;
