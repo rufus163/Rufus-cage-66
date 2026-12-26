@@ -31,12 +31,12 @@ class Sandbox {
     }
 
     /// `bare`: leave out even what every store app may see. `can`: capabilities by name. `Outer`: a job to be in as well.
-    public IntPtr Outer; public string Desktop;
+    public int Ui = 0xFF; public IntPtr Outer; public string Desktop;
     public Started Start(string commandLine, string folder, IDictionary<string, string> environment, SafeHandle[] stdio, IntPtr console, bool bare, params string[] can) {
         IntPtr job = CreateJobObject(IntPtr.Zero, null);
         var limits = new byte[IntPtr.Size == 8 ? 144 : 112]; BitConverter.GetBytes(0x2000).CopyTo(limits, 16);      // ends with goldcage.exe
         SetInformationJobObject(job, 9, limits, limits.Length);
-        SetInformationJobObject(job, 4, BitConverter.GetBytes(0xFF), 4);        // no clipboard, other windows, desktops, settings or signing out
+        SetInformationJobObject(job, 4, BitConverter.GetBytes(Ui), 4);        // no clipboard, other windows, desktops, settings or signing out
         var keep = new List<IntPtr>(); Func<int, IntPtr> room = n => { IntPtr p = Marshal.AllocHGlobal(n); keep.Add(p); return p; };
         IntPtr size = IntPtr.Zero; InitializeProcThreadAttributeList(IntPtr.Zero, 5, 0, ref size); IntPtr list = room((int)size);
         if (!InitializeProcThreadAttributeList(list, 5, 0, ref size)) throw new Win32Exception();
