@@ -146,6 +146,8 @@ def _wrap_final(real):
             busy.append(path)
             try:
                 where = device(path)
+            except (ImportError, AttributeError):       # ctypes itself is being loaded right now
+                raise refused from None
             finally:
                 busy.clear()
             if not drives:

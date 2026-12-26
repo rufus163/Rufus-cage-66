@@ -28,4 +28,23 @@ const fs = require('fs'), refused = e => e && (e.code === 'EPERM' || e.code === 
 slow.native = (path, o) => { try { return real(path, o); } catch (e) { if (!refused(e)) throw e; return slow(path, o); } };
 slowly.native = (path, o, done) => { if (typeof o === 'function') { done = o; o = undefined; } really(path, o, (e, x) => refused(e) ? slowly(path, o, done) : done(e, x)); };
 fs.promises.realpath = (path, o) => promise(path, o).catch(e => { if (!refused(e)) throw e; return new Promise((yes, no) => slowly(path, o, (e, x) => e ? no(e) : yes(x))); });
+// Windows lets no program in a sandbox make a link to a folder, and npm, pnpm and Yarn need them. goldcage.exe makes them, if both ends are in the shared folder.
+const path = require('path'), { symlinkSync, symlink } = fs, promised2 = fs.promises.symlink, far = (to, at) => path.resolve(String(at), '..', String(to)), junction = (type, e) => type === 'junction' && e && e.code === 'EPERM' && process.env.CLAUDE_CAGE_LINKS;
+const link = async (to, at, refusal) => {
+  await fs.promises.mkdir(at);
+  const said = await new Promise(done => {
+    const text = Buffer.from(path.resolve(String(at)) + '\0' + far(to, at)), head = Buffer.alloc(5); head.write('L'); head.writeInt32BE(text.length, 1);
+    let got = ''; require('net').connect(+process.env.CLAUDE_CAGE_LINKS, '127.0.0.1').on('connect', function () { this.write(Buffer.concat([head, text])); }).on('data', d => { got += d; }).on('error', () => {}).on('close', () => done(got));
+  });
+  if (said !== 'ok') { await fs.promises.rmdir(at).catch(() => {}); throw refusal; }
+};
+fs.promises.symlink = (to, at, type) => promised2(to, at, type).catch(e => { if (!junction(type, e)) throw e; return link(to, at, e); });
+fs.symlink = (to, at, type, done) => { if (typeof type === 'function') { done = type; type = undefined; } symlink(to, at, type, e => junction(type, e) ? link(to, at, e).then(() => done(null), done) : done(e)); };
+fs.symlinkSync = (to, at, type) => {
+  try { symlinkSync(to, at, type); } catch (e) {
+    if (!junction(type, e)) throw e;
+    fs.mkdirSync(at);
+    if (require('child_process').spawnSync(path.join(__dirname, '..', 'inside.exe'), ['link', path.resolve(String(at)), far(to, at)], { stdio: 'ignore', windowsHide: true }).status !== 0) { fs.rmdirSync(at); throw e; }
+  }
+};
 require('module').syncBuiltinESMExports();

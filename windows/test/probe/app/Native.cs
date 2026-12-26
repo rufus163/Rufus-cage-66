@@ -67,7 +67,7 @@ class Native {
         string shims = Path.Combine(Doors.Safe, "shims"); e["PYTHONPATH"] = shims;       // what "localhost" is, which Windows does not tell these programs
         e["JAVA_TOOL_OPTIONS"] = "\"-Djdk.net.hosts.file=" + Path.Combine(shims, "hosts") + "\" -Djava.net.preferIPv4Stack=true -Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=" + port + " -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=" + port;
         e["JDK_JAVA_OPTIONS"] = "\"-Djava.security.properties=" + Path.Combine(shims, "java.security").Replace('\\', '/') + "\"";     // read from Java 9 on, as the names in it are
-        e["NODE_OPTIONS"] = "--require=\"" + Path.Combine(shims, "node-shim.cjs").Replace('\\', '/') + "\""; e["NODE_USE_ENV_PROXY"] = "1"; e["DOTNET_STARTUP_HOOKS"] = Path.Combine(Doors.Safe, "dotnet-shim.dll"); e["CLAUDE_CAGE_USER"] = OwnSettings(p);
+        e["NODE_OPTIONS"] = "--require=\"" + Path.Combine(shims, "node-shim.cjs").Replace('\\', '/') + "\""; e["NODE_USE_ENV_PROXY"] = "1"; e["DOTNET_STARTUP_HOOKS"] = Path.Combine(Doors.Safe, "dotnet-shim.dll"); e["CLAUDE_CAGE_USER"] = OwnSettings(p); e["CLAUDE_CAGE_LINKS"] = p["NATIVE_PORT"];
         e["GIT_CONFIG_COUNT"] = "1"; e["GIT_CONFIG_KEY_0"] = "http.sslBackend"; e["GIT_CONFIG_VALUE_0"] = "openssl";       // it brings its own list of certificates, as Windows' needs more than the sandbox may do
         if (File.Exists(Path.Combine(p["WORKSPACE"], ".windows", "certificates.pem"))) e["SSL_CERT_FILE"] = @"W:\.windows\certificates.pem";      // the desktop's list, for the same reason: Python and others with an OpenSSL
         string modules; e.TryGetValue("PSModulePath", out modules); e["PSModulePath"] = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\Modules") + ";" + modules;      // Windows' own first: PowerShell stops looking at the first folder it may not read
@@ -107,9 +107,9 @@ class Native {
     }
 
     // ---------- the host: goldcage.exe native-host, one for each profile that has native commands on ----------
-    readonly Profile p; readonly Relay keeper; readonly Action<string> log; readonly int way; readonly Sandbox box; volatile Relay through; Started net; volatile bool over;
+    readonly Profile p; readonly Relay keeper; readonly Action<string> log; readonly int way, links; readonly Sandbox box; volatile Relay through; Started net; volatile bool over;
 
-    Native(Profile profile, Relay toKeeper, Action<string> log) { p = profile; keeper = toKeeper; this.log = log; way = p.Number("GATEWAY_PORT"); box = new Sandbox(Name(p)); }
+    Native(Profile profile, Relay toKeeper, Action<string> log) { p = profile; keeper = toKeeper; this.log = log; way = p.Number("GATEWAY_PORT"); links = p.Number("NATIVE_PORT"); box = new Sandbox(Name(p)); }
     /// Its input and output are a pipe to the keeper, and it ends with that.
     public static int Host(Profile p) {
         var keeper = new Relay(Console.OpenStandardOutput(), Console.OpenStandardInput(), true); Console.SetOut(TextWriter.Null); Console.SetError(TextWriter.Null);
@@ -125,9 +125,9 @@ class Native {
             try {
                 Doors.Again();          // what does not outlast a restart, should it not be there
                 using (var to = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.Inheritable)) using (var from = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable))
-                using (net = Launch(box, p, new SafeHandle[] { to.ClientSafePipeHandle, from.ClientSafePipeHandle, from.ClientSafePipeHandle }, IntPtr.Zero, "net", way.ToString())) {
+                using (net = Launch(box, p, new SafeHandle[] { to.ClientSafePipeHandle, from.ClientSafePipeHandle, from.ClientSafePipeHandle }, IntPtr.Zero, "net", way.ToString(), links.ToString())) {
                     to.DisposeLocalCopyOfClientHandle(); from.DisposeLocalCopyOfClientHandle();
-                    var r = new Relay(to, from) { Here = port => port == way ? c => keeper.Connect(c, way) : (Action<TcpClient>)null, Log = log };
+                    var r = new Relay(to, from) { Here = port => port == way ? c => keeper.Connect(c, way) : port == links ? Link : (Action<TcpClient>)null, Log = log };
                     r.Ready = () => { through = r; pause = 1; keeper.SayReady(); };
                     r.Run().Wait(); through = null; net.Kill();
                 }
@@ -135,6 +135,31 @@ class Native {
             if (!over) Thread.Sleep(pause * 1000);
         }
     }
+
+    // ---------- links to folders ----------
+    /// Windows lets no program in a sandbox make one, and npm, pnpm and Yarn need them. So this makes it, out of an empty folder that is
+    /// already there, if both ends are in the shared folder. It can lead nowhere but to W:, a drive that only the sandbox has.
+    void Link(TcpClient c) {
+        new Thread(() => {
+            try { using (c) { var s = c.GetStream(); s.ReadTimeout = 15000; byte[] data; if (Receive(s, out data) != 'L') return; var ask = Encoding.UTF8.GetString(data).Split('\0'); var b = Encoding.UTF8.GetBytes(ask.Length == 2 ? Link(ask[0], ask[1]) : "?"); s.Write(b, 0, b.Length); } }
+            catch (IOException) { } catch (ObjectDisposedException) { } catch (Exception e) { log(e.ToString()); }
+        }) { IsBackground = true }.Start();
+    }
+    static string Link(string at, string to) {
+        const string no = "links can only be made between folders of the shared folder";
+        foreach (string x in new[] { at, to }) if (x.Length > 3500 || !System.Text.RegularExpressions.Regex.IsMatch(x, @"^[Ww]:\\([^\\:/*?""<>|\x00-\x1f]*[^\\:/*?""<>|\x00-\x1f. ](\\|\z))*\z")) return no;       // without . and .. in it
+        using (var top = CreateFile(Drive + "\\", 0, 7, IntPtr.Zero, 3, 0x2000000, IntPtr.Zero)) using (var h = CreateFile(@"\\?\" + at, 0x40000000, 7, IntPtr.Zero, 3, 0x2200000, IntPtr.Zero)) {
+            if (top.IsInvalid || h.IsInvalid) return new System.ComponentModel.Win32Exception().Message;
+            string root = Real(top), here = Real(h); if (root == "" || !here.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase)) return no;       // whatever the names lead to by now, this is the folder that is changed
+            byte[] name = Encoding.Unicode.GetBytes(@"\??\" + to), shown = Encoding.Unicode.GetBytes(to); var m = new MemoryStream(); var w = new BinaryWriter(m); int n;
+            w.Write(0xA0000003); w.Write((ushort)(8 + name.Length + 2 + shown.Length + 2)); w.Write((ushort)0); w.Write((ushort)0); w.Write((ushort)name.Length); w.Write((ushort)(name.Length + 2)); w.Write((ushort)shown.Length); w.Write(name); w.Write((ushort)0); w.Write(shown); w.Write((ushort)0);
+            return DeviceIoControl(h, 0x900A4, m.ToArray(), (int)m.Length, IntPtr.Zero, 0, out n, IntPtr.Zero) ? "ok" : new System.ComponentModel.Win32Exception().Message;
+        }
+    }
+    static string Real(SafeFileHandle h) { var b = new StringBuilder(32768); return GetFinalPathNameByHandle(h, b, b.Capacity, 2) == 0 ? "" : b.ToString().TrimEnd('\\'); }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern SafeFileHandle CreateFile(string name, uint access, int share, IntPtr security, int how, int flags, IntPtr template);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern int GetFinalPathNameByHandle(SafeFileHandle h, StringBuilder path, int n, int flags);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool DeviceIoControl(SafeFileHandle h, uint code, byte[] input, int n, IntPtr output, int size, out int got, IntPtr overlapped);
 
     // ---------- answering hostrun: frames of a letter, a length and that many bytes ----------
     static void Send(NetworkStream s, char kind, byte[] data, int n) {

@@ -20,8 +20,9 @@ static class Inside {
 
     static int Main(string[] a) {
         if (AppDomain.CurrentDomain.FriendlyName.Equals("where.exe", StringComparison.OrdinalIgnoreCase)) return Where(a);
-        if (a.Length == 2 && a[0] == "net") return Net(int.Parse(a[1]));
+        if (a.Length == 3 && a[0] == "net") return Net(a.Skip(1).Select(int.Parse).ToArray());
         if (a.Length == 2 && a[0] == "run") return Command(Encoding.UTF8.GetString(Convert.FromBase64String(a[1])).Split('\0'));
+        if (a.Length == 3 && a[0] == "link") return Link(a[1], a[2]);
         // the rest is for trying to escape, see NativeCommands.cs
         if (a.Length == 1 && a[0] == "search") return Search(Console.In.ReadToEnd().Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries));
         if (a.Length == 1 && a[0] == "clipboard") { if (!OpenClipboard(IntPtr.Zero)) return 1; bool some = EnumClipboardFormats(0) != 0; CloseClipboard(); return some ? 0 : 1; }
@@ -90,12 +91,23 @@ static class Inside {
         foreach (string n in k.GetSubKeyNames()) try { using (var below = k.OpenSubKey(n)) if (below != null) Walk(below, path + "\\" + n); } catch (System.Security.SecurityException) { } catch (UnauthorizedAccessException) { } catch (IOException) { }
     }
 
-    static int Net(int port) {
+    static int Net(int[] ports) {       // the way out, and the one that Link below asks
         var relay = new Relay(Console.OpenStandardOutput(), Console.OpenStandardInput(), true) { Where = p => new IPEndPoint(IPAddress.Loopback, p) };
         var running = relay.Run();
         if (!Walled()) { relay.SayLog("these commands could see your network, so they do not run. Put that right with: goldcage native on").Wait(); return 1; }
-        if (relay.Serve(new[] { port }).Count > 0) { relay.SayLog("port " + port + " is used by another program; choose another with: goldcage config GATEWAY_PORT").Wait(); return 1; }
+        if (relay.Serve(ports).Count > 0) { relay.SayLog("port " + string.Join(" or ", ports) + " is used by another program; choose another with: goldcage config GATEWAY_PORT").Wait(); return 1; }
         relay.SayReady().Wait(); while (!running.Wait(20000)) if (!Walled()) { relay.SayLog("a service of Windows started again and answers the sandbox; closing that").Wait(); return 1; } return 0;
+    }
+
+    /// A link to a folder. Windows refuses to let a sandbox make one, so goldcage.exe does, see Link in Native.cs. Here for programs that cannot wait for an answer, see node-shim.cjs.
+    static int Link(string at, string to) {
+        try {
+            using (var c = new TcpClient("127.0.0.1", int.Parse(Environment.GetEnvironmentVariable("CLAUDE_CAGE_LINKS") ?? "0"))) {
+                var s = c.GetStream(); var b = Encoding.UTF8.GetBytes(at + "\0" + to); s.Write(new[] { (byte)'L', (byte)(b.Length >> 24), (byte)(b.Length >> 16), (byte)(b.Length >> 8), (byte)b.Length }, 0, 5); s.Write(b, 0, b.Length);
+                string said = new StreamReader(s, Encoding.UTF8).ReadToEnd(); if (said == "ok") return 0; Console.Error.WriteLine(said);
+            }
+        } catch (Exception e) { Console.Error.WriteLine(e.Message); }
+        return 1;
     }
 
     static int Fail(string what) { Console.Error.WriteLine("hostrun: " + what); return 125; }
