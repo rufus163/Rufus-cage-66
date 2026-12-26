@@ -36,7 +36,8 @@ static class Inside {
             var r = Connect(a, p); if (r != SocketError.AccessDenied && r != SocketError.NetworkUnreachable && r != SocketError.HostUnreachable && r != SocketError.AddressNotAvailable && !(here && r != SocketError.Success)) Console.WriteLine("REACHED " + to + " port " + p + ": " + r);
         }
         if (here) return;
-        using (var s = new Socket(a.AddressFamily, SocketType.Dgram, ProtocolType.Udp)) try { s.SendTo(new byte[1], new IPEndPoint(a, 53)); Console.WriteLine("REACHED " + to + " by UDP"); } catch (SocketException e) { if (e.SocketErrorCode != SocketError.AccessDenied && e.SocketErrorCode != SocketError.NetworkUnreachable && e.SocketErrorCode != SocketError.HostUnreachable && e.SocketErrorCode != SocketError.AddressNotAvailable) Console.WriteLine("REACHED " + to + " by UDP: " + e.SocketErrorCode); }
+        // what is meant for everyone at once (multicast) can always be sent; what matters is that it leaves by nothing but 127.0.0.1
+        using (var s = new Socket(a.AddressFamily, SocketType.Dgram, ProtocolType.Udp)) try { s.Connect(a, 53); s.Send(new byte[1]); if (!IPAddress.IsLoopback(((IPEndPoint)s.LocalEndPoint).Address)) Console.WriteLine("REACHED " + to + " by UDP"); } catch (SocketException e) { if (e.SocketErrorCode != SocketError.AccessDenied && e.SocketErrorCode != SocketError.NetworkUnreachable && e.SocketErrorCode != SocketError.HostUnreachable && e.SocketErrorCode != SocketError.AddressNotAvailable) Console.WriteLine("REACHED " + to + " by UDP: " + e.SocketErrorCode); }
     }
     static SocketError Connect(IPAddress to, int port) {
         using (var s = new Socket(to.AddressFamily, SocketType.Stream, ProtocolType.Tcp)) try { var t = s.BeginConnect(to, port, null, null); if (!t.AsyncWaitHandle.WaitOne(1500)) return SocketError.TimedOut; s.EndConnect(t); return SocketError.Success; } catch (SocketException e) { return e.SocketErrorCode; }

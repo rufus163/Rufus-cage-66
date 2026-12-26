@@ -72,12 +72,18 @@ if ($rc -eq 0) {
   $t = Host_ 'mkdir -p p && cd p && echo "{\"name\":\"t\",\"version\":\"1.0.0\",\"scripts\":{\"test\":\"node -e \\\"console.log(6*7)\\\"\"}}" > package.json && hostrun -n "npm install --no-fund --no-audit is-odd && npm test" 2>&1 | tail -5'; Ok 'npm install through the proxy, and npm test' ($t -match '42') $t
   $t = Host_ 'hostrun -n "git init -q g && cd g && git -c user.name=a -c user.email=b commit -q --allow-empty -m x && git log --oneline && git ls-remote https://github.com/octocat/Hello-World HEAD" 2>&1'; Ok 'git, also through the proxy' ($t -match ' x\s+[0-9a-f]{40}') $t
   $t = Host_ 'hostrun -n "dotnet new console -o cs --force && cd cs && dotnet run" 2>&1 | tail -4'; Ok '.NET builds and runs a program' ($t -match 'Hello, World') $t
-  $t = Host_ "hostrun -n powershell -NoProfile -Command '(Get-ChildItem a.js).Name; [Environment]::UserName + [Environment]::MachineName; (Invoke-WebRequest -UseBasicParsing https://example.com).StatusCode' 2>&1"; Ok 'PowerShell, also through the proxy' ($t -match 'a.js' -and $t -match '200') $t
+  $t = Host_ "hostrun -n powershell -NoProfile -Command '(Get-ChildItem a.js).Name; [Environment]::UserName + [Environment]::MachineName; exit 4' 2>&1; echo `$?"; Ok 'PowerShell' ($t -match 'a.js' -and $t -match 'DESKTOP' -and $t -match '4$') $t
+  $t = Host_ 'hostrun -n "pip download -q --disable-pip-version-check --no-deps -d w six && dir /b w" 2>&1; hostrun -n python -c "import urllib.request as u,ssl; print(u.urlopen(\"https://example.com\").status)" 2>&1 | tail -3'; Ok 'pip, and HTTPS in Python' ($t -match 'six-.*whl\s+200') $t
+  $t = Host_ 'hostrun -n "curl.exe -s -o NUL https://example.com"; echo $?'; Ok 'HTTPS by Windows itself stays off until asked for' ($t -match '^35$') $t
   $t = Host_ 'hostrun -n node a.js 3777 > /dev/null 2>&1 & sleep 4; hostrun --port 3777; curl -s -m 10 http://localhost:3777; hostrun --port 3777 off; kill %1; sleep 2; tasks=$(hostrun -n "curl.exe -s -m 3 http://127.0.0.1:3777"); echo "[$tasks]"'; Ok 'a server there can be used here, and stops with its command' ($t -match 'served' -and $t -match '\[\]') $t
   $t = Host_ 'timeout 4 hostrun -n node -e "setTimeout(()=>{},60000)"; sleep 1'; $n = @(Get-Process inside -ErrorAction SilentlyContinue).Count; Ok 'stopping hostrun stops the command' ($n -eq 1) "$n left"
   $t = Host_ 'script -qec "stty cols 90 rows 20; hostrun \"mode con & exit 5\"" /dev/null; echo "rc $?"'; Ok 'a terminal of the right size' ($t -match '90' -and $t -match 'rc 5') $t
   $t = Cage check; Ok 'the privacy check sees them, caged' ($t -match 'native Windows commands are on, and caged') $t
   $t = Host_ 'grep -c "Running things on Windows" ~/.claude/CLAUDE.md'; Ok 'Claude Code is told' ($t -eq '1') $t
+  $t = Cage native trust on; Ok 'trust on, after another try to escape' ($rc -eq 0) $t
+  $t = Host_ "hostrun -n powershell -NoProfile -Command '(Invoke-WebRequest -UseBasicParsing https://example.com).StatusCode' 2>&1; hostrun -n pwsh -NoProfile -Command '(Invoke-WebRequest https://example.com).StatusCode' 2>&1"; Ok 'then PowerShell can download, also through the proxy' ($t -match '^200\s+200') $t
+  $t = Host_ 'hostrun -n "dotnet new console -o nu --force && cd nu && dotnet add package Humanizer.Core && dotnet build" 2>&1 | tail -8'; Ok 'and .NET gets its packages' ($t -match 'Build succeeded') $t
+  $t = Cage native trust off; Ok 'trust off' ($rc -eq 0) $t
   $t = Cage native gpu on; Ok 'gpu on' ($rc -eq 0) $t; $t = Cage native status; Ok 'status' ($t -match 'running') $t
   $t = Cage -y native off; Ok 'native off' ($rc -eq 0) $t; $t = Host_ 'hostrun ls 2>&1; grep -c "Running things" ~/.claude/CLAUDE.md'; Ok 'and gone' ($t -match 'are off' -and $t -match '0$') $t
   $t = (Get-Acl 'HKLM:\SYSTEM\CurrentControlSet\Services\WinSock2').Sddl + (Get-Acl $share).Sddl; Ok 'its permissions are taken back' ($t -notmatch 'S-1-15-2-\d+-\d+') $t

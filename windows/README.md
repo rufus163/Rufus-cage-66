@@ -67,7 +67,7 @@ Some things still show: that it is Linux in a container on WSL, and so on a Wind
 
 All Linux systems in WSL share one virtual machine. If you use others, someone who controls one of those could look into this one.
 
-Two things do not go through your proxy: Windows' own download of WSL, and the question to ipinfo.io in `goldcage check` that finds your PC's own address to compare with.
+Three things do not go through your proxy: Windows' own download of WSL, the question to ipinfo.io in `goldcage check` that finds your PC's own address to compare with, and, if you turn native commands on, Windows' own download from Microsoft of the certificates of well-known authorities it did not have yet.
 
 ## Speed
 
@@ -85,7 +85,7 @@ The desktop already uses the real processor, so for speed you do not need these.
 - They can use programs that are installed for all users. Claude cannot install any for all users; it can put its own in the shared folder.
 - Git Bash and other MSYS or Cygwin programs do not start in there. Shell scripts are better run in the desktop anyway.
 - `goldcage native gpu on` opens what the graphics card's drivers need. NVIDIA cards tell their own ID number to any program that asks, so Claude Cage insists on this setting if it finds that to be so.
-- `goldcage native trust on` helps if programs fail with certificate errors.
+- HTTPS works in there for programs that bring their own, such as Node, Python, Git, Java and Go. **.NET with NuGet, PowerShell and others leave it to Windows, and need `goldcage native trust on`.** The part of Windows that does it is also the one for signing in, so that makes the sandbox less strict: programs can then learn your account's and this PC's name, and one that sets out to can have Windows look up or contact a server over your normal connection, past the proxy, which would show it your real address. Off, a program can do neither.
 
 ## If something is wrong
 

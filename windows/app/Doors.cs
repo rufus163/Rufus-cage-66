@@ -21,15 +21,15 @@ static class Doors {
 
     public static int Do(string[] a) {
         if (a.Length == 1 && a[0] == "again") {
-            using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(Known)) if (k != null) foreach (string id in k.GetValueNames()) try { var one = new SecurityIdentifier(id); Close(one, true); Devices(one); Network.Make(one); Ports.Shut(Sandbox.Mark(one), true); } catch (Exception e) { File.WriteAllText(Path.Combine(Safe, "again.txt"), DateTime.Now + " " + e); }
+            using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(Known)) if (k != null) foreach (string id in k.GetValueNames()) try { var one = new SecurityIdentifier(id); Close(one, true); Devices(one); Network.Make(one); Ports.Shut(one, true); Session.Mark(one); } catch (Exception e) { File.WriteAllText(Path.Combine(Safe, "again.txt"), DateTime.Now + " " + e); }
             return 0;
         }
         SecurityIdentifier sid; if (a.Length != 2 || (a[0] != "open" && a[0] != "close") || !a[1].StartsWith("S-1-15-2-", StringComparison.Ordinal) || a[1].Split('-').Length != 11) return 2;
         bool open = a[0] == "open"; sid = new SecurityIdentifier(a[1]); Directory.CreateDirectory(Safe); bool bad = false;
         using (var log = new StreamWriter(Log)) {
-            Say = s => { log.WriteLine(s); }; Action<string, Action> step = (what, act) => { try { act(); log.WriteLine(what + ": done"); } catch (Exception e) { log.WriteLine(what + ": " + e); bad = true; } };
+            Say = s => { log.WriteLine(s); }; Action<string, Action> step = (what, act) => { var time = Stopwatch.StartNew(); try { act(); log.WriteLine(what + ", " + time.ElapsedMilliseconds / 1000 + " s: done"); } catch (Exception e) { log.WriteLine(what + ": " + e); bad = true; } };
             step("settings", () => { if (Registry(sid, open) == 0 && open && !Readable(sid)) throw new Exception("none could be changed"); }); step("folders", () => { Folders(sid, open); Tools(sid, open); });
-            if (!open) { step("network", () => Network.Remove(sid)); step("services", () => Ports.Shut(Sandbox.Mark(sid), false)); }
+            if (!open) { step("network", () => Network.Remove(sid)); step("services", () => Ports.Shut(sid, false)); }
             int left = 0; step("list", () => { using (var k = Microsoft.Win32.Registry.LocalMachine.CreateSubKey(Known)) { if (open) k.SetValue(sid.Value, ""); else k.DeleteValue(sid.Value, false); left = k.ValueCount; } });
             string copy = Path.Combine(Safe, "goldcage.exe");
             if (open) {
@@ -42,7 +42,7 @@ static class Doors {
                 });
                 step("network", () => {       // by the same task, as SYSTEM
                     var x = Run.Get(Run.Info(Run.System32("schtasks.exe"), "/run", "/tn", Task)); if (!x.Ok) throw new Exception(x.Text + x.Errors);
-                    for (int i = 0; ; i++) try { Network.Mine(sid).Dispose(); return; } catch (Problem e) { string why = Path.Combine(Safe, "again.txt"); if (i == 100) throw new Exception(e.Message + (File.Exists(why) ? "\n" + File.ReadAllText(why) : "")); System.Threading.Thread.Sleep(200); }
+                    for (int i = 0; ; i++) try { Network.Mine(sid); return; } catch (Problem e) { string why = Path.Combine(Safe, "again.txt"); if (i == 100) throw new Exception(e.Message + (File.Exists(why) ? "\n" + File.ReadAllText(why) : "")); System.Threading.Thread.Sleep(200); }
                 });
             } else if (left == 0) { Run.Get(Run.Info(Run.System32("schtasks.exe"), "/delete", "/f", "/tn", Task)); Microsoft.Win32.Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\Claude Cage", false); }
             if (!open && left == 0) File.Delete(copy);
@@ -64,7 +64,7 @@ static class Doors {
         @"SYSTEM\CurrentControlSet\Services\WinSock2\*", @"SYSTEM\CurrentControlSet\Services\Winsock\*", @"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Winsock", @"SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters\Winsock", @"SYSTEM\CurrentControlSet\Services\AFD\Parameters",
         // languages, time zones, encryption methods, certificates
         @"SYSTEM\CurrentControlSet\Control\Nls\*", @"SYSTEM\CurrentControlSet\Control\TimeZoneInformation", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Time Zones\*", @"SYSTEM\CurrentControlSet\Control\Cryptography\*", @"SYSTEM\CurrentControlSet\Control\SecurityProviders\*",
-        @"SOFTWARE\Microsoft\Cryptography\Defaults\*", @"SOFTWARE\Microsoft\Cryptography\OID\*", @"SOFTWARE\Microsoft\Cryptography\Providers\*", @"SOFTWARE\Microsoft\SystemCertificates\ROOT\*", @"SOFTWARE\Microsoft\SystemCertificates\AuthRoot\*", @"SOFTWARE\Microsoft\SystemCertificates\CA\*", @"SOFTWARE\Microsoft\SystemCertificates\Disallowed\*",
+        @"SOFTWARE\Microsoft\Cryptography\Defaults\*", @"SOFTWARE\Microsoft\Cryptography\OID\*", @"SOFTWARE\Microsoft\Cryptography\Providers\*", @"SOFTWARE\Microsoft\SystemCertificates\ROOT\*", @"SOFTWARE\Microsoft\SystemCertificates\AuthRoot\*", @"SOFTWARE\Microsoft\SystemCertificates\CA\*", @"SOFTWARE\Microsoft\SystemCertificates\Disallowed\*", @"SOFTWARE\Microsoft\SystemCertificates\SmartCardRoot\*", @"SOFTWARE\Microsoft\SystemCertificates\trust\*", @"SOFTWARE\Microsoft\SystemCertificates\TrustedPeople\*", @"SOFTWARE\Microsoft\SystemCertificates\TrustedPublisher\*", @"SOFTWARE\Microsoft\SystemCertificates\TrustedDevices\*", @"SOFTWARE\Microsoft\EnterpriseCertificates\*", @"SOFTWARE\Policies\Microsoft\SystemCertificates\*",
         // where programs, .NET, PowerShell and compilers are
         @"SOFTWARE\Microsoft\Windows\CurrentVersion", @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion", @"SOFTWARE\Microsoft\.NETFramework\*", @"SOFTWARE\WOW6432Node\Microsoft\.NETFramework\*", @"SOFTWARE\Microsoft\NET Framework Setup\*", @"SOFTWARE\Microsoft\Fusion\*", @"SOFTWARE\dotnet\*", @"SOFTWARE\WOW6432Node\dotnet\*",
         @"SOFTWARE\Microsoft\PowerShell\*", @"SOFTWARE\Microsoft\PowerShellCore\*", @"SOFTWARE\Microsoft\MSBuild\*", @"SOFTWARE\Microsoft\Windows Kits\*", @"SOFTWARE\WOW6432Node\Microsoft\Windows Kits\*", @"SOFTWARE\WOW6432Node\Microsoft\Microsoft SDKs\*", @"SOFTWARE\Microsoft\VisualStudio\*", @"SOFTWARE\WOW6432Node\Microsoft\VisualStudio\*",
@@ -75,9 +75,10 @@ static class Doors {
         @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Windows", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Console\*", @"SOFTWARE\Microsoft\Command Processor", @"SYSTEM\CurrentControlSet\Control\Lsa", @"SYSTEM\CurrentControlSet\Control\Lsa\FipsAlgorithmPolicy", @"SOFTWARE\Policies\Microsoft\Cryptography\*", @"SOFTWARE\Microsoft\Rpc\SecurityService",
         @"SOFTWARE\Microsoft\Ole", @"SOFTWARE\Microsoft\Ole\AppCompat", @"SOFTWARE\Microsoft\Rpc", @"SOFTWARE\Microsoft\Rpc\Extensions", @"SOFTWARE\Microsoft\COM3" };
 
-    /// Windows shows these to every sandbox with a network, even one with nothing in it: this PC's name, its addresses. Not to this one.
+    /// Windows shows these to every sandbox, or to every one with a network, even one with nothing in it: this PC's name, its addresses, a
+    /// number for Microsoft's statistics. Not to this one.
     /// (Of Interfaces only its list and what is below: programs that ask for the network cards of their own network start there.)
-    static readonly string[] Shut = { @"SYSTEM\CurrentControlSet\Services\Tcpip", @"SYSTEM\CurrentControlSet\Services\Tcpip6", @"SYSTEM\CurrentControlSet\Services\Dnscache", @"SYSTEM\CurrentControlSet\Control\Nsi" };
+    static readonly string[] Shut = { @"SYSTEM\CurrentControlSet\Services\Tcpip", @"SYSTEM\CurrentControlSet\Services\Tcpip6", @"SYSTEM\CurrentControlSet\Services\Dnscache", @"SYSTEM\CurrentControlSet\Control\Nsi", @"SOFTWARE\Microsoft\SQMClient", @"SYSTEM\CurrentControlSet\Services\EventLog" };
 
     public static IEnumerable<string> Opened { get { return Settings.Select(s => s.TrimEnd('*').TrimEnd('\\')); } }
 
@@ -88,15 +89,17 @@ static class Doors {
     [DllImport("advapi32.dll")] static extern int RegSetKeySecurity(SafeRegistryHandle key, int what, byte[] sd);
     public static int Registry(SecurityIdentifier sid, bool open) {
         Privilege("SeRestorePrivilege"); Privilege("SeBackupPrivilege"); int n = 0;
-        foreach (string s in Settings) n += Key(s.TrimEnd('*').TrimEnd('\\'), s.EndsWith("*"), sid, open);
+        foreach (string s in Settings) { var time = Stopwatch.StartNew(); int one = Key(s.TrimEnd('*').TrimEnd('\\'), s.EndsWith("*"), sid, open); n += one; if (time.ElapsedMilliseconds > 2000) Say(s + ": " + one + " settings in " + time.ElapsedMilliseconds / 1000 + " s"); }
         return n + Close(sid, open);
     }
-    static int Close(SecurityIdentifier sid, bool on) { return Shut.Sum(s => Key(s, true, Sandbox.Mark(sid), on, true)); }
+    static int Close(SecurityIdentifier sid, bool on) { return Shut.Sum(s => Key(s, true, sid, on, true)); }
+    static bool Tells(byte[] b) { return new[] { System.Text.Encoding.ASCII, System.Text.Encoding.Unicode }.Any(e => Enumerable.Range(0, 2).Any(i => e.GetString(b, i, b.Length - i).IndexOf(Environment.MachineName, StringComparison.OrdinalIgnoreCase) >= 0)); }
     static int Key(string path, bool below, SecurityIdentifier sid, bool open, bool shut = false) {
         if (shut && Settings.Any(s => path.Equals(s.TrimEnd('*').TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))) return 0;
         SafeRegistryHandle k; if (RegOpenKeyEx((IntPtr)unchecked((int)0x80000002), path, 4, 0x60119, out k) != 0) return 0;     // as a backup program: some keys belong to Windows' installer
         int n = 0;
         using (k) {
+            if (open && !shut && path.Contains(@"\Certificates\")) { var made = Microsoft.Win32.RegistryKey.FromHandle(k).GetValue("Blob") as byte[]; if (made != null && Tells(made)) open = false; }      // Hyper-V and others make one in this PC's name
             int size = 0; RegGetKeySecurity(k, 4, null, ref size); var b = new byte[size];
             if (RegGetKeySecurity(k, 4, b, ref size) == 0) { b = Change(b, sid, !open ? 0 : !shut ? 0x20019 : path.EndsWith(@"\Parameters\Interfaces") ? 8 : 0xF003F, shut, open && shut ? 0xF003F : 0); if (b != null && RegSetKeySecurity(k, 4, b) == 0) n++; }
             bool parts = path.EndsWith(@"\SideBySide\Winners");       // of the tens of thousands here, those that programs name: Windows' controls and the C++ libraries
@@ -108,10 +111,10 @@ static class Doors {
     /// made there later. Null if that is how they are already.
     public static byte[] Change(byte[] was, SecurityIdentifier sid, int access, bool refuse = false, int below = 0) {
         var sd = new RawSecurityDescriptor(was, 0); var acl = sd.DiscretionaryAcl; if (acl == null) return null;
-        for (int i = acl.Count - 1; i >= 0; i--) { var a = acl[i] as CommonAce; if (a != null && a.SecurityIdentifier == sid && (refuse || (a.AceFlags & AceFlags.Inherited) == 0)) acl.RemoveAce(i); }
+        for (int i = acl.Count - 1; i >= 0; i--) { var a = acl[i] as CommonAce; if (refuse ? Session.Refuses(acl[i], sid) : a != null && a.SecurityIdentifier == sid && (a.AceFlags & AceFlags.Inherited) == 0) acl.RemoveAce(i); }
         int at = 0; while (!refuse && at < acl.Count && (acl[at].AceFlags & AceFlags.Inherited) == 0) at++;
-        if (access != 0) acl.InsertAce(at, new CommonAce(AceFlags.None, refuse ? AceQualifier.AccessDenied : AceQualifier.AccessAllowed, access, sid, false, null));
-        if (below != 0) acl.InsertAce(0, new CommonAce(AceFlags.ContainerInherit | AceFlags.InheritOnly, AceQualifier.AccessDenied, below, sid, false, null));
+        if (access != 0) acl.InsertAce(at, refuse ? Session.Refuse(sid, access, AceFlags.None) : new CommonAce(AceFlags.None, AceQualifier.AccessAllowed, access, sid, false, null));
+        if (below != 0) acl.InsertAce(0, Session.Refuse(sid, below, AceFlags.ContainerInherit | AceFlags.InheritOnly));
         var b = new byte[sd.BinaryLength]; sd.GetBinaryForm(b, 0); return b.SequenceEqual(was) ? null : b;
     }
 
@@ -143,12 +146,12 @@ static class Doors {
         }
     }
     public static Action<string> Say = delegate { };
-    static void Object(SafeHandle h, string name, SecurityIdentifier sid, int access) {
+    public static void Object(SafeHandle h, string name, SecurityIdentifier sid, int access) {
         if (h.IsInvalid) { Say(name + ": " + new Win32Exception().Message); return; }
         int n; GetKernelObjectSecurity(h, 4, null, 0, out n); var b = new byte[n]; if (!GetKernelObjectSecurity(h, 4, b, n, out n)) { Say(name + ": " + new Win32Exception().Message); return; }
         b = Change(b, sid, access); if (b != null && !SetKernelObjectSecurity(h, 4, b)) Say(name + ": " + new Win32Exception().Message);
     }
-    static int Directory_(string name, uint access, out SafeFileHandle h) { using (var o = new NtName(name)) return NtOpenDirectoryObject(out h, access, o.At); }
+    public static int Directory_(string name, uint access, out SafeFileHandle h) { using (var o = new NtName(name)) return NtOpenDirectoryObject(out h, access, o.At); }
     [DllImport("ntdll.dll")] static extern int NtOpenDirectoryObject(out SafeFileHandle h, uint access, IntPtr attributes);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern SafeFileHandle CreateFile(string name, uint access, int share, IntPtr security, int how, int flags, IntPtr template);
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetKernelObjectSecurity(SafeHandle h, int what, byte[] sd, int n, out int need);

@@ -13,15 +13,18 @@ using Microsoft.Win32.SafeHandles;
 class Sandbox {
     // ---------- who the programs are ----------
     public readonly SecurityIdentifier Sid;
-    /// Creates the identity on first use. It belongs to your account and needs no administrator.
+    static readonly Dictionary<string, SecurityIdentifier> known = new Dictionary<string, SecurityIdentifier>();
+    /// Creates the identity on first use. It belongs to your account and needs no administrator. One at a time: Windows fails when two do it at once.
     public Sandbox(string name) {
-        IntPtr sid;
-        int rc = CreateAppContainerProfile(name, "Claude Cage", "Commands that Claude runs on Windows", null, 0, out sid);
-        if (rc == unchecked((int)0x800700B7)) rc = DeriveAppContainerSidFromAppContainerName(name, out sid);
-        if (rc != 0) throw new Win32Exception(rc);
-        Sid = new SecurityIdentifier(sid); FreeSid(sid);
+        lock (known) if (!known.TryGetValue(name, out Sid)) {
+            IntPtr sid;
+            int rc = CreateAppContainerProfile(name, "Claude Cage", "Commands that Claude runs on Windows", null, 0, out sid);
+            if (rc == unchecked((int)0x800700B7)) rc = DeriveAppContainerSidFromAppContainerName(name, out sid);
+            if (rc != 0) throw new Win32Exception(rc);
+            known[name] = Sid = new SecurityIdentifier(sid); FreeSid(sid);
+        }
     }
-    public static void Forget(string name) { DeleteAppContainerProfile(name); }
+    public static void Forget(string name) { lock (known) known.Remove(name); DeleteAppContainerProfile(name); }
 
     public static IntPtr Capability(string name) {
         if (name.StartsWith("S-1-")) { var s = new SecurityIdentifier(name); var b = new byte[s.BinaryLength]; s.GetBinaryForm(b, 0); IntPtr p = Marshal.AllocHGlobal(b.Length); Marshal.Copy(b, 0, p, b.Length); return p; }
@@ -59,34 +62,29 @@ class Sandbox {
             IntPtr block = Marshal.StringToHGlobalUni(string.Concat(environment.OrderBy(e => e.Key, StringComparer.OrdinalIgnoreCase).Select(e => e.Key + "=" + e.Value + "\0")) + "\0"); keep.Add(block);
             ProcessInformation p;
             using (var account = Token()) if (!CreateProcessAsUser(account, null, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, console == IntPtr.Zero, 0x80000 | 0x400 | (console == IntPtr.Zero ? 0x08000000 : 0), block, folder, ref si, out p)) throw new Win32Exception();
-            CloseHandle(p.thread);
+            CloseHandle(p.thread); Share();
             return new Started { Process = new SafeFileHandle(p.process, true), Job = new SafeFileHandle(job, true) };
         } catch { CloseHandle(job); throw; } finally { DeleteProcThreadAttributeList(list); foreach (var k in keep) Marshal.FreeHGlobal(k); }
     }
 
-    /// Windows ignores rules that refuse something to a sandbox's SID. It heeds those that refuse it to this one, see Token and Shut in Doors.cs.
-    public static SecurityIdentifier Mark(SecurityIdentifier sid) { return new SecurityIdentifier("S-1-9-" + string.Join("-", sid.Value.Split('-').Skip(4).Take(4))); }
-    /// Your account without its privileges, and restricted: it may only do what one of these may do as well, your account, its groups or
-    /// the mark. That changes nothing by itself, but now what is refused to the mark is refused to these programs.
-    SafeFileHandle Token() {
+    /// Windows makes a place for the names of the sandbox's own events and such, and only for the logon session that comes first (see Session
+    /// below). This lets you use it from your others, or nothing more would start in the sandbox.
+    void Share() {
+        var me = WindowsIdentity.GetCurrent().User; string place = @"\Sessions\" + System.Diagnostics.Process.GetCurrentProcess().SessionId + @"\AppContainerNamedObjects\" + Sid.Value;
+        foreach (string s in new[] { "", @"\RPC Control" }) { SafeFileHandle h; if (Doors.Directory_(place + s, 0x60000, out h) == 0) using (h) Doors.Object(h, place + s, me, 0xF000F); }
+        foreach (string s in new[] { @"\Local", @"\Global", @"\Session" }) { SafeFileHandle h; using (var o = new NtName(place + s)) if (NtOpenSymbolicLinkObject(out h, 0x60000, o.At) == 0) using (h) Doors.Object(h, place + s, me, 0xF0001); }
+    }
+    [DllImport("ntdll.dll")] static extern int NtOpenSymbolicLinkObject(out SafeFileHandle h, int access, IntPtr attributes);
+
+    /// Your account without its privileges, with the mark (see Session.Mark).
+    static SafeFileHandle Token() {
         SafeFileHandle mine, made; if (!OpenProcessToken(GetCurrentProcess(), 0x8B, out mine)) throw new Win32Exception();
-        using (mine) {
-            var use = new List<IntPtr>(); int n; IntPtr user = IntPtr.Zero, groups = IntPtr.Zero, sid = IntPtr.Zero, list = IntPtr.Zero;
-            try {
-                GetTokenInformation(mine, 1, IntPtr.Zero, 0, out n); user = Marshal.AllocHGlobal(n); if (!GetTokenInformation(mine, 1, user, n, out n)) throw new Win32Exception(); use.Add(Marshal.ReadIntPtr(user));
-                GetTokenInformation(mine, 2, IntPtr.Zero, 0, out n); groups = Marshal.AllocHGlobal(n); if (!GetTokenInformation(mine, 2, groups, n, out n)) throw new Win32Exception();
-                for (int i = 0; i < Marshal.ReadInt32(groups); i++) { IntPtr one = IntPtr.Add(groups, IntPtr.Size * (1 + 2 * i)); if ((Marshal.ReadInt32(one, IntPtr.Size) & 0x24) == 4) use.Add(Marshal.ReadIntPtr(one)); }     // in use, and not the integrity level
-                var mark = Mark(Sid); var b = new byte[mark.BinaryLength]; mark.GetBinaryForm(b, 0); sid = Marshal.AllocHGlobal(b.Length); Marshal.Copy(b, 0, sid, b.Length); use.Add(sid);
-                list = Marshal.AllocHGlobal(use.Count * 2 * IntPtr.Size); for (int i = 0; i < use.Count; i++) { Marshal.WriteIntPtr(list, i * 2 * IntPtr.Size, use[i]); Marshal.WriteIntPtr(list, (i * 2 + 1) * IntPtr.Size, IntPtr.Zero); }
-                if (!CreateRestrictedToken(mine, 1, 0, IntPtr.Zero, 0, IntPtr.Zero, use.Count, list, out made)) throw new Win32Exception(); return made;
-            } finally { foreach (var p in new[] { user, groups, sid, list }) Marshal.FreeHGlobal(p); }
-        }
+        using (mine) if (!CreateRestrictedToken(mine, 1, 0, IntPtr.Zero, 0, IntPtr.Zero, 0, IntPtr.Zero, out made)) throw new Win32Exception(); return made;
     }
 
     // ---------- Windows ----------
     [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr process, int access, out SafeFileHandle token);
-    [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetTokenInformation(SafeHandle token, int what, IntPtr value, int size, out int need);
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool CreateRestrictedToken(SafeHandle token, int flags, int without, IntPtr sids, int privileges, IntPtr luids, int only, IntPtr restrict, out SafeFileHandle made);
     [StructLayout(LayoutKind.Sequential)] struct ProcessInformation { public IntPtr process, thread; public int id, tid; }
     [StructLayout(LayoutKind.Sequential)] struct StartupInfoEx { public int cb; public IntPtr r1, desktop, title; public int x, y, w, h, cx, cy, fill, flags; public short show, r2; public IntPtr r3, stdin, stdout, stderr, list; }
@@ -109,7 +107,7 @@ class Started : IDisposable {
     public SafeFileHandle Process, Job;
     public bool Wait(int ms) { return WaitForSingleObject(Process, ms) == 0; }
     public int Code { get { int c; GetExitCodeProcess(Process, out c); return c; } }
-    public void Kill() { if (Job != null) TerminateJobObject(Job, 1); else TerminateProcess(Process, 1); }       // with a job: and everything it started
+    public void Kill() { try { if (Job != null) TerminateJobObject(Job, 1); else TerminateProcess(Process, 1); } catch (ObjectDisposedException) { } }       // with a job: and everything it started
     public void Dispose() { Process.Dispose(); if (Job != null) Job.Dispose(); }
     [DllImport("kernel32.dll")] static extern bool TerminateJobObject(SafeFileHandle job, int code);
     [DllImport("kernel32.dll")] static extern bool TerminateProcess(SafeFileHandle process, int code);
@@ -138,6 +136,57 @@ static class Session {
         try { if (!CreateProcessWithLogonW("claude-cage", ".", "none", 2, null, new StringBuilder(commandLine), 0x08000400, mine, Environment.SystemDirectory, ref si, out p)) { var e = new Win32Exception(); throw e.NativeErrorCode == 1058 ? new Win32Exception(1058, "Windows' service \"Secondary Logon\" is switched off, and native commands need it.") : e; } } finally { Marshal.FreeHGlobal(mine); }
         CloseHandle(p.thread); return new Started { Process = new SafeFileHandle(p.process, true) };
     }
+
+    // ---------- the mark ----------
+    // Some things Windows shows to every sandbox, and it ignores rules that refuse something to a sandbox by its SID. It heeds rules about
+    // what is written on a program's account, though, and only Windows itself can write there. So a goldcage.exe that is about to start
+    // programs in the sandbox asks for the mark, and goldcage.exe as SYSTEM writes it on that one. Whatever it starts has it too, and can
+    // neither remove nor change it. Doors.cs and Ports.cs refuse things to those that have it.
+    static string Name(SecurityIdentifier sid) { return "CLAUDECAGE://" + string.Join("-", sid.Value.Split('-').Skip(4)); }
+    static string Question(SecurityIdentifier sid, int id) { return @"Global\ClaudeCage " + sid.Value + " mark " + id; }
+    static readonly HashSet<string> marked = new HashSet<string>();
+    public static bool Has(SecurityIdentifier sid) { lock (marked) return marked.Contains(sid.Value); }
+    public static void Marked(SecurityIdentifier sid) {
+        lock (marked) {
+            if (marked.Contains(sid.Value)) return;
+            using (var answer = new System.Threading.EventWaitHandle(false, System.Threading.EventResetMode.ManualReset, Question(sid, System.Diagnostics.Process.GetCurrentProcess().Id))) { Doors.Again(); if (!answer.WaitOne(60000)) throw new Problem("Windows' task \"" + Doors.Task + "\" did not answer. Try: goldcage native on"); }
+            marked.Add(sid.Value);
+        }
+    }
+    /// As SYSTEM: writes it on those that ask. It only ever takes something away, and nobody can have it written on a program of someone else's.
+    public static void Mark(SecurityIdentifier sid) {
+        Doors.Privilege("SeTcbPrivilege");
+        foreach (var x in System.Diagnostics.Process.GetProcessesByName("goldcage")) using (x) {
+            System.Threading.EventWaitHandle answer; try { if (!System.Threading.EventWaitHandle.TryOpenExisting(Question(sid, x.Id), EventWaitHandleRights.ReadPermissions | EventWaitHandleRights.Modify, out answer)) continue; } catch (UnauthorizedAccessException) { continue; }
+            using (answer) {
+                SafeFileHandle token; if (!OpenProcessToken(x.Handle, 0x8A, out token)) throw new Win32Exception();
+                using (token) using (var who = new WindowsIdentity(token.DangerousGetHandle())) {
+                    if (!answer.GetAccessControl().GetOwner(typeof(SecurityIdentifier)).Equals(who.Owner)) continue;
+                    int rc = Write(token, Name(sid)); if (rc != 0) throw new Win32Exception(RtlNtStatusToDosError(rc)); answer.Set();
+                }
+            }
+        }
+    }
+    static int Write(SafeHandle token, string name) {
+        IntPtr text = Marshal.StringToHGlobalUni(name), all = Marshal.AllocHGlobal(96); for (int i = 0; i < 96; i++) Marshal.WriteByte(all, i, 0);
+        try {
+            IntPtr info = all, one = IntPtr.Add(all, 16), value = IntPtr.Add(all, 56), how = IntPtr.Add(all, 64), both = IntPtr.Add(all, 72);
+            Marshal.WriteInt16(info, 1); Marshal.WriteInt32(info, 4, 1); Marshal.WriteIntPtr(info, 8, one);                // version 1, one of them
+            Marshal.WriteInt16(one, (short)(name.Length * 2)); Marshal.WriteInt16(one, 2, (short)(name.Length * 2 + 2)); Marshal.WriteIntPtr(one, 8, text); Marshal.WriteInt16(one, 16, 2); Marshal.WriteInt32(one, 24, 1); Marshal.WriteIntPtr(one, 32, value);       // its name, a number, one of those
+            Marshal.WriteInt64(value, 1); Marshal.WriteInt32(how, 4); Marshal.WriteIntPtr(both, info); Marshal.WriteIntPtr(both, 8, how);      // 4: in the place of one with that name
+            return NtSetInformationToken(token, 39, both, 16);
+        } finally { Marshal.FreeHGlobal(text); Marshal.FreeHGlobal(all); }
+    }
+    /// The rule: everyone, if the mark is there. In SDDL: (XD;;...;;;WD;(Exists CLAUDECAGE://...))
+    public static CommonAce Refuse(SecurityIdentifier sid, int access, AceFlags flags) { return new CommonAce(flags, AceQualifier.AccessDenied, access, new SecurityIdentifier(WellKnownSidType.WorldSid, null), true, When(sid)); }
+    public static bool Refuses(GenericAce a, SecurityIdentifier sid) { var c = a as CommonAce; return c != null && c.IsCallback && (c.GetOpaque() ?? new byte[0]).SequenceEqual(When(sid)); }
+    static byte[] When(SecurityIdentifier sid) {
+        var name = Encoding.Unicode.GetBytes(Name(sid)); var b = new byte[(4 + 1 + 4 + name.Length + 1 + 3) / 4 * 4];
+        Encoding.ASCII.GetBytes("artx").CopyTo(b, 0); b[4] = 0xF8; BitConverter.GetBytes(name.Length).CopyTo(b, 5); name.CopyTo(b, 9); b[9 + name.Length] = 0x87; return b;       // something of the program's own, by name, that exists
+    }
+    [DllImport("ntdll.dll")] static extern int NtSetInformationToken(SafeHandle token, int what, IntPtr value, int size);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr process, int access, out SafeFileHandle token);
+
     [StructLayout(LayoutKind.Sequential)] struct ProcessInformation { public IntPtr process, thread; public int id, tid; }
     [StructLayout(LayoutKind.Sequential)] struct StartupInfo { public int cb; public IntPtr r1, desktop, title; public int x, y, w, h, cx, cy, fill, flags; public short show, r2; public IntPtr r3, stdin, stdout, stderr; }
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateProcessWithLogonW(string user, string domain, string password, int how, string app, StringBuilder line, int flags, IntPtr environment, string folder, ref StartupInfo si, out ProcessInformation pi);

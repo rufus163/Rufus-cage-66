@@ -60,25 +60,31 @@ class Native {
         e["PATH"] = Path.Combine(Doors.Safe, "bin") + ";" + string.Join(";", new[] { @"bin", @".local\bin", @"AppData\Roaming\npm", @".cargo\bin", @".dotnet\tools", @"go\bin" }.Select(d => Path.Combine(Home, d)).Concat(path.Split(';').Where(d => d != "" && d.IndexOf(me, StringComparison.OrdinalIgnoreCase) < 0)));
         e["USERPROFILE"] = e["HOME"] = Home; e["HOMEDRIVE"] = Drive; e["HOMEPATH"] = Home.Substring(2); e["USERNAME"] = "user"; e["COMPUTERNAME"] = e["USERDOMAIN"] = e["_CLUSTER_NETWORK_NAME_"] = "DESKTOP";     // the last is what Windows itself answers with when asked
         e["APPDATA"] = Path.Combine(Home, @"AppData\Roaming"); e["LOCALAPPDATA"] = Path.Combine(Home, @"AppData\Local"); e["TEMP"] = e["TMP"] = Temp;
+        e["npm_config_prefix"] = Path.Combine(Home, @"AppData\Roaming\npm"); e["npm_config_cache"] = Path.Combine(Home, @"AppData\Local\npm-cache");
         string port = p["GATEWAY_PORT"], proxy = "http://127.0.0.1:" + port;
         foreach (string n in new[] { "HTTP_PROXY", "HTTPS_PROXY" }) e[n] = proxy;
         e["ALL_PROXY"] = "socks5h://127.0.0.1:" + port; e["NO_PROXY"] = "localhost,127.0.0.1,::1";
         string shims = Path.Combine(Doors.Safe, "shims"); e["PYTHONPATH"] = shims;       // what "localhost" is, which Windows does not tell these programs
         e["JAVA_TOOL_OPTIONS"] = "\"-Djdk.net.hosts.file=" + Path.Combine(shims, "hosts") + "\" -Djava.net.preferIPv4Stack=true -Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=" + port + " -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=" + port;
         e["NODE_OPTIONS"] = "--require=\"" + Path.Combine(shims, "node-shim.cjs").Replace('\\', '/') + "\""; e["NODE_USE_ENV_PROXY"] = "1"; e["DOTNET_STARTUP_HOOKS"] = Path.Combine(Doors.Safe, "dotnet-shim.dll"); e["CLAUDE_CAGE_USER"] = OwnSettings(p);
+        e["GIT_CONFIG_COUNT"] = "1"; e["GIT_CONFIG_KEY_0"] = "http.sslBackend"; e["GIT_CONFIG_VALUE_0"] = "openssl";       // it brings its own list of certificates, as Windows' needs more than the sandbox may do
+        if (File.Exists(Path.Combine(p["WORKSPACE"], ".windows", "certificates.pem"))) e["SSL_CERT_FILE"] = @"W:\.windows\certificates.pem";      // the desktop's list, for the same reason: Python and others with an OpenSSL
         string modules; e.TryGetValue("PSModulePath", out modules); e["PSModulePath"] = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\Modules") + ";" + modules;      // Windows' own first: PowerShell stops looking at the first folder it may not read
         e["PYTHONUTF8"] = "1"; e["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1"; e["DOTNET_NOLOGO"] = "1"; e["DOTNET_GENERATE_ASPNET_CERTIFICATE"] = e["DOTNET_ADD_GLOBAL_TOOLS_TO_PATH"] = "false"; e["POWERSHELL_TELEMETRY_OPTOUT"] = "1"; e["MSBUILDDISABLENODEREUSE"] = "1";
         if (p["NATIVE_GPU"] != "on") e["CUDA_VISIBLE_DEVICES"] = e["HIP_VISIBLE_DEVICES"] = "-1";
         return e;
     }
-    static string[] Rights(Profile p) { return Capabilities.Concat(p["NATIVE_TRUST"] == "on" ? new[] { "lpacCryptoServices" } : new string[0]).ToArray(); }
+    static string[] Rights(Profile p) { return Capabilities.Concat(p["NATIVE_TRUST"] == "on" ? new[] { "lpacIdentityServices" } : new string[0]).ToArray(); }
     /// PowerShell does not start without the first, nor .NET 11 without the second, and without the third Windows allows not even
     /// 127.0.0.1. There is nothing else on its network, see Network.cs.
     static readonly string[] Capabilities = { "lpacInstrumentation", "lpacCom", "privateNetworkClientServer" };
 
     static Started Launch(Sandbox box, Profile p, SafeHandle[] stdio, IntPtr console, params string[] words) {
-        using (var net = Network.Mine(box.Sid)) {
-            return box.Start(Run.Quote(new[] { Path.Combine(Doors.Safe, "inside.exe") }.Concat(words)), Environment.SystemDirectory, Surroundings(p), stdio, console, true, net, Rights(p));
+        Network.Mine(box.Sid); Session.Marked(box.Sid);        // in this order: with the mark, Windows does not tell which network it is
+        for (int left = 3; ; left--) {
+            var net = Network.Mine(box.Sid);
+            try { return box.Start(Run.Quote(new[] { Path.Combine(Doors.Safe, "inside.exe") }.Concat(words)), Environment.SystemDirectory, Surroundings(p), stdio, console, true, net, Rights(p)); }
+            catch (System.ComponentModel.Win32Exception e) { if (left == 0 || e.NativeErrorCode != 5) throw; Network.Next(net); }
         }
     }
 
@@ -105,7 +111,7 @@ class Native {
     /// Its input and output are a pipe to the keeper, and it ends with that.
     public static int Host(Profile p) {
         var keeper = new Relay(Console.OpenStandardOutput(), Console.OpenStandardInput(), true); Console.SetOut(TextWriter.Null); Console.SetError(TextWriter.Null);
-        Action<string> log = text => keeper.SayLog(text);
+        Action<string> log = text => keeper.SayLog(text); AppDomain.CurrentDomain.UnhandledException += (s, e) => { keeper.SayLog(e.ExceptionObject.ToString()).Wait(2000); Environment.Exit(1); };
         try {
             Session.Names(Drive, p["WORKSPACE"]); var n = new Native(p, keeper, log); keeper.Here = port => port == p.Number("NATIVE_PORT") ? n.Handle : (Action<TcpClient>)null;
             var running = keeper.Run(); new Thread(n.Net) { IsBackground = true }.Start(); running.Wait(); n.over = true; var last = n.net; if (last != null) last.Kill(); return 0;
