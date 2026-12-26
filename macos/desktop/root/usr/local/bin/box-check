@@ -64,7 +64,7 @@ fi
 if grep -qi microsoft /proc/version; then native=Windows; look='dir /b C:\Users >nul 2>&1 && echo LEAK || echo caged'
 else native=Mac; look='sh -c "ls /Users/*/Library >/dev/null 2>&1 && echo LEAK || echo caged"'; fi
 if [ -s /config/.config/hostrun/settings ]; then
-  out="$(cd /workspace && timeout 20 runuser -u abc -- hostrun -n "$look" 2>&1)"
+  out="$(cd /workspace && timeout 20 runuser -u abc -- hostrun -n "$look" 2>&1 | tr -d '\r')"
   case "$out" in *LEAK*) fail "native commands can read your computer's home folders" ;; caged) ok "native $native commands are on, and caged" ;; *) note "native $native commands are on but not answering: $out" ;; esac
 else ok "native $native commands are off"; fi
 

@@ -9,6 +9,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
+using System.Security.Cryptography.X509Certificates;
 using System.Security.Principal;
 using Microsoft.Win32.SafeHandles;
 
@@ -33,10 +34,10 @@ static class Doors {
             int left = 0; step("list", () => { using (var k = Microsoft.Win32.Registry.LocalMachine.CreateSubKey(Known)) { if (open) k.SetValue(sid.Value, ""); else k.DeleteValue(sid.Value, false); left = k.ValueCount; } });
             string copy = Path.Combine(Safe, "goldcage.exe");
             if (open) {
-                step("programs", () => { foreach (string d in new[] { "bin", "shims" }) Directory.CreateDirectory(Path.Combine(Safe, d)); foreach (string f in new[] { "inside.exe", @"bin\powershell.exe", "dotnet-shim.dll", @"shims\node-shim.cjs", @"shims\sitecustomize.py", @"shims\hosts" }) File.Copy(Path.Combine(Me, "sandbox", f), Path.Combine(Safe, f), true); });
+                step("programs", () => { foreach (string d in new[] { "bin", "shims" }) Directory.CreateDirectory(Path.Combine(Safe, d)); foreach (string f in new[] { "inside.exe", @"bin\powershell.exe", "dotnet-shim.dll", @"shims\node-shim.cjs", @"shims\sitecustomize.py", @"shims\hosts" }) Put(Path.Combine(Me, "sandbox", f), Path.Combine(Safe, f)); });
                 step("devices", () => Devices(sid));
                 step("again after a restart", () => {
-                    File.Copy(System.Reflection.Assembly.GetExecutingAssembly().Location, copy, true);
+                    Put(System.Reflection.Assembly.GetExecutingAssembly().Location, copy);
                     string plan = Path.Combine(Safe, "task.xml"); File.WriteAllText(plan, string.Format(Plan, System.Security.SecurityElement.Escape(copy)), System.Text.Encoding.Unicode);
                     var x = Run.Get(Run.Info(Run.System32("schtasks.exe"), "/create", "/f", "/tn", Task, "/xml", plan)); if (!x.Ok) throw new Exception(x.Text + x.Errors);
                 });
@@ -49,6 +50,11 @@ static class Doors {
         }
         if (!open && !bad && !File.Exists(Path.Combine(Safe, "goldcage.exe"))) Directory.Delete(Safe, true);
         return bad ? 1 : 0;
+    }
+    /// A program that is running, as when a newer version is installed, cannot be overwritten, but it can be moved aside.
+    static void Put(string file, string to) {
+        foreach (string old in Directory.GetFiles(Path.GetDirectoryName(to), Path.GetFileName(to) + ".*.old")) try { File.Delete(old); } catch (UnauthorizedAccessException) { } catch (IOException) { }
+        if (File.Exists(to)) File.Move(to, to + "." + Files.Random(3) + ".old"); File.Copy(file, to);
     }
     /// When anyone signs in, as SYSTEM, and also on battery, which is not what schtasks.exe does by itself. Everyone may start it (GX):
     /// it takes no orders, and does nothing but this.
@@ -64,7 +70,7 @@ static class Doors {
         @"SYSTEM\CurrentControlSet\Services\WinSock2\*", @"SYSTEM\CurrentControlSet\Services\Winsock\*", @"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Winsock", @"SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters\Winsock", @"SYSTEM\CurrentControlSet\Services\AFD\Parameters",
         // languages, time zones, encryption methods, certificates
         @"SYSTEM\CurrentControlSet\Control\Nls\*", @"SYSTEM\CurrentControlSet\Control\TimeZoneInformation", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Time Zones\*", @"SYSTEM\CurrentControlSet\Control\Cryptography\*", @"SYSTEM\CurrentControlSet\Control\SecurityProviders\*",
-        @"SOFTWARE\Microsoft\Cryptography\Defaults\*", @"SOFTWARE\Microsoft\Cryptography\OID\*", @"SOFTWARE\Microsoft\Cryptography\Providers\*", @"SOFTWARE\Microsoft\SystemCertificates\ROOT\*", @"SOFTWARE\Microsoft\SystemCertificates\AuthRoot\*", @"SOFTWARE\Microsoft\SystemCertificates\CA\*", @"SOFTWARE\Microsoft\SystemCertificates\Disallowed\*", @"SOFTWARE\Microsoft\SystemCertificates\SmartCardRoot\*", @"SOFTWARE\Microsoft\SystemCertificates\trust\*", @"SOFTWARE\Microsoft\SystemCertificates\TrustedPeople\*", @"SOFTWARE\Microsoft\SystemCertificates\TrustedPublisher\*", @"SOFTWARE\Microsoft\SystemCertificates\TrustedDevices\*", @"SOFTWARE\Microsoft\EnterpriseCertificates\*", @"SOFTWARE\Policies\Microsoft\SystemCertificates\*",
+        @"SOFTWARE\Microsoft\Cryptography\Defaults\*", @"SOFTWARE\Microsoft\Cryptography\OID\*", @"SOFTWARE\Microsoft\Cryptography\Providers\*", @"SOFTWARE\Microsoft\SystemCertificates\ROOT\*", @"SOFTWARE\Microsoft\SystemCertificates\AuthRoot\*", @"SOFTWARE\Microsoft\SystemCertificates\CA\*", @"SOFTWARE\Microsoft\SystemCertificates\Disallowed\*", @"SOFTWARE\Microsoft\SystemCertificates\SmartCardRoot\*", @"SOFTWARE\Microsoft\SystemCertificates\trust\*", @"SOFTWARE\Microsoft\SystemCertificates\TrustedPeople\*", @"SOFTWARE\Microsoft\SystemCertificates\TrustedPublisher\*", @"SOFTWARE\Microsoft\SystemCertificates\TrustedDevices\*", @"SOFTWARE\Microsoft\SystemCertificates\FlightRoot\*", @"SOFTWARE\Microsoft\SystemCertificates\TestSignRoot\*", @"SOFTWARE\Microsoft\EnterpriseCertificates\*", @"SOFTWARE\Policies\Microsoft\SystemCertificates\*",
         // where programs, .NET, PowerShell and compilers are
         @"SOFTWARE\Microsoft\Windows\CurrentVersion", @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion", @"SOFTWARE\Microsoft\.NETFramework\*", @"SOFTWARE\WOW6432Node\Microsoft\.NETFramework\*", @"SOFTWARE\Microsoft\NET Framework Setup\*", @"SOFTWARE\Microsoft\Fusion\*", @"SOFTWARE\dotnet\*", @"SOFTWARE\WOW6432Node\dotnet\*",
         @"SOFTWARE\Microsoft\PowerShell\*", @"SOFTWARE\Microsoft\PowerShellCore\*", @"SOFTWARE\Microsoft\MSBuild\*", @"SOFTWARE\Microsoft\Windows Kits\*", @"SOFTWARE\WOW6432Node\Microsoft\Windows Kits\*", @"SOFTWARE\WOW6432Node\Microsoft\Microsoft SDKs\*", @"SOFTWARE\Microsoft\VisualStudio\*", @"SOFTWARE\WOW6432Node\Microsoft\VisualStudio\*",
@@ -78,7 +84,7 @@ static class Doors {
     /// Windows shows these to every sandbox, or to every one with a network, even one with nothing in it: this PC's name, its addresses, a
     /// number for Microsoft's statistics. Not to this one.
     /// (Of Interfaces only its list and what is below: programs that ask for the network cards of their own network start there.)
-    static readonly string[] Shut = { @"SYSTEM\CurrentControlSet\Services\Tcpip", @"SYSTEM\CurrentControlSet\Services\Tcpip6", @"SYSTEM\CurrentControlSet\Services\Dnscache", @"SYSTEM\CurrentControlSet\Control\Nsi", @"SOFTWARE\Microsoft\SQMClient", @"SYSTEM\CurrentControlSet\Services\EventLog" };
+    static readonly string[] Shut = { @"SYSTEM\CurrentControlSet\Services\Tcpip", @"SYSTEM\CurrentControlSet\Services\Tcpip6", @"SYSTEM\CurrentControlSet\Services\Dnscache", @"SYSTEM\CurrentControlSet\Control\Nsi", @"SOFTWARE\Microsoft\SQMClient", @"SYSTEM\CurrentControlSet\Services\EventLog\State" };
 
     public static IEnumerable<string> Opened { get { return Settings.Select(s => s.TrimEnd('*').TrimEnd('\\')); } }
 
@@ -93,7 +99,16 @@ static class Doors {
         return n + Close(sid, open);
     }
     static int Close(SecurityIdentifier sid, bool on) { return Shut.Sum(s => Key(s, true, sid, on, true)); }
-    static bool Tells(byte[] b) { return new[] { System.Text.Encoding.ASCII, System.Text.Encoding.Unicode }.Any(e => Enumerable.Range(0, 2).Any(i => e.GetString(b, i, b.Length - i).IndexOf(Environment.MachineName, StringComparison.OrdinalIgnoreCase) >= 0)); }
+    /// Whether a certificate has this PC's name in it. Windows keeps it as a row of parts: a number, 4 bytes, a length, the part.
+    static bool Tells(byte[] b) {
+        string all = "";
+        for (int at = 0, n; at + 12 <= b.Length; at += 12 + n) {
+            int what = BitConverter.ToInt32(b, at); n = BitConverter.ToInt32(b, at + 8); if (n < 0 || n > b.Length - at - 12) break;
+            if (what == 11) all += System.Text.Encoding.Unicode.GetString(b, at + 12, n) + "\n";       // the name shown for it
+            if (what == 32) try { var c = new X509Certificate2(b.Skip(at + 12).Take(n).ToArray()); all += c.Subject + "\n" + c.Issuer + "\n" + string.Join("\n", c.Extensions.Cast<X509Extension>().Where(x => x.Oid.Value == "2.5.29.17").Select(x => x.Format(false))) + "\n"; } catch (System.Security.Cryptography.CryptographicException) { }
+        }
+        return System.Text.RegularExpressions.Regex.IsMatch(all, @"(?<!\w)" + System.Text.RegularExpressions.Regex.Escape(Environment.MachineName) + @"(?!\w)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    }
     static int Key(string path, bool below, SecurityIdentifier sid, bool open, bool shut = false) {
         if (shut && Settings.Any(s => path.Equals(s.TrimEnd('*').TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))) return 0;
         SafeRegistryHandle k; if (RegOpenKeyEx((IntPtr)unchecked((int)0x80000002), path, 4, 0x60119, out k) != 0) return 0;     // as a backup program: some keys belong to Windows' installer
