@@ -78,7 +78,7 @@ static class Harness {
         Directory.CreateDirectory(w + "\\ws\\a"); File.WriteAllText(w + "\\ws\\package.json", "{\"name\":\"ws\",\"private\":true,\"workspaces\":[\"a\"],\"dependencies\":{\"is-odd\":\"3.0.1\"}}");
         File.WriteAllText(w + "\\ws\\pnpm-workspace.yaml", "packages:\n  - a\n"); File.WriteAllText(w + "\\ws\\a\\package.json", "{\"name\":\"a\",\"version\":\"1.0.0\",\"main\":\"i.js\",\"dependencies\":{\"is-even\":\"1.0.0\"}}"); File.WriteAllText(w + "\\ws\\a\\i.js", "module.exports='linked '+require('is-even')(2)");
         One("npm", "script", "cd ws & rmdir /s /q node_modules a\\node_modules 2>NUL & npm install --no-fund --no-audit --loglevel=error & node -p \"require('a')+' / '+require('is-odd')(3)\"");
-        One("pnpm", "script", "cd ws & rmdir /s /q node_modules a\\node_modules 2>NUL & npx -y pnpm@9 install --reporter=append-only 2>&1 | findstr /v Progress & node -p \"require('a')\"");
+        One("pnpm", "script", "cd ws & rmdir /s /q node_modules a\\node_modules 2>NUL & npx -y pnpm@9 install --reporter=append-only 2>&1 | findstr /v Progress & node -p \"require('is-odd')(3)\" & cd a & node -p \"require('is-even')(2)\"");
         One("yarn", "script", "cd ws & rmdir /s /q node_modules a\\node_modules 2>NUL & npx -y yarn@1.22.22 install --silent 2>NUL & node -p \"require('a')+' / '+require('is-odd')(3)\"");
         Say("test: " + Call("NativeTest"));
     }
