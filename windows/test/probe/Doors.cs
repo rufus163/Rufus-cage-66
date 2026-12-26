@@ -66,7 +66,7 @@ static class Doors {
         @"SYSTEM\CurrentControlSet\Control\Session Manager", @"SYSTEM\CurrentControlSet\Control\Session Manager\Environment", @"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management", @"HARDWARE\DESCRIPTION\System\CentralProcessor\*",
         @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\*", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\GRE_Initialize", @"SOFTWARE\Policies\Microsoft\Windows\Safer\CodeIdentifiers\*", @"SYSTEM\CurrentControlSet\Control\FileSystem", @"SOFTWARE\Microsoft\Windows\CurrentVersion\SideBySide\*", @"SOFTWARE\Classes\Installer\Assemblies\Global", @"SYSTEM\CurrentControlSet\Control\MUI\Settings", @"SYSTEM\CurrentControlSet\Control\Srp\GP\*", @"SOFTWARE\Policies\Microsoft\Windows\Appx", @"SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock", @"SOFTWARE\Microsoft\AMSI\*", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Server\*", @"SYSTEM\CurrentControlSet\Control\ProductOptions", @"SYSTEM\CurrentControlSet\Services\EventLog\*", @"SOFTWARE\Microsoft\Windows\CurrentVersion\WSMAN\*", @"SOFTWARE\Policies\Microsoft\Windows\System", @"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\FolderDescriptions\*", @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Explorer\FolderDescriptions\*", @"SOFTWARE\Microsoft\Windows\CurrentVersion\SMI\WinSxs Settings\*", @"SOFTWARE\Microsoft\Windows\CurrentVersion\KnownPackageManagers\*",
         @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Windows", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Console\*", @"SOFTWARE\Microsoft\Command Processor", @"SYSTEM\CurrentControlSet\Control\Lsa", @"SYSTEM\CurrentControlSet\Control\Lsa\FipsAlgorithmPolicy", @"SOFTWARE\Policies\Microsoft\Cryptography\*", @"SOFTWARE\Microsoft\Rpc\SecurityService",
-        @"SOFTWARE\Microsoft\Ole", @"SOFTWARE\Microsoft\Rpc", @"SOFTWARE\Microsoft\COM3" };
+        @"SOFTWARE\Microsoft\Ole", @"SOFTWARE\Microsoft\Ole\AppCompat", @"SOFTWARE\Microsoft\Rpc", @"SOFTWARE\Microsoft\Rpc\Extensions", @"SOFTWARE\Microsoft\COM3" };
 
     /// Windows shows these to every sandbox with a network, even one with nothing in it: this PC's name, its addresses. Not to this one.
     static readonly string[] Shut = { @"SYSTEM\CurrentControlSet\Services\Tcpip", @"SYSTEM\CurrentControlSet\Services\Tcpip6", @"SYSTEM\CurrentControlSet\Services\Dnscache", @"SYSTEM\CurrentControlSet\Control\Nsi" };
@@ -83,6 +83,7 @@ static class Doors {
         foreach (string s in Settings) n += Key(s.TrimEnd('*').TrimEnd('\\'), s.EndsWith("*"), sid, open);
         return n + Close(sid, open);
     }
+    public static AceFlags Flags = AceFlags.ContainerInherit; public static int Mask = 0xF003F;
     static int Close(SecurityIdentifier sid, bool on) { return Shut.Sum(s => Key(s, true, Sandbox.Mark(sid), on, true)); }
     public static int Key(string path, bool below, SecurityIdentifier sid, bool open, bool shut = false) {
         if (shut && Settings.Any(s => path.Equals(s.TrimEnd('*').TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))) return 0;
@@ -90,7 +91,7 @@ static class Doors {
         int n = 0;
         using (k) {
             int size = 0; RegGetKeySecurity(k, 4, null, ref size); var b = new byte[size];
-            if (RegGetKeySecurity(k, 4, b, ref size) == 0) { b = Change(b, sid, !open ? 0 : shut ? 0xF003F : 0x20019, shut); if (b != null && RegSetKeySecurity(k, 4, b) == 0) n++; }
+            if (RegGetKeySecurity(k, 4, b, ref size) == 0) { b = Change(b, sid, !open ? 0 : shut ? Mask : 0x20019, shut); if (b != null && RegSetKeySecurity(k, 4, b) == 0) n++; }
             bool parts = path.EndsWith(@"\SideBySide\Winners");       // of the tens of thousands here, those that programs name: Windows' controls and the C++ libraries
             if (below) for (int i = 0; ; i++) { var name = new System.Text.StringBuilder(256); int length = 256; if (RegEnumKeyEx(k, i, name, ref length, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero) != 0) break; if (!parts || name.ToString().Contains("_6595b64144ccf1df_") || name.ToString().Contains("_1fc8b3b9a1e18e3b_")) n += Key(path + "\\" + name, true, sid, open, shut); }
         }
@@ -101,7 +102,7 @@ static class Doors {
         var sd = new RawSecurityDescriptor(was, 0); var acl = sd.DiscretionaryAcl; if (acl == null) return null;
         bool there = false, changed = false;
         for (int i = acl.Count - 1; i >= 0; i--) { var a = acl[i] as CommonAce; if (a == null || a.SecurityIdentifier != sid || (!refuse && (a.AceFlags & AceFlags.Inherited) != 0)) continue; if (access != 0 && a.AccessMask == access && refuse == (a.AceQualifier == AceQualifier.AccessDenied)) there = true; else { acl.RemoveAce(i); changed = true; } }
-        if (access != 0 && !there) { int at = 0; while (!refuse && at < acl.Count && (acl[at].AceFlags & AceFlags.Inherited) == 0) at++; acl.InsertAce(at, new CommonAce(refuse ? AceFlags.ContainerInherit : AceFlags.None, refuse ? AceQualifier.AccessDenied : AceQualifier.AccessAllowed, access, sid, false, null)); changed = true; }
+        if (access != 0 && !there) { int at = 0; while (!refuse && at < acl.Count && (acl[at].AceFlags & AceFlags.Inherited) == 0) at++; acl.InsertAce(at, new CommonAce(refuse ? Flags : AceFlags.None, refuse ? AceQualifier.AccessDenied : AceQualifier.AccessAllowed, access, sid, false, null)); changed = true; }
         if (!changed) return null;
         var b = new byte[sd.BinaryLength]; sd.GetBinaryForm(b, 0); return b;
     }
