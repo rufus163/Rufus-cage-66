@@ -58,11 +58,13 @@ static class P {
   static IEnumerable<string> Wmi(string q) { var l = new List<string>(); try { foreach (ManagementObject o in new ManagementObjectSearcher(q).Get()) foreach (PropertyData p in o.Properties) if (p.Value != null) l.Add(p.Value.ToString().Trim()); } catch { } return l; }
   static Sandbox box; static string share = @"C:\Users\Public\cageprobe"; static Dictionary<string, string> env;
   static void Go(string c, bool bare, string[] can, int lines, int wait = 25) {
-    string outf = share + @"\out" + Guid.NewGuid().ToString("N"); Console.WriteLine("  > " + c);
+    var o = new StringWriter(); try { Go2(c, bare, can, lines, wait, o); } finally { lock (box) Console.Write(o.ToString()); } }
+  static void Go2(string c, bool bare, string[] can, int lines, int wait, TextWriter Out) { var clock = Stopwatch.StartNew();
+    string outf = share + @"\out" + Guid.NewGuid().ToString("N"); Out.WriteLine("  > " + c);
     try { using (var f = new FileStream(outf, FileMode.Create, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete)) using (var nul = CreateFile("NUL", 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero))
         using (var p = box.Start(c, share, env, new[] { nul, f.SafeFileHandle, f.SafeFileHandle }, IntPtr.Zero, bare, can)) { bool done = p.Wait(wait * 1000); string code = done ? p.Code.ToString("x") : "timeout"; p.Kill(); Thread.Sleep(50);
-          f.Position = 0; foreach (var l in new StreamReader(f).ReadToEnd().Trim().Split('\n').Take(lines)) Console.WriteLine((l.StartsWith("    ") ? "" : "    ") + (l.Length > 260 ? l.Substring(0, 260) : l).TrimEnd()); Console.WriteLine("    exit " + code); } }
-    catch (Exception e) { Console.WriteLine("    could not start: " + e.Message); } }
+          f.Position = 0; foreach (var l in new StreamReader(f).ReadToEnd().Trim().Split('\n').Take(lines)) Out.WriteLine((l.StartsWith("    ") ? "" : "    ") + (l.Length > 260 ? l.Substring(0, 260) : l).TrimEnd()); Out.WriteLine("    exit " + code + "  (" + clock.ElapsedMilliseconds + " ms)"); } }
+    catch (Exception e) { Out.WriteLine("    could not start: " + e.Message); } }
   static int Main(string[] a) {
     if (a.Length > 0 && a[0] == "in") return Inside(); if (a.Length > 1 && a[0] == "reg") return Registry_(a[1]);
     if (Directory.Exists(share)) Directory.Delete(share, true); Directory.CreateDirectory(share); box = new Sandbox("ClaudeCage.probe");
@@ -83,19 +85,21 @@ static class P {
     foreach (var n in NetworkInterface.GetAllNetworkInterfaces()) { var m = n.GetPhysicalAddress().GetAddressBytes(); if (m.Length == 6 && m.Any(x => x != 0)) { add("MAC " + n.Name, Hex(m)); add("MAC " + n.Name, BitConverter.ToString(m)); add("raw MAC " + n.Name, Hex(m)); } }
     File.WriteAllLines(share + @"\ids", secret); Console.WriteLine("looking for: " + string.Join(", ", secret.Select(x => x.Split('=')[0]).Distinct()));
     foreach (string t in new[] { "node", "npm.cmd", "python", "go", "java", "cargo", "git" }) { var r = Process.Start(new ProcessStartInfo("where.exe", t) { UseShellExecute = false, RedirectStandardOutput = true }); Console.WriteLine(t + ": " + r.StandardOutput.ReadToEnd().Replace("\r\n", " ; ")); }
-    var all = new[] { "registryRead", "lpacCom", "lpacCryptoServices", "lpacAppExperience", "lpacInstrumentation", "lpacIdentityServices", "lpacEnterprisePolicyChangeNotifications", "lpacServicesManagement", "lpacSessionManagement", "lpacMedia", "lpacClipboard" };
-    Console.WriteLine("\n######## what each capability opens, before any change"); string me = share + @"\probe.exe ";
-    foreach (var c in new[] { new[] { "registryRead", "lpacCom" }, new[] { "registryRead", "lpacCom", "lpacCryptoServices", "lpacAppExperience", "lpacInstrumentation" }, all }) { Console.WriteLine("## bare + " + string.Join(" ", c)); Go(me + "in", true, c, 60); }
-    Console.WriteLine("\n######## permission changes for this SID only");
-    Console.WriteLine("NUL: " + Change(CreateFile(@"\\.\NUL", 0x60000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero), box.Sid, 0x12019F, true));
-    foreach (string f in new[] { @"C:\", @"C:\Users", @"C:\Users\Public" }) Console.WriteLine(f + ": " + Change(CreateFile(f, 0x60000, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero), box.Sid, 0x100080, true));
-    int st; var nsi = Nt("\\Device\\Nsi", 0x60000, out st); Console.WriteLine("Nsi open " + st.ToString("x")); if (st == 0) Console.WriteLine("Nsi: " + Change(nsi, box.Sid, 0x1F01FF, false));
-    using (var k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Cryptography", RegistryKeyPermissionCheck.ReadWriteSubTree, RegistryRights.ChangePermissions | RegistryRights.ReadPermissions)) { var s = k.GetAccessControl(); Console.WriteLine("Cryptography was " + s.GetSecurityDescriptorSddlForm(AccessControlSections.Access)); s.AddAccessRule(new RegistryAccessRule(box.Sid, RegistryRights.ReadKey, InheritanceFlags.None, PropagationFlags.None, AccessControlType.Deny)); k.SetAccessControl(s); }
-    var tools = new[] { "cmd.exe /d /c \"whoami & vol c: & echo hi>t.txt & type t.txt & dir /b & echo x>nul & chcp 65001\"", "node a.js", "cmd.exe /d /c \"cd npm && npm --version && npm test\"", "git --version", "cmd.exe /d /c \"git init -q r && cd r && git -c user.name=a -c user.email=b commit --allow-empty -m x && git log --oneline\"", "powershell.exe -NoProfile -Command \"'ps ' + (1+1); $PSVersionTable.PSVersion.ToString(); (Get-Item w.txt).Length; Get-WmiObject Win32_BIOS\"", "pwsh.exe -NoProfile -Command \"'pwsh ' + (1+1)\"",
-      "cmd.exe /d /c \"dotnet new console -o cs --force && cd cs && dotnet build --nologo -v q && dotnet run\"", "go version", "\"C:\\Program Files\\Git\\bin\\bash.exe\" -c \"echo bash\"", "getmac", "ipconfig /all", "arp -a", "curl.exe -sS -m 5 https://example.com -o NUL", "wsl.exe --list", "schtasks /create /tn cageprobe /tr calc /sc once /st 00:00 /f", "tasklist", "cmd.exe /c start https://example.com/leak", "cmd.exe /c start calc", "explorer.exe https://example.com/leak", "wmic bios get serialnumber", "msbuild -version" };
-    foreach (var mode in new[] { "store app", "bare+all" }) {
-      Console.WriteLine("\n######## after the changes: " + mode); bool bare = mode != "store app"; var can = bare ? all : new string[0];
-      Go(me + "in", bare, can, 60); Go(me + "reg " + share + @"\ids", bare, can, 120, 150);
-      foreach (var c in tools) { var was = new HashSet<int>(Process.GetProcesses().Select(x => x.Id)); Go(c, bare, can, 9, 60); if (c.Contains("start") || c.Contains("explorer")) { Thread.Sleep(2500); Console.WriteLine("    new outside: " + string.Join(" ", Process.GetProcesses().Where(x => !was.Contains(x.Id)).Select(x => { try { return x.ProcessName; } catch { return "?"; } }))); } }
-    }
+    var clock = Stopwatch.StartNew(); Doors.Say = x => Console.WriteLine("doors: " + x);
+    Console.WriteLine("registry keys opened: " + Doors.Registry(box.Sid, true) + " in " + clock.ElapsedMilliseconds + " ms"); Doors.Folders(box.Sid, share, true); Doors.Devices(box.Sid);
+    foreach (string d in new[] { @"C:\hostedtoolcache\windows\Python\3.12.10\x64", @"C:\hostedtoolcache\windows\go\1.26.12\x64" }) if (Directory.Exists(d)) { var x = Directory.GetAccessControl(d); x.AddAccessRule(new FileSystemAccessRule(box.Sid, FileSystemRights.ReadAndExecute, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow)); Directory.SetAccessControl(d, x); }
+    env["Path"] += @";C:\hostedtoolcache\windows\Python\3.12.10\x64"; env["GOROOT"] = @"C:\hostedtoolcache\windows\go\1.26.12\x64"; env["PSModulePath"] = @"C:\Program Files\WindowsPowerShell\Modules;C:\Windows\System32\WindowsPowerShell\v1.0\Modules"; env["OS"] = "Windows_NT"; env["PYTHONUTF8"] = "1"; string me = share + @"\probe.exe ";
+    Func<string, string> sh = l => { var i = new ProcessStartInfo("cmd.exe", "/d /c " + l) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true }; using (var x = Process.Start(i)) { string t = x.StandardOutput.ReadToEnd() + x.StandardError.ReadToEnd(); x.WaitForExit(); return t.Trim(); } };
+    var none = new string[0];
+    Console.WriteLine("\n######## closed, list opened, no loopback exemption"); Go(me + "in", true, none, 60);
+    Console.WriteLine(sh("CheckNetIsolation LoopbackExempt -a -p=" + box.Sid));
+    Console.WriteLine("\n######## the same with it"); Go(me + "in", true, none, 60); Go(me + "reg " + share + @"\ids", true, none, 120, 60);
+    string etl = Path.GetTempPath() + "reg.etl"; Console.WriteLine(sh("logman start cagereg -p Microsoft-Windows-Kernel-Registry 0x3000 0xff -o " + etl + " -bs 1024 -nb 64 128 -ets"));
+    var tools = new[] { "cmd.exe /d /c \"whoami & vol c: & echo hi>t.txt & type t.txt & dir /b & echo x>nul & chcp 65001\"", "node a.js", "cmd.exe /d /c \"cd npm && npm.cmd --version && npm.cmd test\"", "python go.py", "cmd.exe /d /c \"git init -q r && cd r && git -c user.name=a -c user.email=b commit --allow-empty -m x && git log --oneline\"", "\"C:\\Program Files\\Git\\bin\\bash.exe\" -c \"echo bash $((1+1)); ls | head -2\"",
+      "powershell.exe -NoProfile -Command \"'ps ' + (1+1); (Get-Item w.txt).Length; Import-Module Microsoft.PowerShell.Management; $env:PSModulePath\"", "pwsh.exe -NoProfile -Command \"'pwsh ' + (1+1); (Get-Item w.txt).Length\"", "cmd.exe /d /c \"dotnet new console -o cs --force && cd cs && dotnet build --nologo -v q && dotnet run --no-build\"", @"C:\hostedtoolcache\windows\go\1.26.12\x64\bin\go.exe version", "curl.exe -sS -m 5 https://example.com -o NUL", "getmac", "ipconfig /all" };
+    Parallel.ForEach(new[] { 0, 1, 2 }, part => { for (int i = part; i < tools.Length; i += 3) Go(tools[i], true, none, 14, 40); });
+    Console.WriteLine(sh("logman stop cagereg -ets")); Thread.Sleep(500);
+    var no = new Dictionary<string, int>(); int events = 0;
+    using (var r = new System.Diagnostics.Eventing.Reader.EventLogReader(new System.Diagnostics.Eventing.Reader.EventLogQuery(etl, System.Diagnostics.Eventing.Reader.PathType.FilePath))) { System.Diagnostics.Eventing.Reader.EventRecord e; while ((e = r.ReadEvent()) != null) using (e) { events++; var v = e.Properties.Select(x => x.Value).ToList(); if (!v.Any(x => (x is uint && (uint)x == 0xC0000022) || (x is int && (int)x == unchecked((int)0xC0000022)))) continue; string n = string.Join("\\", v.OfType<string>().Where(x => x != "")); int c; no.TryGetValue(n, out c); no[n] = c + 1; } }
+    Console.WriteLine(events + " registry events; refused:"); foreach (var x in no.OrderByDescending(x => x.Value).Take(220)) Console.WriteLine("  " + x.Value + "  " + x.Key);
     return 0; } }

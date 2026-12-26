@@ -5,9 +5,9 @@ permissions: { contents: read }
 jobs:
   probe:
     runs-on: windows-2025
-    timeout-minutes: 20
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v5
       - run: |
-          & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 /out:$env:RUNNER_TEMP\probe.exe windows\app\Sandbox.cs windows\test\probe\Probe.cs
+          & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 /out:$env:RUNNER_TEMP\probe.exe windows\app\Sandbox.cs windows\test\probe\Doors.cs windows\test\probe\Probe.cs
           & "$env:RUNNER_TEMP\probe.exe"; exit 0
