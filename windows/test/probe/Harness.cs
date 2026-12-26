@@ -72,18 +72,17 @@ static class Harness {
     static byte[] Drives(byte[] set) { using (var h = CreateFileW(@"\\.\MountPointManager", 0x60000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero)) { if (set != null) { Console.WriteLine("set back: " + SetKernelObjectSecurity(h, 4, set)); return null; } int n; GetKernelObjectSecurity(h, 4, null, 0, out n); var b = new byte[n]; GetKernelObjectSecurity(h, 4, b, n, out n); if (asItWas != null) Console.WriteLine("drives: " + new System.Security.AccessControl.RawSecurityDescriptor(b, 0).GetSddlForm(System.Security.AccessControl.AccessControlSections.Access)); return b; } }
     static byte[] asItWas = Drives(null);
     static void Diagnose() {
-        foreach (string d in ((string)Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager\Environment", "Path", "")).Split(';')) Console.WriteLine("path " + d + " " + Directory.Exists(d) + (d.ToLower().Contains("go") && Directory.Exists(d) ? " " + string.Join(",", Directory.GetFiles(d).Take(5)) + " " + Directory.GetAccessControl(d).GetSecurityDescriptorSddlForm(System.Security.AccessControl.AccessControlSections.Access) : ""));
-        One("", "script", "where go & go version & echo %PATH%"); One("", "script", "mkdir go 2>NUL & cd go & (echo package main& echo import (\"fmt\";\"net/http\"^)& echo func main(^) { r, err := http.Get(\"https://example.com\"^); if err != nil { fmt.Println(err^) } else { fmt.Println(r.StatusCode^) } })>main.go & go run main.go");
-        foreach (string how in new[] { "closed", "as Windows has it" }) { if (how != "closed") Drives(asItWas); Drives(null); Console.WriteLine("=== " + how);
-            One(how, "script", "mountvol | findstr /c:Volume{ & ver");
-            One(how, "words", "python", "-c", "import ctypes as c,os;k=c.WinDLL('kernel32',use_last_error=True);k.CreateFileW.restype=c.c_void_p;h=c.c_void_p(k.CreateFileW('W:\\\\',0,7,None,3,0x2000000,None));b=c.create_unicode_buffer(500);print([(f,k.GetFinalPathNameByHandleW(h,b,500,f),c.get_last_error(),b.value) for f in (0,1,2,4)])");
-            One(how, "script", "python -c \"print(1)\" & python -c \"import os;print(os.path.realpath('.'),os.path.realpath('W:/'))\"");
-            One(how, "script", "rmdir /s /q v 2>NUL & python -m venv v && v\\Scripts\\python -c \"import sys;print(sys.prefix)\"");
-            One(how, "script", "node -p \"let f=require('fs'),r=n=>{try{return n()}catch(e){return e.code}};[r(()=>f.realpathSync.native('.')),r(()=>f.realpathSync('.')),r(()=>f.realpathSync.native(process.execPath))].join()\"");
-            One(how, "script", "(echo import {realpath} from 'fs/promises';import fs from 'fs';console.log(await realpath('.'^),await new Promise(y=^>fs.realpath.native('a.js',(e,x^)=^>y(e?.code^|^|x^)^)^)^))>r.mjs & node r.mjs");
-            One(how, "script", "git --version & rmdir /s /q g h g2 2>NUL & git init -q g && cd g && git -c user.name=a -c user.email=b commit -q --allow-empty -m x && git log --oneline && cd .. && git -C g worktree add -q ..\\g2 -b two & git -C g2 log --oneline");
-            One(how, "script", "rmdir /s /q vt 2>NUL & mkdir vt & cd vt & (echo {\"name\":\"t\",\"version\":\"1.0.0\"})>package.json & npm install --no-fund --no-audit --silent vite typescript && (echo console.log(1))>m.js && (echo ^<script type=module src=./m.js^>^</script^>)>index.html && npx vite build & (echo let a: number = 1)>t.ts & npx tsc t.ts && node t.js && echo tsc fine");
-        }
+        string w = p["WORKSPACE"]; Directory.CreateDirectory(w + "\\vt"); Directory.CreateDirectory(w + "\\gt");
+        File.WriteAllText(w + "\\vt\\package.json", "{\"name\":\"t\",\"version\":\"1.0.0\"}"); File.WriteAllText(w + "\\vt\\m.js", "console.log('built')"); File.WriteAllText(w + "\\vt\\index.html", "<script type=module src=./m.js></script>"); File.WriteAllText(w + "\\vt\\t.ts", "let a: number = 1; console.log('typed', a)"); File.WriteAllText(w + "\\vt\\t.test.js", "test('sum', () => expect(1 + 1).toBe(2))");
+        File.WriteAllText(w + "\\gt\\main.go", "package main\nimport (\"fmt\"; \"net/http\")\nfunc main() { r, err := http.Get(\"https://example.com\"); if err != nil { fmt.Println(err) } else { fmt.Println(r.StatusCode) } }");
+        One("", "script", "set TEMP & set TMP & set LOCAL & set APPDATA & set USER & echo a> %TEMP%\\x && dir /b %TEMP%");
+        One("", "script", "echo first\necho second & cd");
+        One("", "script", "where node & where git & where python & where go & where cmd & where /q go & echo %errorlevel% & where npm");
+        One("", "script", "cd gt & go run main.go"); One("", "script", "cd gt & go mod init t & go get golang.org/x/text@latest & go build -o t.exe . && t.exe");
+        One("", "script", "rmdir /s /q v 2>NUL & python -m venv --without-pip v & v\\Scripts\\python -c \"import sys;print(sys.prefix,sys.path)\" & v\\Scripts\\python -m ensurepip --upgrade --default-pip");
+        One("", "script", "rmdir /s /q v 2>NUL & python -m venv v && v\\Scripts\\pip install -q --disable-pip-version-check six requests && v\\Scripts\\python -c \"import six,requests;print(requests.get('https://example.com').status_code)\"");
+        One("", "script", "cd vt & npm install --no-fund --no-audit --loglevel=error vite typescript jest"); One("", "script", "cd vt & npx vite build"); One("", "script", "cd vt & npx tsc t.ts & node t.js"); One("", "script", "cd vt & npx jest");
+        Say("test: " + Call("NativeTest"));
     }
     static void LookIn2() { One("", "script", "reg query HKLM\\SYSTEM\\CurrentControlSet\\Services\\EventLog\\State & reg query HKLM\\SYSTEM\\CurrentControlSet\\Services\\EventLog | findstr /c:System"); }
     static readonly HashSet<string> heard = new HashSet<string>(); static int multicast, packets;

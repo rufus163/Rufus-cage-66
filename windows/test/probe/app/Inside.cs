@@ -103,6 +103,7 @@ static class Inside {
         SetConsoleOutputCP(65001); SetConsoleCP(65001);         // text is UTF-8 on the other side
         if (!Walled()) return Fail("the sandbox is not closed at the moment, so nothing runs in it. If this stays so, on Windows: goldcage native on");
         Console.CancelKeyPress += (s, e) => e.Cancel = true;    // Ctrl-C is for the command
+        Folders();
         try { Directory.SetCurrentDirectory(ask[0]); } catch (Exception e) { return Fail(ask[0] + ": " + e.Message); }
         string cmd = Path.Combine(Environment.SystemDirectory, "cmd.exe"), exe = cmd, line, temporary = null; var words = ask.Skip(2).ToArray();
         if (ask[1] == "script") {
@@ -123,6 +124,12 @@ static class Inside {
         try { using (var p = Process.Start(new ProcessStartInfo(exe, line) { UseShellExecute = false })) { p.WaitForExit(); return p.ExitCode; } }
         catch (System.ComponentModel.Win32Exception e) { return Fail(exe + ": " + e.Message); }
         finally { if (temporary != null) try { File.Delete(temporary); } catch (IOException) { } }
+    }
+    /// Windows tells the first program in a sandbox other folders for temporary files and settings than it was given, and nobody has made those.
+    static void Folders() {
+        string home = Environment.GetEnvironmentVariable("USERPROFILE"); if (string.IsNullOrEmpty(home)) return; string temp = Path.GetFullPath(Path.Combine(home, @"..\tmp"));
+        foreach (string n in new[] { "TEMP", "TMP" }) Environment.SetEnvironmentVariable(n, temp); Environment.SetEnvironmentVariable("LOCALAPPDATA", Path.Combine(home, @"AppData\Local"));
+        try { Directory.CreateDirectory(temp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
     static string Find(string name) {
         var ends = (Environment.GetEnvironmentVariable("PATHEXT") ?? ".COM;.EXE;.BAT;.CMD").Split(';').Where(e => Regex.IsMatch(e, @"^\.(com|exe|bat|cmd)$", RegexOptions.IgnoreCase)).ToList();
