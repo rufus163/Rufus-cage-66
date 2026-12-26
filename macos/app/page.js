@@ -5,9 +5,51 @@
   for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection'])
     try { Object.defineProperty(window, name, { value: undefined, writable: false, configurable: false }); } catch { /* already gone */ }
 
-  // As many pictures a second as the screen shows, so 120 on a 120 Hz one, unless you chose a number yourself
-  const rate = `${(location.origin + location.pathname).replace(/[^\w.-]/g, '_')}_framerate`;
-  try { if (localStorage.getItem(rate) === null) localStorage.setItem(rate, 'display'); } catch { /* a frame without storage */ }
+  // As many pictures a second as the screen shows, so 120 on a 120 Hz one, unless you chose a number yourself.
+  // Should the page give up on the video, this window goes on at 60, which every Mac takes; the next one tries again.
+  const rate = `${(location.origin + location.pathname).replace(/[^\w.-]/g, '_')}_framerate`, ours = 'cage_framerate', slow = 'cage_slow';
+  try {
+    const now = localStorage.getItem(rate), want = sessionStorage.getItem(slow) ? '60' : 'display';
+    if (now === null || now === 'display' || now === localStorage.getItem(ours)) { localStorage.setItem(rate, want); localStorage.setItem(ours, want); }
+    const report = console.error;
+    console.error = (...what) => {
+      report.apply(console, what);
+      if (!/^This session streams .* cannot decode/.test(String(what[0])) || sessionStorage.getItem(slow)) return;
+      sessionStorage.setItem(slow, '1'); location.reload();
+    };
+  } catch { /* a frame without storage */ }
+
+  // Safari's engine turns H.264 away by its label alone above level 5.2, and a large window at 120 is level 6. The Mac's
+  // decoder takes it, so call it 5.2, in the label and in the video's own header. Runs here and in the page's workers.
+  const relabel = () => {
+    const Decoder = self.VideoDecoder, Chunk = self.EncodedVideoChunk, most = 52;
+    if (!Decoder || !Chunk) return;
+    const view = (d) => (ArrayBuffer.isView(d) ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength) : new Uint8Array(d));
+    const header = (b, at) => { if ((b[at] & 31) === 7 && b[at + 3] > most) b[at + 3] = most; };
+    const video = (b) => {
+      if (b[0] === 0 && b[1] === 0 && (b[2] === 1 || (b[2] === 0 && b[3] === 1))) {
+        for (let i = 0; i < Math.min(b.length - 6, 96); i++) if (b[i] === 0 && b[i + 1] === 0 && b[i + 2] === 1) header(b, i + 3);
+      } else for (let i = 0; i + 8 < Math.min(b.length, 200);) {
+        const size = (b[i] << 24 | b[i + 1] << 16 | b[i + 2] << 8 | b[i + 3]) >>> 0; if (!size || i + 4 + size > b.length) return;
+        header(b, i + 4); i += 4 + size;
+      }
+    };
+    const plain = (c) => {
+      if (!/^avc[13]\.[0-9a-f]{6}$/i.test(c?.codec) || parseInt(c.codec.slice(-2), 16) <= most) return c;
+      const out = { ...c, codec: c.codec.slice(0, -2) + most.toString(16) };
+      if (c.description) { const d = view(c.description).slice(); if (d[3] > most) d[3] = most; header(d, 8); out.description = d; }
+      return out;
+    };
+    const can = Decoder.isConfigSupported, configure = Decoder.prototype.configure;
+    Decoder.isConfigSupported = (c) => can.call(Decoder, plain(c));
+    Decoder.prototype.configure = function (c) { return configure.call(this, plain(c)); };
+    self.EncodedVideoChunk = new Proxy(Chunk, { construct: (real, [init]) => { video(view(init.data)); return new real(init); } });
+  };
+  relabel();
+  window.Blob = new Proxy(window.Blob, { construct: (real, args) => {
+    if (typeof args[0]?.[0] === 'string' && args[0][0].includes('new VideoDecoder')) args[0] = [`(${relabel})();\n`, ...args[0]];
+    return new real(...args);
+  } });
 
   // Chrome's engine cuts an emoji typed as a single key in half. Type it the way Linux programs share instead: Ctrl+Shift+U, its number, Space.
   let line;
