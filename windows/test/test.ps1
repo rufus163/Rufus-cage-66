@@ -78,10 +78,10 @@ if ($rc -eq 0) {
   $t = Host_ 'hostrun -n "$(printf "echo first\necho %%TEMP%%")" 2>&1'; Ok 'a script of several lines, and a folder for temporary files' ($t -match 'first\s+W:\\.windows\\tmp') $t
   $t = Host_ 'hostrun -n where python cmd 2>&1'; Ok 'where' ($t -match 'python.exe' -and $t -match 'cmd.exe') $t
   New-Item -ItemType Directory "$share\ws\a" -Force | Out-Null
-  Set-Content "$share\ws\package.json" '"'"'{"name":"ws","private":true,"workspaces":["a"],"dependencies":{"is-odd":"3.0.1"}}'"'"'
+  Set-Content "$share\ws\package.json" '{"name":"ws","private":true,"workspaces":["a"],"dependencies":{"is-odd":"3.0.1"}}'
   Set-Content "$share\ws\pnpm-workspace.yaml" "packages:`n  - a"
-  Set-Content "$share\ws\a\package.json" '"'"'{"name":"a","version":"1.0.0","main":"i.js","dependencies":{"is-even":"1.0.0"}}'"'"'
-  Set-Content "$share\ws\a\i.js" '"'"'module.exports="linked "+require("is-even")(2)'"'"'
+  Set-Content "$share\ws\a\package.json" '{"name":"a","version":"1.0.0","main":"i.js","dependencies":{"is-even":"1.0.0"}}'
+  Set-Content "$share\ws\a\i.js" 'module.exports="linked "+require("is-even")(2)'
   $t = Host_ 'cd ws && hostrun -n "npm install --no-fund --no-audit --loglevel=error" 2>&1 >/dev/null; hostrun -n node -p "require(\"a\")+\" \"+require(\"is-odd\")(3)" 2>&1 | tail -1'; Ok 'npm workspace links, and require through them' ($t -match 'linked true true') $t
   $t = Host_ 'cd ws && rm -rf node_modules a/node_modules && hostrun -n "npx -y pnpm@9 install --reporter=append-only" >/dev/null 2>&1; hostrun -n node -p "require(\"is-odd\")(3)" 2>&1 | tail -1; cd a && hostrun -n node -p "require(\"is-even\")(2)" 2>&1 | tail -1'; Ok 'pnpm nested links, resolved through the host' ("$t" -match '(?s)true.*true') $t
   New-Item -ItemType Directory "$share\go" -Force | Out-Null; Set-Content "$share\go\main.go" "package main`nimport (`"fmt`"; `"net/http`")`nfunc main() { r, err := http.Get(`"https://example.com`"); if err != nil { fmt.Println(err) } else { fmt.Println(r.StatusCode) } }"
