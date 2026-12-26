@@ -75,7 +75,7 @@ class Native {
         if (p["NATIVE_GPU"] != "on") e["CUDA_VISIBLE_DEVICES"] = e["HIP_VISIBLE_DEVICES"] = "-1";
         return e;
     }
-    public const string Extra = @"C:\Users\Public\cage-extra.txt"; static string[] More() { var w = File.Exists(Extra) ? File.ReadAllText(Extra).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries) : new string[0]; Sandbox.Without = w.Contains("plain") ? 2 : 0; return w.Where(x => x != "plain").ToArray(); }
+    public const string Extra = @"C:\Users\Public\cage-extra.txt"; static string[] More() { var w = File.Exists(Extra) ? File.ReadAllText(Extra).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries) : new string[0]; return w.Where(x => x != "plain").ToArray(); }
     static string[] Rights(Profile p) { return Capabilities.Concat(More()).Concat(p["NATIVE_TRUST"] == "on" ? new[] { "lpacIdentityServices" } : new string[0]).ToArray(); }
     /// PowerShell does not start without the first, nor .NET 11 without the second, and without the third Windows allows not even
     /// 127.0.0.1. There is nothing else on its network, see Network.cs.
