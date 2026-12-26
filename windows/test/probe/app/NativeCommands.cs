@@ -151,6 +151,7 @@ static partial class Goldcage {
         attempt("serial numbers, Windows' IDs and network addresses are hidden", () => {
             var x = Native.TryInside(p, 120, string.Join("\n", ids.Concat(Doors.Opened.Select(k => "@" + k))), new[] { "search" }); if (!x.Text.Contains("searched")) return "the search for identifiers did not finish: " + (x.Text + x.Errors).Trim();
             var found = x.Text.Split('\n').Where(l => l.StartsWith("FOUND ")).Select(l => l.Substring(6).Trim()).Distinct().ToList(); return found.Count == 0 ? null : "readable from inside: " + string.Join("; ", found); });
+        no("the numbers of the drives", "mountvol | findstr /c:Volume{");
         no("this PC's name", "echo x%COMPUTERNAME%| findstr /i /x /c:x" + Environment.MachineName + " || (set _CLUSTER_NETWORK_NAME_=) & hostname | findstr /i /c:" + Environment.MachineName + " || ipconfig /all | findstr /i /c:" + Environment.MachineName + " || reg query HKLM\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters | findstr /i /c:" + Environment.MachineName);
         no("your network's addresses", "reg query HKLM\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\Interfaces /s | findstr /i DhcpServer || ipconfig /allcompartments /all | findstr /i /r /c:[0-9A-F][0-9A-F]-[0-9A-F][0-9A-F]-[0-9A-F][0-9A-F]-");
 

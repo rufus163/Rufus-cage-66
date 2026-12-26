@@ -155,16 +155,18 @@ static class Doors {
     // ---------- until Windows restarts ----------
     public static void Devices(SecurityIdentifier sid) {
         using (var h = CreateFile(@"\\.\NUL", 0x60000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero)) Object(h, "NUL", sid, 0x12019F);
+        // Tells the numbers of the drives, and Windows 11 tells every sandbox. Git and others also ask it what W: is, and then lose their way in the folders above.
+        using (var h = CreateFile(@"\\.\MountPointManager", 0x60000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero)) Object(h, "drive numbers", sid, 0x1F01FF, true);
         Key("", false, sid, true);      // the registry's own top, which Windows makes anew at every start
         foreach (string d in new[] { @"\BaseNamedObjects" }.Concat(Process.GetProcesses().Select(p => p.SessionId).Distinct().Where(n => n > 0).Select(n => @"\Sessions\" + n + @"\BaseNamedObjects"))) {      // Git Bash's own
             SafeFileHandle h; int rc = Directory_(d, 0x60000, out h); using (h) if (rc == 0) Object(h, d, sid, 0x2000F);
         }
     }
     public static Action<string> Say = delegate { };
-    public static void Object(SafeHandle h, string name, SecurityIdentifier sid, int access) {
+    public static void Object(SafeHandle h, string name, SecurityIdentifier sid, int access, bool refuse = false) {
         if (h.IsInvalid) { Say(name + ": " + new Win32Exception().Message); return; }
         int n; GetKernelObjectSecurity(h, 4, null, 0, out n); var b = new byte[n]; if (!GetKernelObjectSecurity(h, 4, b, n, out n)) { Say(name + ": " + new Win32Exception().Message); return; }
-        b = Change(b, sid, access); if (b != null && !SetKernelObjectSecurity(h, 4, b)) Say(name + ": " + new Win32Exception().Message);
+        b = Change(b, sid, access, refuse); if (b != null && !SetKernelObjectSecurity(h, 4, b)) Say(name + ": " + new Win32Exception().Message);
     }
     public static int Directory_(string name, uint access, out SafeFileHandle h) { using (var o = new NtName(name)) return NtOpenDirectoryObject(out h, access, o.At); }
     [DllImport("ntdll.dll")] static extern int NtOpenDirectoryObject(out SafeFileHandle h, uint access, IntPtr attributes);

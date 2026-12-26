@@ -68,8 +68,9 @@ static class Harness {
         sh("tracerpt C:\\Users\\Public\\cage.etl -o C:\\Users\\Public\\cage.xml -of XML -y >NUL"); sh("python windows\\test\\probe\\trace.py C:\\Users\\Public\\cage.xml pwsh.exe powershell.exe inside.exe"); sh("del /q C:\\Users\\Public\\cage.*");
     }
     static void Diagnose() {
-        Console.WriteLine("nothing at all:"); Trace("script", "ping -n 6 127.0.0.1 >NUL"); foreach (int i in new[] { 1, 2, 3 }) Trace("words", "powershell", "-NoProfile", "-Command", "Start-Sleep 1; 1+1");
-        foreach (var x in System.Diagnostics.Process.GetProcesses()) try { Console.WriteLine(x.Id + " " + x.ProcessName); } catch (Exception) { }
+        One("", "script", "mountvol | findstr /c:Volume{ & python -c \"import os;print(os.path.realpath('.'),os.path.realpath('W:/'))\" & node -p \"require('fs').realpathSync.native('.')\"");
+        One("", "script", "rmdir /s /q g 2>NUL & git init -q g && cd g && git -c user.name=a -c user.email=b commit -q --allow-empty -m x && git log --oneline && git ls-remote https://github.com/octocat/Hello-World HEAD && cd .. && git clone -q https://github.com/octocat/Hello-World h && dir /b h & git -C g worktree add -q ..\\g2 -b two & git -C g2 log --oneline");
+        Say("test: " + Call("NativeTest"));
     }
     static void LookIn2() { One("", "script", "reg query HKLM\\SYSTEM\\CurrentControlSet\\Services\\EventLog\\State & reg query HKLM\\SYSTEM\\CurrentControlSet\\Services\\EventLog | findstr /c:System"); }
     static readonly HashSet<string> heard = new HashSet<string>(); static int multicast, packets;
