@@ -48,12 +48,19 @@ fs.symlinkSync = (to, at, type) => {
   }
 };
 // A least-privileged sandbox may make a folder link but not read where it leads. Node's module loader turns each found path into its real
-// one, link by link, and gives up when it may not read one. Where the file is reachable by the name as written (it is: going through the
-// link works), that name stands in.
-const resolved = p => path.resolve(String(p)), cannot = e => e && (e.code === 'EPERM' || e.code === 'EACCES' || e.code === 'ELOOP'), slowSync = fs.realpathSync, slowSyncNative = fs.realpathSync.native, slowCb = fs.realpath, slowCbNative = fs.realpath.native, slowProm = fs.promises.realpath;
-fs.realpathSync = (p, o) => { try { return slowSync(p, o); } catch (e) { if (!cannot(e)) throw e; return resolved(p); } };
-fs.realpathSync.native = (p, o) => { try { return slowSyncNative(p, o); } catch (e) { if (!cannot(e)) throw e; try { return slowSync(p, o); } catch (e2) { if (!cannot(e2)) throw e2; return resolved(p); } } };
-fs.realpath = (p, o, done) => { if (typeof o === 'function') { done = o; o = undefined; } slowCb(p, o, (e, x) => cannot(e) ? done(null, resolved(p)) : done(e, x)); };
-fs.realpath.native = (p, o, done) => { if (typeof o === 'function') { done = o; o = undefined; } slowCbNative(p, o, (e, x) => !cannot(e) ? done(e, x) : slowCb(p, o, (e2, y) => cannot(e2) ? done(null, resolved(p)) : done(e2, y))); };
-fs.promises.realpath = (p, o) => slowProm(p, o).catch(e => { if (!cannot(e)) throw e; return resolved(p); });
+// one, link by link, and gives up when it may not read one. The host reads it instead (see Resolve in Native.cs); failing that, the name
+// as written stands in, since going through the link works.
+const cannot = e => e && (e.code === 'EPERM' || e.code === 'EACCES' || e.code === 'ELOOP'), slowSync = fs.realpathSync, slowSyncNative = fs.realpathSync.native, slowCb = fs.realpath, slowCbNative = fs.realpath.native, slowProm = fs.promises.realpath, asked = new Map();
+// The host reads the link for us and answers with a W: path; only names inside the shared folder are answered. Cached, as a path leads to one place.
+const viaHost = p => {
+  const key = path.resolve(String(p)); if (asked.has(key)) return asked.get(key);
+  let got = key;
+  if (process.env.CLAUDE_CAGE_LINKS) { const r = require('child_process').spawnSync(path.join(__dirname, '..', 'inside.exe'), ['resolve', key], { encoding: 'utf8', windowsHide: true }); if (r.status === 0 && r.stdout && /^[A-Za-z]:\\/.test(r.stdout.trim())) got = r.stdout.trim(); }
+  asked.set(key, got); return got;
+};
+fs.realpathSync = (p, o) => { try { return slowSync(p, o); } catch (e) { if (!cannot(e)) throw e; return viaHost(p); } };
+fs.realpathSync.native = (p, o) => { try { return slowSyncNative(p, o); } catch (e) { if (!cannot(e)) throw e; try { return slowSync(p, o); } catch (e2) { if (!cannot(e2)) throw e2; return viaHost(p); } } };
+fs.realpath = (p, o, done) => { if (typeof o === 'function') { done = o; o = undefined; } slowCb(p, o, (e, x) => cannot(e) ? done(null, viaHost(p)) : done(e, x)); };
+fs.realpath.native = (p, o, done) => { if (typeof o === 'function') { done = o; o = undefined; } slowCbNative(p, o, (e, x) => !cannot(e) ? done(e, x) : slowCb(p, o, (e2, y) => cannot(e2) ? done(null, viaHost(p)) : done(e2, y))); };
+fs.promises.realpath = (p, o) => slowProm(p, o).catch(e => { if (!cannot(e)) throw e; return viaHost(p); });
 require('module').syncBuiltinESMExports();

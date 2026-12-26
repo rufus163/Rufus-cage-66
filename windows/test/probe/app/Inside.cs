@@ -22,7 +22,7 @@ static class Inside {
         if (AppDomain.CurrentDomain.FriendlyName.Equals("where.exe", StringComparison.OrdinalIgnoreCase)) return Where(a);
         if (a.Length == 3 && a[0] == "net") return Net(a.Skip(1).Select(int.Parse).ToArray());
         if (a.Length == 2 && a[0] == "run") return Command(Encoding.UTF8.GetString(Convert.FromBase64String(a[1])).Split('\0'));
-        if (a.Length == 3 && a[0] == "link") return Link(a[1], a[2]);
+        if (a.Length == 3 && a[0] == "link") return Link(a[1], a[2]); if (a.Length == 2 && a[0] == "resolve") return Resolve(a[1]);
         // the rest is for trying to escape, see NativeCommands.cs
         if (a.Length == 1 && a[0] == "search") return Search(Console.In.ReadToEnd().Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries));
         if (a.Length == 1 && a[0] == "clipboard") { if (!OpenClipboard(IntPtr.Zero)) return 1; bool some = EnumClipboardFormats(0) != 0; CloseClipboard(); return some ? 0 : 1; }
@@ -101,13 +101,19 @@ static class Inside {
 
     /// A link to a folder. Windows refuses to let a sandbox make one, so goldcage.exe does, see Link in Native.cs. Here for programs that cannot wait for an answer, see node-shim.cjs.
     static int Link(string at, string to) {
-        try {
-            using (var c = new TcpClient("127.0.0.1", int.Parse(Environment.GetEnvironmentVariable("CLAUDE_CAGE_LINKS") ?? "0"))) {
-                var s = c.GetStream(); var b = Encoding.UTF8.GetBytes(at + "\0" + to); s.Write(new[] { (byte)'L', (byte)(b.Length >> 24), (byte)(b.Length >> 16), (byte)(b.Length >> 8), (byte)b.Length }, 0, 5); s.Write(b, 0, b.Length);
-                string said = new StreamReader(s, Encoding.UTF8).ReadToEnd(); if (said == "ok") return 0; Console.Error.WriteLine(said);
-            }
-        } catch (Exception e) { Console.Error.WriteLine(e.Message); }
+        try { string said = AskHost('L', at + "\0" + to); if (said == "ok") return 0; Console.Error.WriteLine(said); } catch (Exception e) { Console.Error.WriteLine(e.Message); }
         return 1;
+    }
+    /// Prints where a name in the shared folder really leads, past links, or nothing. The host answers; the sandbox may not read a link itself.
+    static int Resolve(string path) {
+        try { string said = AskHost('K', path); if (said != "") { Console.Out.Write(said); return 0; } } catch (Exception) { }
+        return 1;
+    }
+    static string AskHost(char kind, string payload) {
+        using (var c = new TcpClient("127.0.0.1", int.Parse(Environment.GetEnvironmentVariable("CLAUDE_CAGE_LINKS") ?? "0"))) {
+            var s = c.GetStream(); var b = Encoding.UTF8.GetBytes(payload); s.Write(new[] { (byte)kind, (byte)(b.Length >> 24), (byte)(b.Length >> 16), (byte)(b.Length >> 8), (byte)b.Length }, 0, 5); s.Write(b, 0, b.Length);
+            return new StreamReader(s, Encoding.UTF8).ReadToEnd();
+        }
     }
 
     static int Fail(string what) { Console.Error.WriteLine("hostrun: " + what); return 125; }

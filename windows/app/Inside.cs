@@ -19,8 +19,10 @@ static class Inside {
     [DllImport("kernel32.dll")] static extern bool SetConsoleCP(uint page);
 
     static int Main(string[] a) {
-        if (a.Length == 2 && a[0] == "net") return Net(int.Parse(a[1]));
+        if (AppDomain.CurrentDomain.FriendlyName.Equals("where.exe", StringComparison.OrdinalIgnoreCase)) return Where(a);
+        if (a.Length == 3 && a[0] == "net") return Net(a.Skip(1).Select(int.Parse).ToArray());
         if (a.Length == 2 && a[0] == "run") return Command(Encoding.UTF8.GetString(Convert.FromBase64String(a[1])).Split('\0'));
+        if (a.Length == 3 && a[0] == "link") return Link(a[1], a[2]); if (a.Length == 2 && a[0] == "resolve") return Resolve(a[1]);
         // the rest is for trying to escape, see NativeCommands.cs
         if (a.Length == 1 && a[0] == "search") return Search(Console.In.ReadToEnd().Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries));
         if (a.Length == 1 && a[0] == "clipboard") { if (!OpenClipboard(IntPtr.Zero)) return 1; bool some = EnumClipboardFormats(0) != 0; CloseClipboard(); return some ? 0 : 1; }
@@ -89,12 +91,29 @@ static class Inside {
         foreach (string n in k.GetSubKeyNames()) try { using (var below = k.OpenSubKey(n)) if (below != null) Walk(below, path + "\\" + n); } catch (System.Security.SecurityException) { } catch (UnauthorizedAccessException) { } catch (IOException) { }
     }
 
-    static int Net(int port) {
+    static int Net(int[] ports) {       // the way out, and the one that Link below asks
         var relay = new Relay(Console.OpenStandardOutput(), Console.OpenStandardInput(), true) { Where = p => new IPEndPoint(IPAddress.Loopback, p) };
         var running = relay.Run();
         if (!Walled()) { relay.SayLog("these commands could see your network, so they do not run. Put that right with: goldcage native on").Wait(); return 1; }
-        if (relay.Serve(new[] { port }).Count > 0) { relay.SayLog("port " + port + " is used by another program; choose another with: goldcage config GATEWAY_PORT").Wait(); return 1; }
+        if (relay.Serve(ports).Count > 0) { relay.SayLog("port " + string.Join(" or ", ports) + " is used by another program; choose another with: goldcage config GATEWAY_PORT").Wait(); return 1; }
         relay.SayReady().Wait(); while (!running.Wait(20000)) if (!Walled()) { relay.SayLog("a service of Windows started again and answers the sandbox; closing that").Wait(); return 1; } return 0;
+    }
+
+    /// A link to a folder. Windows refuses to let a sandbox make one, so goldcage.exe does, see Link in Native.cs. Here for programs that cannot wait for an answer, see node-shim.cjs.
+    static int Link(string at, string to) {
+        try { string said = AskHost('L', at + "\0" + to); if (said == "ok") return 0; Console.Error.WriteLine(said); } catch (Exception e) { Console.Error.WriteLine(e.Message); }
+        return 1;
+    }
+    /// Prints where a name in the shared folder really leads, past links, or nothing. The host answers; the sandbox may not read a link itself.
+    static int Resolve(string path) {
+        try { string said = AskHost('K', path); if (said != "") { Console.Out.Write(said); return 0; } } catch (Exception) { }
+        return 1;
+    }
+    static string AskHost(char kind, string payload) {
+        using (var c = new TcpClient("127.0.0.1", int.Parse(Environment.GetEnvironmentVariable("CLAUDE_CAGE_LINKS") ?? "0"))) {
+            var s = c.GetStream(); var b = Encoding.UTF8.GetBytes(payload); s.Write(new[] { (byte)kind, (byte)(b.Length >> 24), (byte)(b.Length >> 16), (byte)(b.Length >> 8), (byte)b.Length }, 0, 5); s.Write(b, 0, b.Length);
+            return new StreamReader(s, Encoding.UTF8).ReadToEnd();
+        }
     }
 
     static int Fail(string what) { Console.Error.WriteLine("hostrun: " + what); return 125; }
@@ -103,6 +122,7 @@ static class Inside {
         SetConsoleOutputCP(65001); SetConsoleCP(65001);         // text is UTF-8 on the other side
         if (!Walled()) return Fail("the sandbox is not closed at the moment, so nothing runs in it. If this stays so, on Windows: goldcage native on");
         Console.CancelKeyPress += (s, e) => e.Cancel = true;    // Ctrl-C is for the command
+        Folders();
         try { Directory.SetCurrentDirectory(ask[0]); } catch (Exception e) { return Fail(ask[0] + ": " + e.Message); }
         string cmd = Path.Combine(Environment.SystemDirectory, "cmd.exe"), exe = cmd, line, temporary = null; var words = ask.Skip(2).ToArray();
         if (ask[1] == "script") {
@@ -124,12 +144,35 @@ static class Inside {
         catch (System.ComponentModel.Win32Exception e) { return Fail(exe + ": " + e.Message); }
         finally { if (temporary != null) try { File.Delete(temporary); } catch (IOException) { } }
     }
+    /// Windows tells the first program in a sandbox other folders for temporary files and settings than it was given, and nobody has made those.
+    static void Folders() {
+        string home = Environment.GetEnvironmentVariable("USERPROFILE"); if (string.IsNullOrEmpty(home)) return; string temp = Path.GetFullPath(Path.Combine(home, @"..\tmp"));
+        foreach (string n in new[] { "TEMP", "TMP" }) Environment.SetEnvironmentVariable(n, temp); Environment.SetEnvironmentVariable("LOCALAPPDATA", Path.Combine(home, @"AppData\Local"));
+        try { Directory.CreateDirectory(temp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+    }
     static string Find(string name) {
         var ends = (Environment.GetEnvironmentVariable("PATHEXT") ?? ".COM;.EXE;.BAT;.CMD").Split(';').Where(e => Regex.IsMatch(e, @"^\.(com|exe|bat|cmd)$", RegexOptions.IgnoreCase)).ToList();
         var names = ends.Contains(Path.GetExtension(name), StringComparer.OrdinalIgnoreCase) ? new[] { name } : ends.Select(e => name + e.ToLowerInvariant()).ToArray();
         var folders = name.IndexOfAny(new[] { '\\', '/', ':' }) >= 0 ? new[] { "" } : new[] { "" }.Concat((Environment.GetEnvironmentVariable("PATH") ?? "").Split(';').Where(d => d != "")).ToArray();
         foreach (string d in folders) foreach (string n in names) try { string f = Path.GetFullPath(Path.Combine(d, n)); if (File.Exists(f)) return f; } catch (ArgumentException) { } catch (NotSupportedException) { }
         return null;
+    }
+    /// Windows' own `where` wants to list C:\ first, and finds nothing if it may not.
+    static int Where(string[] a) {
+        bool quiet = a.Length > 0 && a[0].Equals("/q", StringComparison.OrdinalIgnoreCase), any = false; var names = a.Skip(quiet ? 1 : 0).ToArray();
+        if (names.Length == 0 || names.Any(n => n.StartsWith("/") || n.Contains(":")))
+            using (var p = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "where.exe"), Quote(a)) { UseShellExecute = false })) { p.WaitForExit(); return p.ExitCode; }
+        var folders = new[] { "." }.Concat((Environment.GetEnvironmentVariable("PATH") ?? "").Split(';').Where(d => d.Trim() != "")).ToArray(); var ends = new[] { "" }.Concat((Environment.GetEnvironmentVariable("PATHEXT") ?? ".COM;.EXE;.BAT;.CMD").ToLowerInvariant().Split(';')).ToArray();
+        foreach (string name in names) {
+            var found = new List<string>();
+            foreach (string d in folders) foreach (string e in ends) try {
+                string here = Path.GetFullPath(d.Trim()), n = name + e;
+                found.AddRange(n.IndexOfAny(new[] { '*', '?' }) >= 0 ? Directory.GetFiles(here, n) : File.Exists(Path.Combine(here, n)) ? new[] { Path.Combine(here, n) } : new string[0]);
+            } catch (ArgumentException) { } catch (NotSupportedException) { } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            any |= found.Count > 0; if (quiet) continue;
+            foreach (string f in found.Distinct(StringComparer.OrdinalIgnoreCase)) Console.WriteLine(f); if (found.Count == 0) Console.Error.WriteLine("INFO: Could not find files for the given pattern(s).");
+        }
+        return any ? 0 : 1;
     }
     static string Slashes(string a) { return Regex.Replace(Regex.Replace(a, @"(\\*)""", "$1$1\\\""), @"(\\+)$", "$1$1"); }
     static string Quote(IEnumerable<string> args) { return string.Join(" ", args.Select(a => a.Length > 0 && a.IndexOfAny(" \t\n\v\"".ToCharArray()) < 0 ? a : "\"" + Slashes(a) + "\"")); }

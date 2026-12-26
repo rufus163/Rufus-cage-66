@@ -141,7 +141,7 @@ class Native {
     /// already there, if both ends are in the shared folder. It can lead nowhere but to W:, a drive that only the sandbox has.
     void Link(TcpClient c) {
         new Thread(() => {
-            try { using (c) { var s = c.GetStream(); s.ReadTimeout = 15000; byte[] data; if (Receive(s, out data) != 'L') return; var ask = Encoding.UTF8.GetString(data).Split('\0'); var b = Encoding.UTF8.GetBytes(ask.Length == 2 ? Link(ask[0], ask[1]) : "?"); s.Write(b, 0, b.Length); } }
+            try { using (c) { var s = c.GetStream(); s.ReadTimeout = 15000; byte[] data; char kind = Receive(s, out data); string text = Encoding.UTF8.GetString(data); var ask = text.Split('\0'); var b = Encoding.UTF8.GetBytes(kind == 'L' ? (ask.Length == 2 ? Link(ask[0], ask[1]) : "?") : kind == 'K' ? Resolve(text) : "?"); s.Write(b, 0, b.Length); } }
             catch (IOException) { } catch (ObjectDisposedException) { } catch (Exception e) { log(e.ToString()); }
         }) { IsBackground = true }.Start();
     }
@@ -154,6 +154,16 @@ class Native {
             byte[] name = Encoding.Unicode.GetBytes(@"\??\" + to), shown = Encoding.Unicode.GetBytes(to); var m = new MemoryStream(); var w = new BinaryWriter(m); int n;
             w.Write(0xA0000003); w.Write((ushort)(8 + name.Length + 2 + shown.Length + 2)); w.Write((ushort)0); w.Write((ushort)0); w.Write((ushort)name.Length); w.Write((ushort)(name.Length + 2)); w.Write((ushort)shown.Length); w.Write(name); w.Write((ushort)0); w.Write(shown); w.Write((ushort)0);
             return DeviceIoControl(h, 0x900A4, m.ToArray(), (int)m.Length, IntPtr.Zero, 0, out n, IntPtr.Zero) ? "ok" : new System.ComponentModel.Win32Exception().Message;
+        }
+    }
+    /// Where a name in the shared folder really leads, past links, as a W: path. The host may read reparse points; the sandbox may not. Only
+    /// names inside the shared folder are answered, so nothing of the rest of the disk is revealed.
+    static string Resolve(string path) {
+        if (path.Length > 3500 || !System.Text.RegularExpressions.Regex.IsMatch(path, @"^[Ww]:\\[^\x00-\x1f]*$")) return "";
+        using (var top = CreateFile(Drive + "\\", 0, 7, IntPtr.Zero, 3, 0x2000000, IntPtr.Zero)) using (var h = CreateFile(@"\\?\" + path, 0, 7, IntPtr.Zero, 3, 0x2000000, IntPtr.Zero)) {
+            if (top.IsInvalid || h.IsInvalid) return "";
+            string root = Real(top), here = Real(h); if (root == "" || here == "" || !(here.Equals(root, StringComparison.OrdinalIgnoreCase) || here.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase))) return "";
+            return "W:" + here.Substring(root.Length);
         }
     }
     static string Real(SafeFileHandle h) { var b = new StringBuilder(32768); return GetFinalPathNameByHandle(h, b, b.Capacity, 2) == 0 ? "" : b.ToString().TrimEnd('\\'); }
