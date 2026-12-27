@@ -1,0 +1,33 @@
+name: Probe
+# Temporary: what Windows 11 looks like between installing WSL and the restart
+on: { push: { paths: [ '.github/workflows/probe.yml' ] } }
+permissions: { contents: read }
+jobs:
+  probe:
+    strategy: { fail-fast: false, matrix: { os: [ windows-11-arm, windows-2025 ] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    env: { WSL_UTF8: '1' }
+    steps:
+      - shell: powershell
+        run: |
+          $ErrorActionPreference = 'Continue'
+          Add-Type -Namespace P -Name N -MemberDefinition '[DllImport("kernel32.dll")] public static extern bool IsProcessorFeaturePresent(int f); [DllImport("kernel32.dll")] public static extern ulong GetTickCount64();'
+          function State($when) {
+            "=== $when"
+            foreach ($s in 'vmcompute','HNS','vfpext','lxssmanager','WSLService','vmms','hvservice') { $k = Test-Path "HKLM:\SYSTEM\CurrentControlSet\Services\$s"; $v = Get-Service $s -ErrorAction SilentlyContinue; "$s key=$k state=$($v.Status) start=$($v.StartType)" }
+            Get-CimInstance Win32_OptionalFeature | Where-Object Name -match 'VirtualMachinePlatform|Subsystem-Linux|^Microsoft-Hyper-V$|HypervisorPlatform' | ForEach-Object { "$($_.Name) = $($_.InstallState)" }
+            "HypervisorPresent=$((Get-CimInstance Win32_ComputerSystem).HypervisorPresent) VirtFirmware=$((Get-CimInstance Win32_Processor | Select-Object -First 1).VirtualizationFirmwareEnabled) PF21=$([P.N]::IsProcessorFeaturePresent(21)) up=$([P.N]::GetTickCount64())"
+            wsl.exe --version; "version exit $LASTEXITCODE"; wsl.exe --status; "status exit $LASTEXITCODE"
+          }
+          [Environment]::OSVersion.Version.ToString()
+          State 'before'
+          $p = Start-Process wsl.exe -ArgumentList '--install --no-distribution' -Verb RunAs -PassThru -Wait; "install exit $($p.ExitCode)"
+          State 'after install'
+          wsl.exe --install --no-distribution; "again exit $LASTEXITCODE"
+          mkdir x | Out-Null; mkdir x\etc | Out-Null; 'x' | Set-Content x\etc\x; tar.exe -cf x.tar -C x .
+          wsl.exe --import Probe "$PWD\disk" "$PWD\x.tar" --version 2; "import exit $LASTEXITCODE"; "disk left: $(Test-Path disk) $(Get-ChildItem disk -ErrorAction SilentlyContinue)"
+          Set-Service vmcompute -StartupType Disabled; Stop-Service vmcompute -Force; "stopped: $((Get-Service vmcompute -ErrorAction SilentlyContinue).Status)"
+          wsl.exe --shutdown
+          wsl.exe --import Probe2 "$PWD\disk2" "$PWD\x.tar" --version 2; "import without vmcompute exit $LASTEXITCODE"; "disk2 left: $(Test-Path disk2) $(Get-ChildItem disk2 -ErrorAction SilentlyContinue)"
+          exit 0
