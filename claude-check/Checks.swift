@@ -178,7 +178,7 @@ func nameServers() -> [String] {
     }
     return all
 }
-func keyboards() -> [String] {
+func keyboardNames() -> [String] {
     let want = [kTISPropertyInputSourceCategory as String: kTISCategoryKeyboardInputSource as Any] as CFDictionary
     let list = TISCreateInputSourceList(want, false)?.takeRetainedValue() as? [TISInputSource] ?? []
     return list.compactMap { TISGetInputSourceProperty($0, kTISPropertyLocalizedName).map { Unmanaged<CFString>.fromOpaque($0).takeUnretainedValue() as String } }
@@ -231,7 +231,7 @@ struct Facts {
         async let seen = seenByClaude()
         f.cards = cardAddresses(); f.dns = nameServers(); f.tunnels = vpn.tunnels; f.proxy = vpn.proxy
         f.hasWifi = wifi != nil; f.wifiName = wifi?.ssid(); f.wifiCountry = wifi?.countryCode()
-        f.zone = TimeZone.current.identifier; f.region = Locale.current.region?.identifier ?? "?"; f.languages = Locale.preferredLanguages; f.keyboards = unique(keyboards())
+        f.zone = TimeZone.current.identifier; f.region = Locale.current.region?.identifier ?? "?"; f.languages = Locale.preferredLanguages; f.keyboards = unique(keyboardNames())
         f.apple = appleAccount(); f.fullName = NSFullUserName(); f.userName = NSUserName(); f.git = gitIdentity(try? String(contentsOfFile: home + "/.gitconfig", encoding: .utf8))
         f.computer = SCDynamicStoreCopyComputerName(nil, nil) as String? ?? sysctl("kern.hostname") ?? "?"; f.files = openFiles()
         f.apps = unique(["/Applications", home + "/Applications"].flatMap { (try? FileManager.default.contentsOfDirectory(atPath: $0)) ?? [] }.filter { $0.hasSuffix(".app") }.map { String($0.dropLast(4)) }).sorted()
