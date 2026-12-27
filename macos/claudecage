@@ -16,7 +16,8 @@ claudecage start | stop | restart | status
 claudecage files                 your files in Finder: the desktop's Desktop, Documents, Downloads and Pictures
 claudecage claude                Claude Code right here in Terminal, inside the cage, no window needed
 claudecage shell                 a shell inside the cage
-claudecage check                 privacy check: tries to leak, and shows what programs can see
+claudecage check                 every privacy check. Nothing goes online until all of them have passed
+claudecage vpn                   the VPN you confirmed; vpn forget "AS20473 US" takes one back
 claudecage update                update Claude Desktop, Claude Code, Chrome and your own apps
 claudecage apps                  the apps you installed yourself; they come back after an update (apps forget NAME: not this one)
 claudecage rebuild               build a fresh image (your data stays)
@@ -290,7 +291,6 @@ EOF
     [ "$((have + 2))" -lt "$want" ] && ask "The engine may use only ${have} GB of memory. Raise it to $want GB (it is only taken when needed)?" && cmd_tune ;; esac
   image_ok || cmd_build
   cmd_start
-  cmd_check || true
   say; step "Ready. Open it with: claudecage$([ "$PROFILE" = default ] || echo " -p $PROFILE") open"
   say "Files in $(get WORKSPACE) are shared with the cage. Nothing else on your Mac is."
 }
@@ -327,28 +327,34 @@ keep_mine() {  # before the desktop is replaced by a newer one: your files outsi
     docker exec -i "$c" tar -C /usr/local/lib/cage -x 2>/dev/null && docker exec "$c" sh -c 'touch /var/lib/cage-files; cd /usr/local/lib/cage; ./apps save; ./files keep' ||
     die "Could not save the apps and files you added to the old desktop, so it was left as it is. Try again, or see: claudecage logs"
 }
+bring_up() {  # twice, as a restart that was cut off half way leaves containers behind that Docker first has to sort out
+  dc up -d --no-build --wait --wait-timeout 120 >/dev/null 2>"$P/last-error" || dc up -d --no-build --wait --wait-timeout 120 >/dev/null 2>"$P/last-error"
+}
 cmd_start() {
   need_setup; check_workspace; engine_up
   docker volume inspect "$(get DATA_VOLUME)" >/dev/null 2>&1 || die "Your data volume $(get DATA_VOLUME) is missing. Restore a backup (claudecage restore FILE), or start over with: claudecage docker volume create $(get DATA_VOLUME)"
   image_ok || cmd_build
   proxy_works "$(proxy_url 127.0.0.1)" 5 || warn "Your proxy ($(proxy_url 127.0.0.1)) is not answering. The desktop will start, but stays offline until it does."
   [ "$(get NATIVE)" = on ] && native_agent_start
-  local port n=0 back kept; port="$(get DESKTOP_PORT)"
+  local port back kept; port="$(get DESKTOP_PORT)"
   if ! running; then       # the last stop may only just have let go of it, so look twice
     if port_busy "$port"; then sleep 3; fi
     if port_busy "$port"; then put DESKTOP_PORT "$(free_port $((port + 1)))"; say "Another program uses port $port, so the window now uses $(get DESKTOP_PORT)."; fi
   fi
   if docker run --rm --network none --entrypoint test goldcage-gateway -e /sys/devices/virtual/dmi 2>/dev/null; then HAS_DMI=1; else HAS_DMI=''; fi
   keep_mine
-  dc up -d --no-build --wait --wait-timeout 120 >/dev/null 2>"$P/last-error" || { cat "$P/last-error" >&2; die "It did not start. See: claudecage logs"; }
-  until window_ok; do n=$((n + 1)); [ $n -gt 60 ] && die "The desktop runs, but its window does not answer on port $(get DESKTOP_PORT). Try: claudecage restart"; sleep 0.5; done
+  bring_up || { cat "$P/last-error" >&2; die "It did not start. See: claudecage logs"; }
+  window_wait || die "The desktop runs, but its window does not answer on port $(get DESKTOP_PORT). Try: claudecage restart"
   docker exec -u abc "$(box)" test -w /workspace || warn "The desktop cannot write to $(get WORKSPACE). If your engine has a list of shared folders, add it there."
   say "Running."
   back="$(docker exec "$(box)" /usr/local/lib/cage/apps missing 2>/dev/null | paste -sd' ' -)"
   kept="$(docker exec "$(box)" sh -c 'cd /config; for d in Desktop Documents Downloads Pictures; do [ -L $d ] || printf "$d "; done' 2>/dev/null)"
   [ -z "$kept" ] || warn "Not moved to the shared folder, so still inside the desktop: $kept(the reason is in: claudecage logs)"
-  [ -n "$back" ] && say "Your own apps are being put back in the background: $back"; return 0
+  [ -n "$back" ] && say "Your own apps are being put back in the background: $back"
+  if [ "${QUIET:-0}" = 0 ] && ! unlocked; then cmd_gate || true; fi
+  return 0
 }
+window_wait() { local n=0; until window_ok; do n=$((n + 1)); [ $n -gt 100 ] && return 1; sleep 0.3; done; }
 window_ok() { [ "$(printf 'user = "desktop:%s"\n' "$(get WINDOW_PASSWORD)" | curl -s -K - -m 5 --noproxy '*' -o /dev/null -w '%{http_code}' "http://127.0.0.1:$(get DESKTOP_PORT)/")" = 200 ]; }
 cmd_stop() {
   need_setup; docker info >/dev/null 2>&1 || { say "Already stopped."; return; }
@@ -360,16 +366,126 @@ inside() {  # inside [-u user] cmd...   with a terminal when there is one
   local t=-i; [ -t 0 ] && [ -t 1 ] && t=-it
   docker exec $t -e TERM="${TERM:-xterm-256color}" -e COLORTERM="${COLORTERM:-}" "$@"
 }
-cmd_check() {
-  need_setup; running || cmd_start || return 1
-  docker exec "$(box)" safety-check; local rc=$? mine theirs
-  mine="$(curl -s -m 8 --noproxy '*' https://ipinfo.io/ip)"; theirs="$(docker exec "$(box)" curl -s -m 12 https://ipinfo.io/ip)"
-  if [ -n "$mine" ] && [ -n "$theirs" ]; then
-    if [ "$mine" = "$theirs" ]; then warn "The cage and your Mac have the same internet address ($mine). Fine if your VPN covers the whole Mac; otherwise your proxy is not hiding it."
-    else say "Your Mac's own address ($mine) is different from the cage's ($theirs)."; fi
-  fi
-  return $rc
+
+# ---------- the lock ----------
+# The gateway starts locked: nothing leaves, not even through your VPN. cmd_gate runs every check and unlocks it only when
+# all of them have passed. What it cannot find out counts as not passed. The gateway keeps watching, and locks by itself.
+gw()   { docker ps -q --filter "label=com.docker.compose.project=$PROJ" --filter "label=com.docker.compose.service=gateway" 2>/dev/null | head -1; }
+gate() { local g; g="$(gw)"; [ -n "$g" ] && docker exec "$g" gate "$@" 2>/dev/null; }
+unlocked() { case "$(gate status)" in open*) return 0 ;; esac; return 1; }
+MUST="tunnel direct ipv6 dns proxy lan rules closed folders serial radio settings native powers engine kernel sandbox clock browser"
+offset() { TZ="$1" date +%z; }
+line() {  # line KIND SECTION TEXT    kinds: ok, info, look and bad; the last two keep it locked
+  case "$1" in look|bad) printf '%s\n' "$3" >> "$T/wrong" ;; esac
+  if [ "$LINES_" = 1 ]; then printf '{"section":"%s","kind":"%s","text":"%s"}\n' "$2" "$1" "$(printf '%s' "$3" | sed 's/\\\([^u]\)/\1/g; s/"/\\"/g')"; return; fi
+  case "$1" in ok) printf '  \033[32mok\033[0m    %s\n' "$3" ;; look) printf '  \033[33mLOOK\033[0m  %s\n' "$3" ;; bad) printf '  \033[31mFAIL\033[0m  %s\n' "$3" ;; *) printf '        %s\n' "$3" ;; esac
 }
+known() { case ";$(get "$1");" in *";$2;"*) return 0 ;; esac; return 1; }      # known VPN_NETS "AS20473 US"
+place() { local n c cc org z; IFS='|' read -r n c cc org z <<EOF
+$1
+EOF
+  printf '%s' "${c:+$c, }$cc${org:+, $org}"; }
+seen_as() { sed -n "s/^about|$1|//p" "$T/sites" | head -1; }
+
+gate_address() {  # what websites see, against the VPN you confirmed. Leaves the answer in $T/main, or a question in $T/ask
+  local all n main a net at who other=0 zone
+  gate sites > "$T/sites"; all="$(sed -n 's/^site|[^|]*|\(..*\)/\1/p' "$T/sites")"; n="$(printf '%s\n' "$all" | grep -c .)"
+  if [ "$n" -lt 3 ]; then line bad address "$([ "$n" = 0 ] && echo 'No website answers through your VPN. Is it connected?' || echo "Only $n of 5 websites answered, too few to be sure. Check your VPN, then try again")"; echo offline > "$T/why"; return 1; fi
+  main="$(printf '%s\n' "$all" | sort | uniq -c | sort -rn | awk 'NR == 1 { print $2 }')"; at="$(seen_as "$main")"; net="${at%%|*}"
+  if [ -z "$net" ]; then line bad address "Websites see $main, but whose address that is could not be looked up"; echo offline > "$T/why"; return 1; fi
+  if known VPN_NETS "$net"; then line ok address "Websites see $main: $(place "$at"). That is your VPN"; echo "$net|$main|$at" > "$T/main"
+  elif known OWN_NETS "$net"; then line bad address "Websites see $main: $(place "$at"). You said that is your own connection, so your VPN is not hiding you"; echo own > "$T/why"; return 1
+  else line look address "Websites see $main: $(place "$at")"; echo "$main|$at" > "$T/ask"; return 1; fi
+  for a in $(printf '%s\n' "$all" | sort -u); do
+    [ "$a" = "$main" ] && continue
+    at="$(seen_as "$a")"; who="$(awk -F'|' -v a="$a" '$1 == "site" && $3 == a { printf "%s%s", s, $2 == "China" ? "A site in China" : $2; s = " and " }' "$T/sites")"
+    if [ -n "${at%%|*}" ] && known VPN_NETS "${at%%|*}"; then line ok address "$who saw another address of your VPN, $a"; continue; fi
+    other=1; if [ -n "${at%%|*}" ] && known OWN_NETS "${at%%|*}"; then line bad address "$who saw your own connection, $a. Your VPN app sends some sites around the VPN: switch it from Rule or Bypass to Global mode"
+    else line look address "$who saw a different address: $a${at:+ ($(place "$at"))}"; [ -z "$at" ] || echo "$a|$at" > "$T/ask"; fi
+  done
+  [ $other = 0 ] || { echo around > "$T/why"; return 1; }
+  line ok address "$n websites in different countries all see your VPN"
+  zone="$(cut -d'|' -f7 "$T/main")"
+  if [ -z "$zone" ] || [ ! -e "/usr/share/zoneinfo/$zone" ] || [ "$(offset "$zone")" = "$(offset "$(get CAGE_TZ)")" ]; then return 0; fi
+  if [ "$(get CLOCK)" = fixed ]; then line look address "The clock in here says $(get CAGE_TZ), but your address is in $zone. Websites can notice. To let it follow your VPN: claudecage config CAGE_TZ auto"; echo clock > "$T/why"; return 1; fi
+  echo "$zone" > "$T/zone"
+}
+gate_outside() {  # from out here, where nothing inside can pretend
+  local b g i; b="$(box)"; g="$(gw)"
+  i="$(docker inspect --format '{{.HostConfig.NetworkMode}} {{.HostConfig.Privileged}} {{.HostConfig.PidMode}}. {{.HostConfig.CapAdd}} {{.HostConfig.CapDrop}} {{len .HostConfig.Devices}} {{range .HostConfig.SecurityOpt}}{{printf "%.12s" .}} {{end}}{{range .Mounts}}[{{.Destination}}]{{end}}' "$b" 2>/dev/null)"
+  case "$i" in "container:$g"*" false . [] ["*NET_RAW*"] 0 seccomp"*) line ok outside "Seen from your Mac: no network, devices or powers of its own" ;; *) line bad outside "The cage was started with other rights than it should have" ;; esac
+  case "$(printf '%s' "$i" | grep -o '\[/.*')" in "[/config][/workspace]"|"[/workspace][/config]") line ok outside "It was given the shared folder and its own data, nothing else of your Mac" ;; *) line bad outside "It was given more folders than the shared one" ;; esac
+  if gate rules; then line ok outside "The firewall refuses everything that is not explicitly allowed"; else line bad outside "The firewall is not the one that belongs here"; fi
+}
+gate_inside() {  # the cage's own tests, sent in fresh each time rather than using the copy in there
+  local folder=0 name bad=0; case "$(get WORKSPACE)" in "$HOME"/*) folder=1 ;; esac
+  docker exec -i -e "CAGE_PORTS=$(get HOST_PORTS)" -e "CAGE_FOLDER=$folder" -e "CAGE_OPEN=$(unlocked && echo 1)" -e "CAGE_WANT=$(get CAGE_TZ) $(get CAGE_LANG)" "$(box)" /usr/bin/python3 -I - --lines --gate < "$SRC/desktop/root/usr/local/bin/safety-check" > "$T/inside" 2>/dev/null
+  for name in $MUST; do grep -q "\"check\": \"$name\"" "$T/inside" || { bad=1; line bad walls "A test did not run ($name)"; }; done
+  grep -Eq '"kind": "(look|bad)"' "$T/inside" && { bad=1; echo x >> "$T/wrong"; }
+  if [ "$LINES_" = 1 ]; then cat "$T/inside"; else show_lines < "$T/inside"; fi
+  return $bad
+}
+show_lines() { local l k t; sort | while IFS= read -r l; do k="${l#*\"kind\": \"}"; k="${k%%\"*}"; t="${l#*\"text\": \"}"; t="${t%\"\}}"; line "$k" x "$(printf '%s' "$t" | sed 's/\\"/"/g; s/", "more.*//')"; done; }
+answer() {  # the last line for the app: gate, why, and what to ask
+  [ "$LINES_" = 1 ] && printf '{"gate":"%s","why":"%s","ip":"%s","net":"%s","place":"%s","org":"%s","mac":"%s"}\n' "$@"
+  return 0
+}
+cmd_gate() {  # [--lines]    0: open. 1: locked. 2: locked until you say whether this is your VPN
+  need_setup; running || die "Not running. Run: claudecage start"
+  local LINES_=0 T ip at net x mac='' again=0 rc=0; [ "${1:-}" = --lines ] && LINES_=1
+  T="$(mktemp -d "$P/check.XXXXXX")" || die "Could not write to $P"
+  while :; do
+    unlocked || gate close check "Checking" >/dev/null
+    : > "$T/wrong"; : > "$T/why"; : > "$T/ask"; : > "$T/main"; : > "$T/zone"
+    [ "$LINES_" = 1 ] || step "Checking before anything goes online..."
+    gate_address > "$T/address" & x=$!
+    gate_outside; gate_inside; wait $x; cat "$T/address"
+    if [ -s "$T/zone" ] && [ $again = 0 ]; then       # VPN in another time zone: the clock follows it, then everything again
+      again=1; put CAGE_TZ "$(cat "$T/zone")"; gate close check "Matching the clock to your VPN" >/dev/null
+      if [ "$LINES_" = 1 ]; then printf '{"note":"Setting the clock to %s, where your VPN is"}\n' "$(cat "$T/zone")"; else say "Setting the clock to $(cat "$T/zone"), where your VPN is."; fi
+      docker exec "$(box)" /usr/local/lib/cage/quit-apps 2>/dev/null; bring_up; window_wait; continue
+    fi
+    if [ -s "$T/ask" ]; then
+      IFS='|' read -r ip net at < "$T/ask"; mac="$(curl -s -m 6 --noproxy '*' https://ipinfo.io/ip | grep -Eo '^[0-9.]{7,15}$')"
+      if [ "$LINES_" = 0 ] && [ -t 0 ] && [ -t 1 ]; then
+        say "$([ -z "$mac" ] || { [ "$mac" = "$ip" ] && echo "Your Mac has this address too. That is right if your VPN covers the whole Mac." || echo "Your Mac's own address is another one, $mac."; })"
+        printf 'Is %s (%s) your VPN? [y/n] ' "$ip" "$(place "$net|$at")"; read -r x
+        case "$x" in y|Y|yes|Yes) cmd_vpn yes "$net" >/dev/null; continue ;; n|N|no|No) cmd_vpn no "$net" >/dev/null; continue ;; esac
+      fi
+      gate close ask "Is this your VPN?" >/dev/null; rc=2
+    fi; break
+  done
+  if [ $rc = 0 ] && [ ! -s "$T/wrong" ] && [ -s "$T/main" ]; then
+    IFS='|' read -r net ip at < "$T/main"; at="${at#*|}"
+    get VPN_NETS | docker exec -i "$(box)" sh -c 'cat > /run/cage-vpn' 2>/dev/null
+    if gate open "$net" "$ip" && docker exec -i "$(box)" /usr/bin/python3 -I - --lines --after "$ip" < "$SRC/desktop/root/usr/local/bin/safety-check" > "$T/inside" 2>/dev/null && [ "$(grep -c '"kind": "ok"' "$T/inside")" -ge 3 ] && ! grep -Eq '"kind": "(look|bad)"' "$T/inside"; then
+      if [ "$LINES_" = 1 ]; then cat "$T/inside"; else show_lines < "$T/inside"; fi
+      answer open "" "$ip" "$net" "$(place "${net}|$(printf '%s' "$at" | cut -d'|' -f1,2)")" "$(printf '%s' "$at" | cut -d'|' -f3)" ""
+      [ "$LINES_" = 1 ] || step "All good. Everything goes out as $ip."
+    else rc=1; gate close leak "A test failed after unlocking" >/dev/null; if [ "$LINES_" = 1 ]; then cat "$T/inside"; else show_lines < "$T/inside"; warn "LOCKED again: see above."; fi; answer closed leak "$ip" "$net" "" "" ""; fi
+  elif [ $rc = 2 ]; then
+    answer ask "" "$ip" "$net" "$(place "$net|$(printf '%s' "$at" | cut -d'|' -f1,2)")" "$(printf '%s' "$at" | cut -d'|' -f3)" "$mac"
+    [ "$LINES_" = 1 ] || warn "LOCKED: nothing goes online until you have said whether that is your VPN. In Terminal: claudecage vpn yes \"$net\"   or open Claude Cage."
+  else
+    rc=1; x="$(cat "$T/why")"; gate close "${x:-check}" "$([ "$x" = offline ] && echo 'Your VPN does not answer' || echo 'A check did not pass')" >/dev/null; answer closed "${x:-check}" "" "" "" "" ""
+    [ "$LINES_" = 1 ] || warn "LOCKED: nothing goes online until every line is ok."
+  fi
+  rm -rf "${T:?}"; return $rc
+}
+cmd_vpn() {  # vpn yes|no|forget "AS20473 US"
+  local v k new
+  case "${1:-}:${2:-}" in
+    yes:AS[0-9]*\ [A-Z][A-Z]|no:AS[0-9]*\ [A-Z][A-Z]|forget:AS[0-9]*\ [A-Z][A-Z]) case "$2" in *[!A-Z0-9\ ]*) die "That is not a network." ;; esac
+      for k in VPN_NETS OWN_NETS; do
+        new="$(get $k | tr ';' '\n' | grep -vxF -e "$2" -e '' | paste -sd';' -)"
+        case "$1:$k" in yes:VPN_NETS|no:OWN_NETS) new="${new:+$new;}$2" ;; esac; put $k "$new"
+      done; say "Remembered." ;;
+    :) v="$(get VPN_NETS)"; say "Your VPN: ${v:-not confirmed yet}"; v="$(get OWN_NETS)"; [ -z "$v" ] || say "Your own connection: $v" ;;
+    *) die "Usage: claudecage vpn [yes|no|forget \"AS20473 US\"]" ;;
+  esac
+}
+need_open() { unlocked || cmd_gate || die "Not started, because nothing in here may go online yet."; }
+cmd_check() { need_setup; running || QUIET=1 cmd_start || return 1; cmd_gate; }
 cmd_status() {
   [ -f "$CFG" ] || { say "not set up"; return 1; }
   if ! docker info >/dev/null 2>&1; then say "stopped (the container engine is not running)"; return 1; fi
@@ -399,7 +515,8 @@ cmd_config() {
     PROXY) set_proxy "$2" ;;
     SCALE) case "$2" in 1|2) put SCALE "$2" ;; *) die "SCALE is 2 for Retina or 1 for an ordinary monitor" ;; esac ;;
     SMOOTH) case "$2" in on) put WAYLAND true ;; off) put WAYLAND false ;; *) die "SMOOTH is on, or off to use the older display system" ;; esac ;;
-    CAGE_TZ) [ -e "/usr/share/zoneinfo/$2" ] || die "Unknown time zone: $2"; put CAGE_TZ "$2" ;;
+    CAGE_TZ) if [ "$2" = auto ]; then put CLOCK auto; say "The clock now follows your VPN."; return; fi
+      [ -e "/usr/share/zoneinfo/$2" ] || die "Unknown time zone: $2"; put CLOCK fixed; put CAGE_TZ "$2" ;;
     MICROPHONE) case "$2" in true|false) put MICROPHONE "$2" ;; *) die "MICROPHONE is true or false" ;; esac
       [ -d "$APP" ] && { say "Close and reopen the window for this to take effect."; return; } ;;
     WORKSPACE) local old; old="$(get WORKSPACE)"; put WORKSPACE "$2"; ( check_workspace ) || { put WORKSPACE "$old"; exit 1; }
@@ -594,16 +711,18 @@ cmd_uninstall() {
 cmd="${1:-help}"; [ $# -gt 0 ] && shift
 case "$cmd" in
   setup) cmd_setup "$@" ;;
-  start) cmd_start ;;
+  start) [ "${1:-}" = --locked ] && QUIET=1; cmd_start ;;
   stop) cmd_stop ;;
   restart) KEEP_ENGINE=1; cmd_stop; cmd_start ;;
   status) cmd_status ;;
   open) cmd_open ;;
   files) need_setup; check_workspace; open "$(get WORKSPACE)" ;;
-  claude) need_setup; inside -u abc "$(running || cmd_start >/dev/null; box)" cage-shell claude-code "$@" ;;
+  claude) need_setup; running || QUIET=1 cmd_start >/dev/null || exit 1; need_open; inside -u abc "$(box)" cage-shell claude-code "$@" ;;
+  gate) case "${1:-}" in ''|--lines) cmd_gate "$@" ;; follow|now|status) g="$(gw)"; [ -n "$g" ] || exit 1; exec docker exec "$g" gate "$1" ;; *) die "Usage: claudecage gate [--lines]" ;; esac ;;
+  vpn) need_setup; cmd_vpn "$@" ;;
   shell) need_setup; inside -u abc "$(running || cmd_start >/dev/null; box)" cage-shell "$@" ;;
   check) cmd_check ;;
-  update) need_setup; running || cmd_start; docker exec "$(box)" box-update ;;
+  update) need_setup; running || QUIET=1 cmd_start; need_open; docker exec "$(box)" box-update ;;
   apps) need_setup; running || cmd_start >/dev/null; docker exec "$(box)" /usr/local/lib/cage/apps "${@:-show}" ;;
   rebuild) need_setup; engine_up; cmd_build --pull --no-cache; running && docker exec "$(box)" /usr/local/lib/cage/quit-apps; cmd_start ;;
   upgrade) need_setup; own_renew; engine_up; cmd_build; running && docker exec "$(box)" /usr/local/lib/cage/quit-apps; cmd_start; if [ "$(get NATIVE)" = on ]; then native_agent_stop; YES=1 native_on; fi ;;

@@ -2,5 +2,6 @@
 ARG SINGBOX_IMAGE=ghcr.io/sagernet/sing-box:v1.14.11
 FROM ${SINGBOX_IMAGE}
 COPY start.sh /gateway.sh
-RUN chmod 755 /gateway.sh
+COPY gate /usr/local/bin/gate
+RUN chmod 755 /gateway.sh /usr/local/bin/gate
 ENTRYPOINT ["/gateway.sh"]

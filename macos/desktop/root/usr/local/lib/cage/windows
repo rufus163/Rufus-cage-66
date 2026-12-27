@@ -1,0 +1,61 @@
+#!/usr/bin/python3 -I
+"""The desktop's windows, over the Wayland protocol panels use.
+  windows                      list them: app, state, title
+  windows ACTION [APP]         activate, maximize, fullscreen, window, minimize or close the windows of APP (part of its name)
+  windows only APP             APP alone fills the picture; the app for the Mac shows it like this
+"""
+import os, socket, struct, sys
+
+class Desktop:
+    def __init__(self):
+        self.s = socket.socket(socket.AF_UNIX); self.s.settimeout(5); self.s.connect(os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/config/.XDG"), os.environ.get("WAYLAND_DISPLAY", "wayland-0")))
+        self.buf, self.next, self.windows, self.globals, self.synced = b"", 2, {}, {}, set()
+        self.registry = self.new(); self.send(1, 1, struct.pack("<I", self.registry)); self.sync()
+        self.seat = self.bind("wl_seat", 1); self.manager = self.bind("zwlr_foreign_toplevel_manager_v1", 3); self.sync(); self.sync()
+    def new(self): self.next += 1; return self.next - 1
+    def send(self, obj, op, body=b""): self.s.sendall(struct.pack("<II", obj, (len(body) + 8) << 16 | op) + body)
+    def bind(self, name, most):
+        n, version = self.globals[name]; i, b = self.new(), name.encode() + b"\0"
+        self.send(self.registry, 0, struct.pack("<II", n, len(b)) + b.ljust(-(-len(b) // 4) * 4, b"\0") + struct.pack("<II", min(version, most), i)); return i
+    def sync(self):
+        i = self.new(); self.send(1, 0, struct.pack("<I", i))
+        while i not in self.synced: self.read()
+    def read(self):
+        while len(self.buf) < 8 or len(self.buf) < struct.unpack_from("<I", self.buf, 4)[0] >> 16:
+            more = self.s.recv(65536)
+            if not more: raise SystemExit("the desktop closed the connection")
+            self.buf += more
+        obj, x = struct.unpack_from("<II", self.buf); body, self.buf = self.buf[8:x >> 16], self.buf[x >> 16:]; self.event(obj, x & 0xffff, body)
+    def event(self, obj, op, body):
+        text = lambda at=0: body[at + 4:at + 3 + struct.unpack_from("<I", body, at)[0]].decode(errors="replace")
+        if obj == 1 and op == 0: raise SystemExit("the desktop refused: " + text(8))
+        if obj == 1: return                                # an id that may be used again
+        if obj == self.registry:
+            if op == 0: self.globals[text(4)] = (struct.unpack_from("<I", body)[0], struct.unpack_from("<I", body, len(body) - 4)[0])
+        elif obj == getattr(self, "manager", None):
+            if op == 0: self.windows[struct.unpack("<I", body)[0]] = {"title": "", "app": "", "state": set()}
+        elif obj in self.windows:
+            w = self.windows[obj]
+            if op == 0: w["title"] = text()
+            elif op == 1: w["app"] = text()
+            elif op == 4: n = struct.unpack_from("<I", body)[0] // 4; w["state"] = {("maximized", "minimized", "active", "fullscreen")[k] for k in struct.unpack_from(f"<{n}I", body, 4) if k < 4}
+            elif op == 6: del self.windows[obj]
+        elif op == 0 and obj < 0xff000000 and len(body) == 4: self.synced.add(obj)
+    def do(self, action, i):
+        op, body = {"maximize": (0, b""), "minimize": (2, b""), "activate": (4, struct.pack("<I", self.seat)), "close": (5, b""), "fullscreen": (8, struct.pack("<I", 0)), "window": (9, b"")}[action]
+        if action == "activate" and "minimized" in self.windows[i]["state"]: self.send(i, 3)
+        self.send(i, op, body)
+
+def main(argv):
+    d = Desktop()
+    if not argv:
+        for w in d.windows.values(): print(w["app"], ",".join(sorted(w["state"])) or "-", w["title"], sep="\t")
+        return 0
+    action, app = argv[0], (argv[1] if len(argv) > 1 else "").lower(); mine = [i for i, w in d.windows.items() if app in w["app"].lower()]
+    if action == "only":
+        for i in [i for i in d.windows if i not in mine and "fullscreen" in d.windows[i]["state"]]: d.do("window", i)
+        for i in mine: d.do("fullscreen", i); d.do("activate", i)
+    else:
+        for i in mine: d.do(action, i)
+    d.sync(); return 0 if mine else 1
+if __name__ == "__main__": sys.exit(main(sys.argv[1:]))
