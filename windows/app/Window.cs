@@ -35,7 +35,7 @@ using Row = System.Collections.Generic.Dictionary<string, object>;
 [assembly: AssemblyTitle("Claude Cage")]
 #endif
 [assembly: AssemblyProduct("Claude Cage")]
-[assembly: AssemblyVersion("2.0.0.0")]
+[assembly: AssemblyVersion("2.1.0.0")]
 [assembly: AssemblyFileVersion("1.4.0.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
@@ -483,7 +483,7 @@ class Cage : Window {
     protected virtual void Menus() {
         var d = Heads("Desktop"); Add(d, "Claude Code in Terminal", () => Terminal(null), "open"); Add(d, "Open Folder in Claude Code\u2026", AddFolder, "files"); Gap(d);
         Add(d, "What Claude Changed on My PC\u2026", () => ShowMine(false), "files"); Add(d, "Claude Works in All My Files", ToggleFiles, "up", null, () => AllFiles); Add(d, "Show Shared Folder in Explorer", Files, "up"); Gap(d);
-        Add(d, "Safety Page", Shield, "up"); Add(d, "Check Again", () => Check(true), "up"); Add(d, "Microphone", ToggleMicrophone, "up", null, () => Info("microphone") == "true"); Add(d, "Native Windows Commands", Native, "up", null, () => Info("native") == "on"); Gap(d);
+        Add(d, "Safety Page", Shield, "up"); Add(d, "Check Again", () => Check(true), "up"); Add(d, "Microphone", ToggleMicrophone, "up", null, () => Info("microphone") == "true"); Add(d, "Native Windows Commands", Native, "up", null, () => Info("native") == "on"); Add(d, "Use My Graphics Card", Card, "up", null, () => Info("gpu") == "on"); Gap(d);
         Add(d, "Update Claude and Chrome", () => Output("Updating Claude and Chrome", "update"), "open"); Add(d, "Restart Desktop", () => Change("Restarting\u2026", "restart"), "up"); Add(d, "Stop Desktop", () => Change("Stopping\u2026", "stop"), "up"); Add(d, "Show Log", () => Output("Log", "logs"), "up"); Gap(d);
         Add(d, "Start When I Sign In", ToggleLogin, "up", null, () => Info("login") == "on"); Gap(d); Add(d, "Close Window (Desktop Keeps Running)", Close); Add(d, "Stop Desktop and Quit", () => Change("Stopping\u2026", "stop", true), "up");
         var v = Heads("View"); Add(v, "Full Screen", Full, "", "F11"); Add(v, "Reload Window", Open, "open"); Help();
@@ -502,6 +502,9 @@ class Cage : Window {
         + "They can see:  the Windows version, its programs, processor and time zone, and two numbers that stay the same until Windows is installed anew: the drive's volume number and your account's (SID).\n\n"
         + "They cannot:  read your other files, serial numbers, network addresses, saved passwords or clipboard, or control programs.\n\nClaude Cage first tries to break out of that sandbox, and leaves this off if anything gets through. Windows asks for your permission once, and the desktop restarts.";
     protected void Native() { if (Info("native") == "on") Output("Native Windows Commands", "native", "off"); else if (Sure("Let Claude run commands on Windows itself?", NATIVE, "Turn On")) Output("Native Windows Commands", "-y", "native", "on"); }
+    const string CARD = "Your NVIDIA card then encodes the picture and draws 3D pages. That is smoother, above all at 4K, and leaves the processor to Claude.\n\nPrograms in the cage:  can read the card\u2019s ID number, which never changes, so it can tell that it is this PC.\n\nWebsites, Claude\u2019s too:  can see its model.\n\n"
+        + "One more way in:  programs can reach Windows\u2019 graphics driver, and a fault in there could be a way out of the cage.\n\nThe cage restarts, and what is open in it closes. If the card does not work in there, this turns itself off again.";
+    protected void Card() { if (Info("gpu") == "on") Output("Graphics Card", "gpu", "off"); else if (Sure("Let the cage use your graphics card?", CARD, "Turn On")) Output("Graphics Card", "-y", "gpu", "on"); }
     protected async void Output(string title, params string[] what) {
         var t = new TextBox { IsReadOnly = true, BorderThickness = new Thickness(0), Padding = new Thickness(12), TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FontFamily = new System.Windows.Media.FontFamily("Cascadia Mono, Consolas"), FontSize = 12.5 }; Look.Paint(t, BackgroundProperty, "Page"); Look.Paint(t, ForegroundProperty, "Text");
         var w = new Window { Title = title, Owner = this, Icon = Icon, Width = 860, Height = 560, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false, Content = t }; w.SourceInitialized += (s, e) => Look.Title(w); w.Show(); Action<string> line = s => { t.AppendText(s + "\r\n"); t.ScrollToEnd(); };

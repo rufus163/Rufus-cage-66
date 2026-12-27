@@ -6,7 +6,7 @@ $home_ = "$env:LOCALAPPDATA\ClaudeCage"; $cage = "$home_\app\claudecage.exe"; $s
 function Ok($what, $good, $detail) { if ($good) { Write-Host "  ok    $what" } else { Write-Host "  FAIL  $what  $detail" -ForegroundColor Red; $script:bad++ } }
 function Cage { $r = & $cage @args 2>&1 | Out-String; $script:rc = $LASTEXITCODE; $r.Trim() }
 function In([string]$script) { Cage shell bash -c $script }
-function Root([string]$script) { $b = (Cage docker ps -q --filter label=com.docker.compose.service=desktop --filter label=com.docker.compose.project=goldcage); Cage docker exec $b bash -c $script }
+function Root([string]$script) { $b = (Cage docker ps -q --filter label=com.docker.compose.service=desktop --filter label=com.docker.compose.project=goldcage --filter label=com.docker.compose.oneoff=False); Cage docker exec $b bash -c $script }
 
 Write-Host "`nRunning"
 $t = Cage status; Ok 'status says it runs' ($rc -eq 0 -and $t -match 'running') $t
@@ -144,6 +144,37 @@ if ($rc -eq 0) {
   $t = Cage -y native off; Ok 'native off' ($rc -eq 0) $t; $t = Host_ 'hostrun ls 2>&1; grep -c "Running things" ~/.claude/CLAUDE.md'; Ok 'and gone' ($t -match 'are off' -and $t -match '0$') $t
   $t = (Get-Acl 'HKLM:\SYSTEM\CurrentControlSet\Services\WinSock2').Sddl + (Get-Acl $share).Sddl; Ok 'its permissions are taken back' ($t -notmatch 'S-1-15-2-\d+-\d+') $t
 }
+
+Write-Host "`nThe graphics card"
+# There is no real one here. This puts a stand-in for its driver where WSL has it, next to one that must stay out of sight
+$stand = @'
+import os, subprocess, sys
+os.setns(os.pidfd_open(int(open("/run/cage/engine.pid").read())), os.CLONE_NEWNS); os.chdir("/")
+run = lambda *c: subprocess.run(c, capture_output=True, text=True)
+lib, drivers, own = "/usr/lib/wsl/lib", "/usr/lib/wsl/drivers", "/run/cage/no-real-card"
+if sys.argv[1] == "on":
+    print("dxg:", os.path.exists("/dev/dxg"), "libraries:", " ".join(sorted(os.listdir(lib))) if os.path.isdir(lib) else "none", "drivers:", len(os.listdir(drivers)) if os.path.isdir(drivers) else "none")
+    if not os.path.exists("/dev/dxg"): run("mknod", "/dev/dxg", "c", "1", "3"); open(own, "w").close()
+    for d in (lib, drivers): os.makedirs(d, exist_ok=True)
+    print(run("mount", "-t", "tmpfs", "none", drivers).stderr)
+    for d, f in (("nv_dispi.inf_amd64_test", "libnvwgf2umx.so"), ("nv_dispi.inf_amd64_test", "libnvidia-ml.so.1"), ("mainboard.inf_amd64_test", "libboard.so")):
+        os.makedirs(f"{drivers}/{d}", exist_ok=True); open(f"{drivers}/{d}/{f}", "w").write("x")
+else:
+    run("umount", "-l", drivers)
+    if os.path.exists(own): os.unlink("/dev/dxg"); os.unlink(own)
+'@
+function Card_($what) { $b = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($stand -replace "`r", ''))); (& wsl.exe -d ClaudeCage -u root --cd / --exec /bin/sh -c "echo $b | base64 -d > /tmp/stand.py; /opt/python/bin/python3 -I /tmp/stand.py $what 2>&1" | Out-String).Trim() }
+function Given { $b = Cage docker ps -q --filter label=com.docker.compose.service=desktop --filter label=com.docker.compose.project=goldcage --filter label=com.docker.compose.oneoff=False; "$b " + (Cage docker inspect -f '{{len .HostConfig.Devices}} {{len .Mounts}}' $b) }
+$t = Cage gpu; Ok 'not used until you say so' ($t -match '^off') $t; $was = Given
+$t = Cage -y gpu on; Ok 'without an NVIDIA card it says so' ($rc -eq 1 -and $t -match 'NVIDIA|does not hand') $t; Ok 'and leaves everything as it was' ((Given) -eq $was -and (Cage gpu) -match '^off') "$was, now $(Given)"
+Write-Host "        $(Card_ 'on')"
+$t = Cage -y gpu on; Write-Host $t; Ok 'one that does not work in there: turns itself off again' ($rc -eq 1 -and $t -match 'does not work in the cage' -and (Cage gpu) -match '^off' -and (Given) -match ' 0 2$') "$(Given)"
+$c = "$home_\profiles\default\config"; (Get-Content $c) -replace '^GPU=.*', 'GPU=on' | Set-Content $c; $t = Cage start; Ok 'with it, the cage starts' ($rc -eq 0 -and (Given) -match ' 1 4$') "$t $(Given)"
+$t = Cage gpu; Write-Host $t; Ok 'says what the card really does' ($t -match '^on' -and $t -match 'encodes the picture' -and $t -match '3D pages') $t
+$t = Cage check; Ok 'the check passes, and tells what it costs' ($rc -eq 0 -and $t -match 'as you allowed' -and $t -match 'no device but your graphics card') $t
+$t = In 'ls /usr/lib/wsl/drivers; wc -c < /usr/lib/wsl/drivers/nv_dispi.inf_amd64_test/libnvidia-ml.so.1; ldconfig -p | grep -c /usr/lib/wsl/lib; /usr/local/lib/cage/graphics 2>&1'; Write-Host $t; Ok 'only its own driver is in there' ($t -match 'nv_dispi' -and $t -notmatch 'mainboard') $t; Ok 'and not what prints its ID' ($t -match 'nv_dispi\S+\s+0\s') $t
+$t = Cage -y gpu off; Ok 'turned off' ($rc -eq 0 -and (Given) -match ' 0 2$' -and (In 'ls /dev/dxg /usr/lib/wsl 2>&1 | grep -c "No such"') -eq '2') "$t $(Given)"; $t = Cage check; Ok 'and the check finds it out of reach' ($rc -eq 0 -and $t -match 'graphics card.*out of reach') $t; $null = Card_ 'off'
+$b = ((Given) -split ' ')[0]; $x = Cage docker run -d --rm --network none --entrypoint sleep goldcage-desktop 60; Ok 'commands go to the cage, not to something else made from its image' ((In 'cat /sys/class/net/tun0/operstate 2>&1') -notmatch 'No such') "$b $x"; $null = Cage docker rm -f $x
 
 Write-Host "`nWhen things break"
 $px = Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object CommandLine -match 'proxy.py'

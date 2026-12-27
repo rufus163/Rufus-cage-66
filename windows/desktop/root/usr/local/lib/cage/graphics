@@ -1,0 +1,31 @@
+#!/usr/bin/python3 -I
+"""Draws a little with OpenGL, the way Chrome does for 3D pages, and says what drew it. Fails if that was not your graphics card."""
+import ctypes, sys
+
+P, I, F = ctypes.c_void_p, ctypes.c_int, ctypes.c_float
+try: E = ctypes.CDLL("libEGL.so.1")
+except OSError: sys.exit("OpenGL is missing")
+for name, *kinds in (("eglGetPlatformDisplay", I, P, P), ("eglInitialize", P, P, P), ("eglCreateContext", P, P, P, P), ("eglMakeCurrent", P, P, P, P), ("eglGetProcAddress", ctypes.c_char_p)):
+    f = getattr(E, name); f.argtypes = kinds; f.restype = I if name in ("eglInitialize", "eglMakeCurrent") else P
+
+
+def gl(name, back, *kinds):
+    return ctypes.CFUNCTYPE(back, *kinds)(E.eglGetProcAddress(name.encode()))
+
+
+screen = E.eglGetPlatformDisplay(0x31DD, None, None)           # no window
+if not screen or not E.eglInitialize(screen, None, None): sys.exit("OpenGL does not start")
+E.eglBindAPI(0x30A0)
+context = E.eglCreateContext(screen, None, None, (I * 3)(0x3098, 3, 0x3038))      # OpenGL ES 3
+if not context or not E.eglMakeCurrent(screen, None, None, context): sys.exit("OpenGL does not start")
+name = ctypes.string_at(gl("glGetString", P, I)(0x1F01)).decode(errors="replace")
+box, frame, seen = I(), I(), (ctypes.c_ubyte * 4)()
+gl("glGenRenderbuffers", None, I, P)(1, ctypes.byref(box)); gl("glBindRenderbuffer", None, I, I)(0x8D41, box)
+gl("glRenderbufferStorage", None, I, I, I, I)(0x8D41, 0x8058, 256, 256)
+gl("glGenFramebuffers", None, I, P)(1, ctypes.byref(frame)); gl("glBindFramebuffer", None, I, I)(0x8D40, frame)
+gl("glFramebufferRenderbuffer", None, I, I, I, I)(0x8D40, 0x8CE0, 0x8D41, box)
+gl("glClearColor", None, F, F, F, F)(1, 0, 1, 1); gl("glClear", None, I)(0x4000)
+gl("glReadPixels", None, I, I, I, I, I, I, P)(200, 200, 1, 1, 0x1908, 0x1401, seen)
+print(name)
+if tuple(seen) != (255, 0, 255, 255): sys.exit("What it draws is wrong")
+if not (name.startswith("D3D12") and "NVIDIA" in name): sys.exit("Direct3D has no NVIDIA card in here" if name.startswith("D3D12") else "Direct3D does not start in here")

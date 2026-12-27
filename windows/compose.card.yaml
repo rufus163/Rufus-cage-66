@@ -1,0 +1,12 @@
+# Added to compose.yaml while the cage may use your NVIDIA graphics card (claudecage gpu on). The engine puts together what is
+# in these two folders: the card's own driver, and nothing else of Windows' (see card() in engine/engine).
+services:
+  desktop:
+    devices: [ "/dev/dxg:/dev/dxg:rw" ]
+    environment:
+      CAGE_CARD: "1"
+      MESA_D3D12_DEFAULT_ADAPTER_NAME: NVIDIA      # or it would take the graphics built into the processor
+    volumes:
+      - /run/cage/card/lib:/usr/lib/wsl/lib:ro
+      - /run/cage/card/drivers:/usr/lib/wsl/drivers:ro
+    labels: { cage.card: "${CARD_DRIVER:-}" }      # a new driver has another folder, and needs a new cage

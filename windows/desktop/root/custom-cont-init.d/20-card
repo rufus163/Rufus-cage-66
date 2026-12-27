@@ -1,0 +1,6 @@
+#!/usr/bin/with-contenv bash
+# While the cage may use your graphics card: this is where programs find its driver
+[ -e /dev/dxg ] && [ -d /usr/lib/wsl/lib ] || exit 0
+chmod 666 /dev/dxg
+echo /usr/lib/wsl/lib > /etc/ld.so.conf.d/zz-card.conf
+ldconfig 2>/dev/null || true

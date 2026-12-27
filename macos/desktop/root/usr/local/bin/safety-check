@@ -23,6 +23,7 @@ def read(path, n=4000):
     except OSError: return ""
 
 WINDOWS = "microsoft" in read("/proc/version").lower()     # the same cage on a PC, in WSL
+CARD = os.environ.get("CAGE_CARD", read("/run/s6/container_environment/CAGE_CARD")) == "1"     # you let the cage use your graphics card
 WINDOW = os.path.exists("/usr/local/lib/cage/safety-window")     # and there with a Linux desktop too, which shows this in a window
 def words_for(text): return text.replace("Apple menu > About This Mac", "what wmic bios get serialnumber says on your PC").replace("Mac", "PC") if WINDOWS else text
 
@@ -126,6 +127,7 @@ def c_folders():
         names |= set(re.findall(r"/Users/([^/ ]+)", root + " " + point)) - {"Shared"}
         if WINDOWS: names |= {n for n in re.findall(r"[a-z]:\\users\\([^\\; ]+)", line.replace("\\134", "\\").replace("\\040", "_"), re.I) if n.lower() != "public"}
         if point == "/home/me" and kind == "fuse" and os.environ.get("CAGE_FILES", "1") == "1": filtered = True; continue
+        if CARD and point.startswith("/usr/lib/wsl/"): continue      # looked at below
         if point not in usual and kind in ("ext4", "xfs", "btrfs", "virtiofs", "9p", "nfs", "nfs4", "cifs", "fuse", "fakeowner", "overlay", "vfat", "apfs"): extra.append(point)
     if extra: yield "bad", f"A folder from outside is visible that should not be: {extra[0]}"
     elif filtered:
@@ -220,6 +222,14 @@ def c_windows():   # a Hyper-V socket would lead to your drives. Ask for one, al
         if hit: yield "bad", "32-bit programs can talk to Windows directly"; return
     yield "ok", "Programs cannot talk to Windows or reach its drives"
 
+def c_card():      # the PC's graphics card has an ID number of its own, so it is out of reach until you allow it
+    there = [p for p in ("/dev/dxg", "/usr/lib/wsl/lib", "/usr/lib/wsl/drivers", *glob.glob("/dev/dri/*"), *glob.glob("/dev/nvidia*")) if os.path.exists(p)]
+    other = [d for d in (os.listdir("/usr/lib/wsl/drivers") if os.path.isdir("/usr/lib/wsl/drivers") else []) if not d.lower().startswith("nv")]
+    if not there: yield "ok", "The graphics card, which has an ID number of its own, is out of reach"
+    elif not CARD: yield "bad", f"The graphics card can be reached ({there[0]}), and with it an ID number that never changes. Restart the cage"
+    elif other: yield "bad", f"More of Windows' drivers show than the graphics card's, which tells what this PC is made of: {other[0]}"
+    else: yield "info", "Programs may use your graphics card, as you allowed. They can read its ID number, and websites can see its model"
+
 def c_powers():
     have = int(re.search(r"CapBnd:\s*(\w+)", read("/proc/self/status")).group(1), 16)
     names = {12: "change the network", 13: "forge network packets", 16: "load drivers", 17: "touch the hardware", 19: "look into other programs", 21: "take over the system", 27: "open disks"}
@@ -307,7 +317,7 @@ def verdict(more, said):     # an address, against what you told this check befo
     return "look", said + ". This must be your VPN's, not your own", ask
 
 CHECKS = [("address", c_address)] + [("leaks", f) for f in (c_tunnel, c_direct, c_ipv6, c_dns, c_proxy, c_lan, c_rules)] + \
-         [("mac", f) for f in (c_folders, c_serial, c_radio, c_settings, c_clock, c_browser, c_native, c_identity)] + [("walls", f) for f in (*([c_windows] if WINDOWS else []), c_powers, c_engine, c_kernel, c_sandbox)]
+         [("mac", f) for f in (c_folders, c_serial, *([c_card] if WINDOWS else []), c_radio, c_settings, c_clock, c_browser, c_native, c_identity)] + [("walls", f) for f in (*([c_windows] if WINDOWS else []), c_powers, c_engine, c_kernel, c_sandbox)]
 if "--gate" in sys.argv: CHECKS = [("leaks", c_closed)] + CHECKS[1:]
 if "--after" in sys.argv: CHECKS = [("leaks", f) for f in (c_exit, c_udp, c_ipv6, c_lookup)]
 

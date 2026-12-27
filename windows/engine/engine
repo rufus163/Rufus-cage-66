@@ -6,6 +6,7 @@
     engine compose NAME ...  Docker Compose for a profile
     engine docker ...        plain Docker
     engine files BOX         the Linux end of ../app/Direct.cs: your files in a running cage, over stdin and stdout
+    engine card              gets the graphics card ready for a cage that may use it, or says why that cannot be
 
 `boot` puts Docker in a network of its own that has no network card: not a blocked one, none. The only things that lead
 out are the ports it listens on for goldcage.exe, which carries each connection over the pipe and decides on the Windows
@@ -143,6 +144,8 @@ class Engine:
         proxy = {k: config["proxy"] for k in ("HTTP_PROXY", "HTTPS_PROXY")} | {"NO_PROXY": "localhost,127.0.0.1"}
         bridge()
         await self.configure(config)                          # folders first: Docker may restart a desktop at once
+        if os.path.exists(f"{HERE}/card"):
+            await asyncio.to_thread(card)
         for left in ("docker.pid", "docker.sock"):
             if os.path.exists(f"{RUN}/{left}"):
                 os.unlink(f"{RUN}/{left}")
@@ -247,6 +250,39 @@ def share(name, folder):
         f.write(folder)
 
 
+def card():
+    """What programs need to use an NVIDIA card, in /run/cage/card: its driver's folders out of all of Windows' drivers, whose names
+    would tell what this PC is made of, and WSL's own libraries. Left out are the tools that print the card's ID and serial number.
+    That keeps programs from finding them by accident; one that wants to know can still ask the card. Returns (driver, problem)."""
+    lib, drivers, at = "/usr/lib/wsl/lib", "/usr/lib/wsl/drivers", f"{RUN}/card"
+    if not os.path.exists("/dev/dxg") or not os.path.isdir(lib):
+        return "", "Windows does not hand a graphics card to Linux on this PC. A newer WSL may help: wsl --update"
+    try:
+        own = [d for d in sorted(os.listdir(drivers)) if d.lower().startswith("nv") and any(f.startswith("lib") and ".so" in f for f in os.listdir(f"{drivers}/{d}"))]
+    except OSError:
+        own = []
+    if not own:
+        return "", "There is no NVIDIA graphics card here, or its driver is too old to work with WSL. A current one is at nvidia.com/drivers"
+    if mounted(f"{at}/lib") and sorted(os.listdir(f"{at}/drivers")) == own and all(mounted(f"{at}/drivers/{d}") for d in own):
+        return " ".join(own), ""
+    with open("/proc/self/mountinfo") as f:
+        for old in reversed([line.split(" ")[4] for line in f]):
+            if old.startswith(at + "/"):
+                sh("umount", "-l", old)
+    if os.path.isdir(f"{at}/drivers"):
+        for d in os.listdir(f"{at}/drivers"):
+            os.rmdir(f"{at}/drivers/{d}")                      # empty: only ever something to mount on
+    for source, to in [(lib, f"{at}/lib")] + [(f"{drivers}/{d}", f"{at}/drivers/{d}") for d in own]:
+        os.makedirs(to, exist_ok=True)
+        done = sh("mount", "-o", "bind", source, to)
+        if done.returncode or not mounted(to):
+            return "", "The card's driver could not be handed over: " + done.stderr.strip()
+        for f in os.listdir(source):
+            if f.startswith(("nvidia-smi", "libnvidia-ml")):
+                sh("mount", "-o", "bind", "/dev/null", f"{to}/{f}")
+    return " ".join(own), ""
+
+
 def boot():
     os.makedirs(SHARES, exist_ok=True)
     os.chdir("/")
@@ -349,14 +385,23 @@ def main():
         os.execvpe("docker", ["docker", *args], ENV)
     elif what == "files":
         give_files(args[0])
+    elif what == "card":
+        join()
+        driver, problem = card()
+        if problem:
+            sys.exit(problem)
+        print(driver)
     elif what == "compose":
         join()
         name, conf = args[0], settings(args[0])
         rules()
-        files = ["compose.yaml", "compose.wsl.yaml"] + (["compose.nodmi.yaml"] if os.path.exists("/sys/devices/virtual/dmi") else []) + (["compose.native.yaml"] if conf.get("NATIVE") == "on" else [])
+        driver = card()[0] if conf.get("CARD") == "on" else ""      # without it the cage starts all the same, and the processor draws
+        if driver:
+            open(f"{HERE}/card", "w").close()                  # from now on also right after Windows starts, see Engine.start
+        files = ["compose.yaml", "compose.wsl.yaml"] + (["compose.card.yaml"] if driver else []) + (["compose.nodmi.yaml"] if os.path.exists("/sys/devices/virtual/dmi") else []) + (["compose.native.yaml"] if conf.get("NATIVE") == "on" else [])
         proxy = {k: conf["ENGINE_PROXY"] for k in ("HTTP_PROXY", "HTTPS_PROXY")} | {"NO_PROXY": "localhost,127.0.0.1"}
         cmd = ["docker", "compose", "-p", conf["PROJECT"], "--env-file", f"{RUN}/{name}.env", *(x for f in files for x in ("-f", f)), *args[1:]]
-        os.execvpe("docker", cmd, ENV | proxy)
+        os.execvpe("docker", cmd, ENV | proxy | {"CARD_DRIVER": driver})
     else:
         sys.exit(__doc__)
 

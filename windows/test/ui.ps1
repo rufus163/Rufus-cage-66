@@ -67,7 +67,9 @@ function NativeApp {
   Open 'Claude Cage Native'; Ok 'asks whether this is your VPN' (Soon { Shown 'Is this your VPN' } 40); Shot '01-ask'
   Press 'Yes, That Is My VPN'; Ok 'ready after a yes' (Soon { Shown 'Claude Cage is ready' }); Shot '02-ready'; Ok 'the yes was saved' ((Calls 'vpn yes "?AS20473 US') -eq 1)
   Press 'Show all'; Dark 0; Shot '03-dark'; Dark 1; Press 'Hide'; Ok 'Claude is not started by itself' (-not (Heard '"open"'))
-  Menu 'Cage'; Shot '03-menu'; Keys '{ESC}'; Keys '{ESC}'
+  Menu 'Cage' 'Use My Graphics Card'; Ok 'the graphics card: asks first' (Soon { Shown 'Let the cage use your graphics card' }); Shot '03-card'; Press 'Cancel'; Ok 'and Cancel leaves it alone' ((Calls ' gpu ') -eq 0)
+  Menu 'Cage' 'Use My Graphics Card'; $null = Soon { Shown 'Let the cage use your graphics card' }; Press 'Turn On'; Ok 'then it is turned on' (Soon { (Calls 'gpu on$') -eq 1 }); Start-Sleep 1; Shot '03-card-on'; Keys '%{F4}'; Menu 'Cage'; Shot '03-menu'; Keys '{ESC}'; Keys '{ESC}'
+  Menu 'Cage' 'Use My Graphics Card'; Ok 'and off without a question' (Soon { (Calls 'gpu off$') -eq 1 }); Start-Sleep 1; Keys '%{F4}'
   Press 'Claude'; Ok 'the tile opens Claude' (Soon { Heard '"open".*claude' }); Ok 'and it can be seen' (Soon { Painted }); Shot '04-claude'
   Say '{"dialog":1,"kind":"open","title":"Open","folder":false,"many":true,"kinds":[{"name":"Images","match":["*.[jJ][pP][gG]","image/png"]}],"names":[],"at":""}'
   Ok 'a file dialog is Windows'' own' (Soon { Dialog }); Start-Sleep 1; Shot '05-dialog'; Copy-Item "$here\..\..\macos\test\photo.jpg" "$env:TEMP\holiday.jpg"; Name "$env:TEMP\holiday.jpg"
@@ -115,6 +117,7 @@ function DesktopApp {
   Press 'Open Desktop'; Remove-Item "$D\slow"; Ok 'it says that it is opening' (Soon { Shown 'Opening' } 3); Ok 'and shows the page as soon as it is there' (Soon { Front; Painted } 15); Shot '20-slow'; Menu 'Desktop' 'Safety Page'; Ok 'and the first page again' (Soon { Shown 'Claude Cage is ready' }); Shot '20-desktop-ready'
   Ok 'folders are looked after here too' (Soon { Get-CimInstance Win32_Process -Filter "Name='goldcage.exe'" | Where-Object CommandLine -match 'sync serve' })
   if (-not (Filtering)) { Menu 'Desktop' 'Claude Works in All My Files'; Press 'Let Claude' }; Ok 'your files are there too' (Soon { Filtering }); Menu 'Desktop' 'What Claude Changed'; Ok 'with their page' (Soon { Shown 'Claude works in your real files' }); Shot '20-mypc'; Keys '%{F4}'
+  Menu 'Desktop' 'Use My Graphics Card'; Ok 'the graphics card: asks here too' (Soon { Shown 'Let the cage use your graphics card' }); Press 'Cancel'
   Press 'Open Desktop'; Ok 'the desktop can be seen' (Soon { Painted }); Shot '21-desktop'; Menu 'Desktop'; Shot '21-menu'; Keys '{ESC}'; Keys '{ESC}'; Menu 'Desktop' 'Safety Page'; Ok 'back to the page' (Soon { Shown 'Claude Cage is ready' }); Set-Content "$D\gate" 'own' -NoNewline; Menu 'Desktop' 'Check Again'; Ok 'locked again' (Soon { Shown 'Websites would see your own' }); Shot '22-desktop-locked'
   Set-Content "$D\gate" 'open' -NoNewline; State 'open|203.0.113.7|AS20473 US|'; Ok 'opened in a terminal: seen here too' (Soon { Shown 'Claude Cage is ready' }); Set-Content "$D\gate" 'own' -NoNewline; Menu 'Desktop' 'Check Again'; Ok 'and locked once more' (Soon { Shown 'Websites would see your own' })
   Press 'But That Is My VPN'; Ok 'a wrong no can be put right' (Soon { Shown 'Claude Cage is ready' })

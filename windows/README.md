@@ -103,6 +103,7 @@ Open a new one after installing:
 | `claudecage apps` | the apps you added |
 | `claudecage update` | update Claude Desktop, Claude Code, Chrome and the apps you added |
 | `claudecage native on` | let Claude run commands on Windows itself |
+| `claudecage gpu on` | let the cage use your NVIDIA graphics card |
 | `claudecage profile new work` | a second desktop with its own logins, folder, proxy and identity |
 | `claudecage backup` / `restore FILE` | logins, settings and your app list, in one file. Desktop, Documents, Downloads and Pictures are not in it: they are on the PC |
 | `claudecage help` | everything else |
@@ -136,10 +137,20 @@ Three things do not go through your proxy: Windows' own download of WSL, the que
 
 ## Speed
 
-- **Picture.** The windows ask for as many pictures a second as your monitor shows, up to 240, and get them only while something moves. Your graphics card draws them in the window. In the cage there is none: programs draw and the picture is encoded on the processor. Encoding uses many cores, drawing a page mostly one, so a large window on a 4K screen is the hardest: on a small server with four cores, scrolling text ran at 81 pictures a second in 2560x1440 and 50 in 3840x2160. A fast desktop processor does better. Web pages with heavy 3D are slow.
+- **Picture.** The windows ask for as many pictures a second as your monitor shows, up to 240, and get them only while something moves. Your graphics card draws them in the window. In the cage there is none unless [you allow it](#your-graphics-card-off-until-you-turn-it-on): programs draw and the picture is encoded on the processor. Encoding uses many cores, drawing a page mostly one, so a large window on a 4K screen is the hardest: on a small server with four cores, scrolling text ran at 81 pictures a second in 2560x1440 and 50 in 3840x2160. A fast desktop processor does better. Web pages with heavy 3D are slow.
 - **Processor.** Programs in the cage run on the real one and can use every core. Windows is told not to slow Claude Cage down to save power.
 - **Memory.** WSL may use up to half of it. With 16 GB or more, setup offers to raise that to three quarters, and `claudecage tune` does so later. It is taken only when needed and given back when the cage stops.
 - **Files.** Large files go through the filter at more than a hundred megabytes a second. Many small ones are slower, as Windows is asked about every single one: on that small server, making 500 files and putting them in Git took 11 seconds. For projects with thousands of them, the cage's own home folder, `~`, is much faster.
+
+### Your graphics card (off until you turn it on)
+
+With an NVIDIA card, `claudecage gpu on`, or **Use My Graphics Card** in the menu Cage or Desktop, lets the cage use it. The card then encodes the picture, which leaves the processor to Claude and helps most on a 4K screen, and draws pages with 3D. Ordinary pages are still drawn by the processor: Chrome has no way to use the card for them in here without losing its smooth scrolling.
+
+- **What it costs.** The card has an ID number that never changes, and any program in the cage can ask for it. Windows has no way to hide it. Websites, Claude's too, can see the card's model. And programs can reach Windows' graphics driver, which they otherwise cannot: a fault in it could be a way out of the cage.
+- **What stays hidden.** Of Windows' drivers, only the card's own are in the cage, as the names of the others would tell what your PC is made of. The tools that print the card's ID are left out.
+- Claude Cage tries the card right away, and takes it out again if neither works. `claudecage gpu` says what the card does at the moment.
+- The Safety Check names the card while it is allowed, and alarms if it can be reached without that.
+- This has been tested with a stand-in, not with a real card.
 
 ### Native commands (off until you turn them on)
 

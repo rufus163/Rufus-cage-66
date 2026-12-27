@@ -17,7 +17,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Claude Cage")]
 [assembly: AssemblyProduct("Claude Cage")]
-[assembly: AssemblyVersion("2.0.0.0")]
+[assembly: AssemblyVersion("2.1.0.0")]
 
 /// Where things are: everything in one folder of your account, %LOCALAPPDATA%\ClaudeCage.
 static class Place {
@@ -53,6 +53,7 @@ class Profile {
     public string Project { get { return Default ? "goldcage" : "goldcage-" + Name; } }
     public bool Native { get { return this["NATIVE"] == "on"; } }
     public bool Files { get { return this["PC_FILES"] != "off"; } }      // Claude works in your real files, see Direct.cs
+    public bool Card { get { return this["GPU"] == "on"; } }                // the cage may use your graphics card
     public string FilesDir { get { return Path.Combine(Dir, "pc"); } }
     public IEnumerable<int> HostPorts { get { return this["HOST_PORTS"].Split(',').Where(x => x != "").Select(int.Parse); } }
 
@@ -68,7 +69,7 @@ class Profile {
         var e = new Dictionary<string, string> {
             { "PROJECT", Project }, { "ENGINE_PROXY", ProxyFromEngine }, { "BUILD_PROXY", Kind + "://host.docker.internal:" + this["RELAY_PORT"] },
             { "PROXY_HOST", "host.docker.internal" }, { "PROXY_PORT", this["RELAY_PORT"] }, { "PROXY_TYPE", this["PROXY_TYPE"] }, { "HOST_PORTS", string.Join(",", (Native ? new[] { this["NATIVE_PORT"] } : new string[0]).Concat(HostPorts.Select(x => x.ToString()))) },
-            { "NATIVE", this["NATIVE"] }, { "GATEWAY_PORT", this["GATEWAY_PORT"] },
+            { "NATIVE", this["NATIVE"] }, { "CARD", Card ? "on" : "off" }, { "GATEWAY_PORT", this["GATEWAY_PORT"] },
             { "WORKSPACE", "/run/cage/share/" + Name }, { "BOX_UID", "1000" }, { "MEM_LIMIT", memory.ToString() },
             { "MIC", File.Exists(Place.Window) ? "true" : this["MICROPHONE"] },       // the app asks you, and hands it over only while its own switch is on
             { "SCALE", scale >= 2 ? "2" : "1" }, { "DPI", ((int)(96 * scale)).ToString() } };
@@ -94,6 +95,7 @@ claudecage apps                  the apps you installed yourself; they come back
 claudecage rebuild               build a fresh image (your data stays)
 claudecage native on | off       let Claude run commands on Windows itself, sandboxed
 claudecage native gpu on | off   also allow the graphics card there
+claudecage gpu on | off          let the cage itself use your NVIDIA graphics card: smoother, but it has an ID number programs can read
 claudecage config [NAME VALUE]   show or change settings
 claudecage tune                  let WSL use most of the memory
 claudecage login on | off        start when you sign in to Windows
@@ -150,6 +152,7 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
             case "rebuild": NeedSetup(); Engine.Up(p, true); Build("--pull", "--no-cache"); QuitApps(); Start(); return 0;
             case "upgrade": NeedSetup(); var open = CloseWindows(); Engine.Renew(p); BuildWindow(); Engine.Up(p, true); Build(); QuitApps(); More(); if (p.Native) { Ui.Yes = true; NativeOn(); } else Start(); Ready(); WhereItWent(); foreach (string x in open) if (File.Exists(x)) Process.Start(new ProcessStartInfo(x) { UseShellExecute = true }).Dispose(); return 0;
             case "native": return NativeCommands(a);
+            case "gpu": return Card(a.FirstOrDefault());
             case "native-host": return Native.Host(p);
             case "native-test": Session.Names(Native.Drive, p["WORKSPACE"]); return NativeTries(Console.In.ReadToEnd().Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries).ToList()) ? 0 : 1;
             case "config": Config(a); return 0;
@@ -182,7 +185,7 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
         Files.CopyTree(Path.Combine(from, "engine"), payload);
         Files.CopyTree(Path.Combine(mac, "gateway"), Path.Combine(payload, "gateway")); Files.CopyTree(Path.Combine(mac, "desktop"), Path.Combine(payload, "desktop"));
         foreach (string f in new[] { "compose.yaml", "compose.nodmi.yaml", "compose.native.yaml" }) File.Copy(Path.Combine(mac, f), Path.Combine(payload, f));
-        File.Copy(Path.Combine(from, "compose.wsl.yaml"), Path.Combine(payload, "compose.wsl.yaml"));
+        foreach (string f in new[] { "compose.wsl.yaml", "compose.card.yaml" }) File.Copy(Path.Combine(from, f), Path.Combine(payload, f));
         Files.CopyTree(Path.Combine(from, "desktop"), Path.Combine(payload, "desktop"));      // on top of it: the hostrun that speaks to Windows, and what a whole Linux desktop needs
         Files.CopyTree(Path.Combine(from, "app"), Path.Combine(fresh, "app"));
         File.Copy(Path.Combine(from, "engine.list"), Path.Combine(fresh, "engine.list")); File.Copy(Path.Combine(from, "..", "LICENSE"), Path.Combine(fresh, "LICENSE.txt"));
@@ -369,7 +372,7 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
     }
 
     // ---------- the desktop ----------
-    static string[] BoxFilter { get { return new[] { "--filter", "label=com.docker.compose.project=" + p.Project, "--filter", "label=com.docker.compose.service=desktop" }; } }
+    static string[] BoxFilter { get { return new[] { "--filter", "label=com.docker.compose.project=" + p.Project, "--filter", "label=com.docker.compose.service=desktop", "--filter", "label=com.docker.compose.oneoff=False" }; } }      // the last one only the cage itself has: whatever else is made from its image carries the first two as well
     static string Box { get { return Engine.IsUp ? Engine.Docker(new[] { "ps", "-q" }.Concat(BoxFilter).ToArray()).Text.Split('\n')[0].Trim() : ""; } }
     static bool Running { get { return Box != ""; } }
     static bool ImagesReady() { return Engine.IsUp && Engine.Docker("image", "inspect", "goldcage-desktop").Ok && Engine.Docker("image", "inspect", "goldcage-gateway").Ok; }
@@ -421,6 +424,7 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
         string back = string.Join(" ", Engine.Docker("exec", box, "/usr/local/lib/cage/apps", "missing").Text.Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries));
         string kept = Engine.Docker("exec", box, "sh", "-c", "cd /config; for d in Desktop Documents Downloads Pictures; do [ -L $d ] || printf \"$d \"; done").Text;
         if (kept != "") Ui.Warn("Not moved to the shared folder, so still inside the desktop: " + kept + "(the reason is in: " + p.Prefix + " logs)");
+        if (p.Card && !HasCard) Ui.Warn("Your graphics card cannot be used right now, so the processor does its work. " + Engine.Get("card").Errors.Trim());
         if (back != "") Ui.Say("Your own apps are being put back in the background: " + back);
         if (!locked && !Unlocked) CheckGate(false);
     }
@@ -441,6 +445,53 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
         NeedSetup(); if (!Running) Start();
         return Engine.Here(new[] { "docker", "exec", "-e", "CAGE_DIR=" + folder, Console.IsInputRedirected || Console.IsOutputRedirected ? "-i" : "-it", "-e", "TERM=xterm-256color", "-e", "COLORTERM=truecolor", "-u", "abc", Box }.Concat(words).ToArray());
     }
+    // ---------- the graphics card ----------
+    // Programs in the cage reach it through /dev/dxg, WSL's door to Windows' graphics driver. It encodes the picture (NVENC) and draws
+    // 3D pages (Mesa on Direct3D 12). Off until you ask for it: the card has an ID number, and the door is one more thing to attack.
+    static bool HasCard { get { return Engine.Docker("inspect", "--format", "{{len .HostConfig.Devices}}", Box).Line == "1"; } }
+    /// What it really does in there, one line each. `any`: at least one of the two.
+    static List<string> CardWork(out bool any) {
+        string box = Box, no = ""; int picture = 0; var said = new List<string>();
+        for (int n = 0; n < 20 && picture == 0; n++) {      // the encoder looks for it once, when the desktop starts
+            var log = Engine.Docker("logs", box); foreach (string l in (log.Text + "\n" + log.Errors).Split('\n').Select(l => l.Trim()).Where(l => l.StartsWith("[pixelflux] "))) {
+                if (Regex.IsMatch(l, @" encodes .*\bH\.?264\b.* on nvenc")) picture = 1; else { var m = Regex.Match(l, @" No hardware encoder on .*?: (.*)"); if (m.Success) { picture = -1; no = m.Groups[1].Value; } }
+            }
+            if (picture == 0) Thread.Sleep(500);
+        }
+        var draw = Engine.Docker("exec", "-u", "abc", box, "timeout", "30", "/usr/local/lib/cage/graphics"); string why = draw.Errors.Trim(); if (why == "" || why.Contains("\n")) why = "it did not answer";
+        said.Add(picture > 0 ? "It encodes the picture." : "The processor encodes the picture" + (no == "" ? "." : ": " + no + "."));
+        said.Add(draw.Ok ? "It draws 3D pages: " + draw.Line : "The processor draws 3D pages: " + why + ".");
+        any = picture > 0 || draw.Ok; return said;
+    }
+    static int Card(string what) {
+        NeedSetup(); bool any;
+        if (what == "off") {
+            if (!p.Card) { Ui.Say("The cage does not use your graphics card."); return 0; }
+            p["GPU"] = "off"; if (Running) { QuitApps(); Start(); } Ui.Say("Your graphics card is out of the cage's reach again."); return 0;
+        }
+        if (what == null) {
+            if (!p.Card) Ui.Say("off: the processor encodes the picture and draws 3D pages. To let the cage use your NVIDIA card: " + p.Prefix + " gpu on");
+            else if (!Running) Ui.Say("on"); else if (!HasCard) Ui.Say("on, but it cannot be used right now. " + Engine.Get("card").Errors.Trim());
+            else { Ui.Say("on"); foreach (string l in CardWork(out any)) Ui.Say("  " + l); }
+            return 0;
+        }
+        if (what != "on") throw new Problem("Usage: " + p.Prefix + " gpu [on | off]");
+        Engine.Up(p); var ready = Engine.Get("card"); if (!ready.Ok) throw new Problem((ready.Errors + ready.Text).Trim());
+        Ui.Say("Your NVIDIA card then encodes the picture and draws 3D pages. That is smoother, above all at 4K, and leaves the processor to Claude.");
+        Ui.Say("What it costs:");
+        Ui.Say("  Programs in the cage can read the card's ID number, which never changes, so it can tell that it is this PC.");
+        Ui.Say("  Websites, Claude's too, can see its model.");
+        Ui.Say("  Programs can reach one more part of Windows, its graphics driver. A fault in there could be a way out of the cage.");
+        Ui.Say("The cage restarts for this, and what is open in it closes.");
+        if (!Ui.Ask("Let the cage use your graphics card?")) { Ui.Say("Left off."); return 0; }
+        var work = new List<string>(); string problem = null;
+        try { p["GPU"] = "on"; if (Running) QuitApps(); Start(); if (!HasCard) problem = Engine.Get("card").Errors.Trim(); else { Ui.Step("Trying it..."); work = CardWork(out any); if (!any) problem = string.Join("\n", work); } }
+        catch (Problem e) { problem = e.Message; }
+        if (problem != null) { p["GPU"] = "off"; if (Running) QuitApps(); Start(); throw new Problem(problem + "\nYour graphics card does not work in the cage, so it is out of its reach again. Everything else works as before."); }
+        foreach (string l in work) Ui.Say(l);
+        Ui.Say("On. To take it away again: " + p.Prefix + " gpu off"); return 0;
+    }
+
     // ---------- your files ----------
     // Direct.cs stands behind the folder /home/me in the cage and answers for your files: Claude works in the real ones, and never
     // gets to see what Windows and your apps keep about you next to them.
@@ -473,7 +524,7 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
         string box = Box;
         if (box != "") { Ui.Say("running    profile " + p.Name + ", " + Engine.Docker("stats", "--no-stream", "--format", "{{.CPUPerc}} CPU, {{.MemUsage}}", box).Line); Ui.Say("internet   " + (Unlocked ? "open, through your VPN" : "LOCKED until every check has passed: " + p.Prefix + " check")); } else Ui.Say("stopped    profile " + p.Name);
         Ui.Say("proxy      " + p.ProxyFromHere + (ProxyWorks(p.ProxyFromHere, 5) ? ", working" : ", NOT ANSWERING"));
-        Ui.Say("folder     " + p["WORKSPACE"]); Ui.Say("your files " + FilesWord); Ui.Say("native     " + p["NATIVE"] + (p["NATIVE_GPU"] == "on" ? ", with GPU" : ""));
+        Ui.Say("folder     " + p["WORKSPACE"]); Ui.Say("your files " + FilesWord); Ui.Say("native     " + p["NATIVE"] + (p["NATIVE_GPU"] == "on" ? ", with GPU" : "")); Ui.Say("graphics   " + (!p.Card ? "the processor" : box == "" || HasCard ? "your NVIDIA card" : "your NVIDIA card, but it cannot be used right now"));
         return box != "";
     }
     static void Open() {
@@ -485,7 +536,7 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
     static int Folders { get { string d = Path.Combine(p.Dir, "sync"); return Directory.Exists(d) ? Directory.GetDirectories(d).Count(x => !Path.GetFileName(x).StartsWith(".")) : 0; } }
     static void AppInfo() {
         NeedSetup();
-        foreach (var x in new[] { "port=" + p["DESKTOP_PORT"], "password=" + p["WINDOW_PASSWORD"], "scale=" + p.Scale.ToString(System.Globalization.CultureInfo.InvariantCulture), "folder=" + p["WORKSPACE"], "native=" + p["NATIVE"], "login=" + (LoginOn ? "on" : "off"), "microphone=" + p["MICROPHONE"], "wayland=" + (p["WAYLAND"] == "false" ? "false" : "true"), "files=" + (p.Files ? "on" : "off"), "sync=" + Folders, "vpn=" + p["VPN_NETS"] }) Ui.Say(x);
+        foreach (var x in new[] { "port=" + p["DESKTOP_PORT"], "password=" + p["WINDOW_PASSWORD"], "scale=" + p.Scale.ToString(System.Globalization.CultureInfo.InvariantCulture), "folder=" + p["WORKSPACE"], "native=" + p["NATIVE"], "login=" + (LoginOn ? "on" : "off"), "microphone=" + p["MICROPHONE"], "wayland=" + (p["WAYLAND"] == "false" ? "false" : "true"), "files=" + (p.Files ? "on" : "off"), "gpu=" + (p.Card ? "on" : "off"), "sync=" + Folders, "vpn=" + p["VPN_NETS"] }) Ui.Say(x);
     }
 
     // ---------- settings ----------
@@ -512,7 +563,7 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
             case "MEM_LIMIT": need(Regex.IsMatch(v, "^(auto|[1-9][0-9]{0,4}[gm])$"), "MEM_LIMIT is auto, or a size like 12g"); p[k] = v; break;
             case "BOX_HOSTNAME": need(Regex.IsMatch(v, "^[A-Za-z0-9][A-Za-z0-9-]{0,62}$"), "Host names use letters, digits and -"); p[k] = v; break;
             case "DNS_SERVER": need(Regex.IsMatch(v, @"^\d+\.\d+\.\d+\.\d+$"), "Give the IP address of a DNS server that answers over HTTPS, such as 1.1.1.1 or 9.9.9.9"); p[k] = v; break;
-            default: throw new Problem(k.StartsWith("NATIVE") || k == "DATA_VOLUME" || k == "WINDOW_PASSWORD" ? "Change that with its own command (see claudecage help), not here." : k.StartsWith("PROXY") ? "Use: " + p.Prefix + " config PROXY socks5://127.0.0.1:1080" : "No setting called " + k + ". Run: " + p.Prefix + " config");
+            default: throw new Problem(k.StartsWith("NATIVE") || k == "GPU" || k == "DATA_VOLUME" || k == "WINDOW_PASSWORD" ? "Change that with its own command (see claudecage help), not here." : k.StartsWith("PROXY") ? "Use: " + p.Prefix + " config PROXY socks5://127.0.0.1:1080" : "No setting called " + k + ". Run: " + p.Prefix + " config");
         }
         if (Running) { QuitApps(); Start(); }
     }
