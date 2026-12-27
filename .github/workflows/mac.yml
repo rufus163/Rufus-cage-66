@@ -1,13 +1,25 @@
 name: Mac
 # Builds the app and tests it on a real Mac. Only by hand or from the branch for it: Mac minutes cost ten times as much.
 on:
-  workflow_dispatch:
+  workflow_dispatch: { inputs: { only: { description: 'claude-check: test only that', required: false, default: '' } } }
   push: { branches: [ 'claude/mac-test' ] }
 concurrency: { group: 'mac-${{ github.ref }}', cancel-in-progress: true }
 permissions: { contents: read }
 
 jobs:
+  claude-check:
+    if: inputs.only == 'claude-check'
+    runs-on: macos-15
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - run: NO_OPEN=1 bash claude-check.sh /tmp/apps && NO_OPEN=1 bash claude-check.sh /tmp/apps
+      - run: |
+          cd "/tmp/apps/Claude Check.app/Contents/MacOS" && codesign -v ../.. && time ./ClaudeCheck --text && ./ClaudeCheck --text --full | cut -c1-300
+          ./ClaudeCheck --picture /tmp/s.png & p=$!; ( sleep 40; kill $p 2>/dev/null ) & wait $p || true
+          sips -Z 1300 -s format jpeg -s formatOptions 60 /tmp/s.png --out /tmp/s.jpg >/dev/null; echo "PICTURE $(base64 -i /tmp/s.jpg | tr -d '\n')"
   mac:
+    if: inputs.only != 'claude-check'
     runs-on: macos-15
     timeout-minutes: 10
     steps:
