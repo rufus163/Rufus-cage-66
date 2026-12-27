@@ -1,0 +1,3 @@
+# Sourced by the shells programs run their commands in (BASH_ENV): what Claude builds and calculates gets all of the processor
+# that the picture and the windows leave over. So it takes as long as before, and typing and scrolling stay smooth meanwhile.
+if [[ $- == *c* ]]; then read -ra _calm < /proc/$$/stat; [ "${_calm[18]:-10}" -ge 10 ] 2>/dev/null || renice -n 10 -p $$ >/dev/null 2>&1; unset _calm; fi

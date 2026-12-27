@@ -30,7 +30,7 @@ sheet() { ui 'exists sheet 1 of window 1' | grep -q true; }
 goto() { sleep 0.6; key g "command down, shift down"; sleep 0.9; ui "keystroke \"$1\"" >/dev/null; sleep 0.6; ui 'key code 36' >/dev/null; sleep 0.9; }
 
 native() {
-echo ask > $D/gate; rm -f ~/Downloads/report.pdf ~/Downloads/from-chrome.zip
+echo ask > $D/gate; rm -f ~/Downloads/report*.pdf ~/Downloads/from-chrome.zip
 mine=~/work-folder; mkdir -p $mine/src; echo 'print("one")' > $mine/src/main.py; echo 'SECRET=1' > $mine/.env; echo "# notes, in $HOME/x" > $mine/README.md; git -C $mine init -q
 open "$apps/Claude Cage Native.app"
 ok "asks whether this is your VPN" 'soon "shown \"Is this your VPN\""'; shot 01-ask
@@ -60,16 +60,25 @@ osascript -e 'set the clipboard to "plain"'
 echo "closed offline||||" > $D/state; ok "covered at once when the VPN goes" 'soon "shown Paused"'; shot 10-paused 0.3; echo "open|203.0.113.7|AS20473 US|" > $D/state; ok "goes on by itself" 'soon "! shown Paused"'; shot 11-back 0.5
 echo leak > $D/gate; echo "closed changed||||" > $D/state; ok "another place: checked again, and locked" 'soon "shown Locked"'; shot 12-locked; echo open > $D/gate; press "Check Again"; soon "! shown Locked && ! shown Checking"; shot 13-again 1
 from '{"notify":5,"app":"Claude","title":"Claude is done","text":"The report is ready."}'; sleep 0.5
+inside() { printf '%s\n' "$1" >> $D/linux; }; answered() { grep -q -- "$1" $D/linux.out; }
+menu File "Claude Works in All My Files"; soon sheet; shot 14-all; press "Let Claude" "sheet 1 of window 1"; ok "all your files, once you say so" 'soon "pgrep -x cage-files" && grep -q "^mac on" $D/calls'; sleep 1; side "My Mac"
+ok "a page for your files" 'soon "shown \"Claude works in your real files\""'; shot 14-mymac; inside $'write\twork-folder/src/main.py\tprint("direct")'; ok "Claude writes straight into them" "soon 'grep -q direct $mine/src/main.py'"; ok "and it is on the page" 'soon "ui \"get name of static text of every UI element of every row of table 1 of scroll area 2 of splitter group 1 of window 1\" | grep -q main.py"'; shot 14-changed 1
+side Claude; sleep 0.8; inside $'read\twork-folder/.env'; ok "a file with passwords is kept back" 'soon "answered refused.13"'; ok "and you are told" 'soon "shown \"was kept from Claude\""'; shot 14-kept 0.2; press Decide "splitter group 1 of window 1"; ok "on the page for it" 'soon "shown \"My Mac\""'; shot 14-decide
+side Claude; sleep 0.8
+from '{"dialog":5,"kind":"open","title":"Open","folder":true,"many":false,"kinds":[],"names":[],"at":""}'; soon sheet; goto $mine; press Choose "sheet 1 of window 1"; ok "a folder is used where it is, without a question" 'soon "heard \"home..me..work-folder\""'
+from '{"dialog":6,"kind":"save","title":"Save","folder":false,"many":false,"kinds":[],"names":["report.pdf"],"at":""}'; ok "a download goes to Downloads without asking, beside the older one" 'soon "heard \"home..me..Downloads..report (1).pdf\"" && ! sheet'
+inside $'write\tDownloads/report (1).pdf\t%PDF'; ok "and is there" "soon '[ -s ~/Downloads/report\ \(1\).pdf ]'"; ok "and the window says so" 'soon "shown \"is in your Downloads folder\""'; shot 14-saved 0.2; ok "marked as downloaded too" "xattr -p com.apple.quarantine ~/Downloads/report\ \(1\).pdf | grep -q Cage"
+menu File "Ask Where to Save"; from '{"dialog":7,"kind":"save","title":"Save","folder":false,"many":false,"kinds":[],"names":["other.pdf"],"at":""}'; ok "or asks, if you like that better" 'soon sheet'; press Cancel "sheet 1 of window 1"; menu File "Ask Where to Save"
 mkdir -p /tmp/up/claude-cage-9.9/app; echo 'echo "$CAGE_APP_PID" > /tmp/fake-cage/installed; echo Installing the new one' > /tmp/up/claude-cage-9.9/install.sh; touch /tmp/up/claude-cage-9.9/claudecage; sed 's/<string>1\.[0-9.]*</<string>9.9</' app/Info.plist > /tmp/up/claude-cage-9.9/app/Info.plist; (cd /tmp/up && ditto -ck --keepParent claude-cage-9.9 claude-cage-9.9.zip)
 was=$(pgrep -x ClaudeCageNative); (menu "Claude Cage Native" "Install Update…" &) ; sleep 1.5; goto /tmp/up/claude-cage-9.9.zip; shot 14-update-file 0.2; ui 'click (first button of window 1 whose name is "Install")' | grep -i error; sleep 1; shot 15-update; ui 'click (first button of window 1 whose name is "Install")' | grep -i error
 ok "an update runs its installer" "soon '[ \"\$(cat $D/installed)\" = \"$was\" ]'"; ok "and the app opens itself again" "T=60 soon 'n=\$(pgrep -x ClaudeCageNative) && [ \$n != $was ]'"; soon "shown \"Claude Cage is ready\""; shot 16-reopened
 mkdir -p /tmp/code; echo 'sleep 60; true' > /tmp/code/claudecage; bash /tmp/code/claudecage -p default claude & code=$!
 (key q "command down" &); ok "asks first when Claude Code is at work" 'soon "ui \"get value of every static text of window 1\" | grep -q \"still running in Terminal\""'; shot 17-quit 0.2; ui 'click (first button of window 1 whose name is "Cancel")' | grep -i error; kill $code; pkill -f "sleep 60"; pgrep -x ClaudeCageNative >/dev/null || echo "FAIL  Cancel"
-key q "command down"; ok "quitting ends it" 'soon "! pgrep -x ClaudeCageNative"'; ok "and stops the cage" "tail -2 $D/calls | grep -q '^stop'"; ok "and leaves nothing running" 'soon "! pgrep -f cage-sync && ! pgrep -f \"bash.*fake-cage\""'
+key q "command down"; ok "quitting ends it" 'soon "! pgrep -x ClaudeCageNative"'; ok "and stops the cage" "tail -2 $D/calls | grep -q '^stop'"; ok "and leaves nothing running" 'soon "! pgrep -x cage-files && ! pgrep -f cage-sync && ! pgrep -f \"bash.*fake-cage\""'
 }
 desktop() {
 P=ClaudeCage; echo open > $D/gate; : > $D/heard; open "$apps/Claude Cage.app"; ok "Claude Cage: ready page" 'soon "shown \"Claude Cage is ready\""'; shot 20-desktop-ready
-ok "folders are looked after here too" 'soon "pgrep -f \"cage-sync.*serve\""'
+ok "your files are brought in here too" 'soon "pgrep -x cage-files"'; ok "and folders are looked after" 'soon "pgrep -f \"cage-sync.*serve\""'
 press "Open Desktop"; shot 21-desktop 1.5; menu Desktop "Safety Page"; ok "back to the page" 'soon "shown \"Claude Cage is ready\""'; echo own > $D/gate; menu Desktop "Check Again"; ok "locked again" 'soon "shown Locked"'; shot 22-desktop-locked
 press "But That Is My VPN"; ok "a wrong no can be put right" 'soon "shown \"Claude Cage is ready\""'
 open "$apps/Claude Cage Native.app"; soon "shown \"Open in Claude Cage Native\""; P=ClaudeCageNative; ok "one app at a time: Native has it now" 'soon "shown \"Claude Cage is ready\""'; press Claude; sleep 1; P=ClaudeCage; ok "the desktop steps aside" 'soon "shown \"Open in Claude Cage Native\""'; shot 23-both

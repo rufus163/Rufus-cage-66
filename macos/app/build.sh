@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the two apps and the layer for your folders with Apple's own compiler.
+# Builds the two apps and the layer between your files and the cage with Apple's own compiler.
 #   build.sh /path/to/claudecage FOLDER      puts "Claude Cage.app" and "Claude Cage Native.app" into FOLDER
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -7,11 +7,12 @@ cli="$1"; to="$2"; tmp="$(mktemp -d)"; mkdir -p "$to" "$(dirname "$cli")/bin"
 esc="$(printf '%s' "$cli" | sed 's/&/\&amp;/g; s/</\&lt;/g')"
 
 xcrun clang -std=gnu11 -O2 -mmacosx-version-min=13.0 -framework CoreServices sync.c -o "$tmp/cage-sync" & sync=$!
+xcrun clang -std=gnu11 -O2 -mmacosx-version-min=13.0 -framework CoreFoundation -framework IOKit files.c -o "$tmp/cage-files" & files=$!
 xcrun clang -O2 -fobjc-arc -mmacosx-version-min=13.0 -framework Cocoa -framework WebKit -framework AVFoundation -framework CoreServices \
   -framework Network -framework UniformTypeIdentifiers -framework UserNotifications -framework ImageIO -framework QuartzCore main.m home.m native.m -o "$tmp/program"
-wait $sync
+wait $sync; wait $files
 seal() { codesign --force --sign - "$1" 2>"$tmp/said" || { cat "$tmp/said" >&2; return 1; }; }
-seal "$tmp/cage-sync"; mv "$tmp/cage-sync" "$(dirname "$cli")/bin/cage-sync"
+for f in cage-sync cage-files; do seal "$tmp/$f"; mv "$tmp/$f" "$(dirname "$cli")/bin/$f"; done
 
 make() {  # make NAME PROGRAM ICON ID STYLE SCHEME
   local app="$tmp/$1.app" out="$to/$1.app" was

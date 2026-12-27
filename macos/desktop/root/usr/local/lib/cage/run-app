@@ -8,6 +8,11 @@ flags=("--lang=${lang/_/-}" --force-webrtc-ip-handling-policy=disable_non_proxie
 if [ "${XDG_SESSION_TYPE:-}" = wayland ]; then flags+=(--ozone-platform=wayland --enable-wayland-ime --wayland-text-input-version=3)     # follows your fingers when scrolling
 elif [ "${GDK_SCALE:-1}" != 1 ]; then flags+=("--force-device-scale-factor=$GDK_SCALE"); fi
 
+# There is no graphics card in here, and without one Chrome's engine leaves out 3D (WebGL) altogether. Claude's 3D builds and
+# maps need it, and websites that look for robots take its absence for a sign of one. So the processor draws it, with Mesa,
+# and says so by its real name. Everything else is drawn as before.
+[ ! -e /usr/share/glvnd/egl_vendor.d/50_mesa.json ] || flags+=(--use-gl=angle --use-angle=gl-egl --ignore-gpu-blocklist --disable-gpu-compositing --disable-gpu-rasterization)
+
 # Use the browser's own sandbox wherever the kernel allows it, and only then go without
 unshare --user --map-root-user --pid --net --fork chroot / /bin/true 2>/dev/null || flags+=(--no-sandbox --test-type)
 
@@ -16,4 +21,5 @@ case "$name" in
   claude-desktop) flags+=(--password-store=gnome-libsecret) ;;          # keeps you signed in
   *) flags+=(--password-store=basic --no-first-run --no-default-browser-check) ;;
 esac
+export BASH_ENV=/usr/local/lib/cage/calm      # the commands it runs come after the windows
 exec "$app" "${flags[@]}" "$@"

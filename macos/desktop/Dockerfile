@@ -10,13 +10,15 @@ RUN rm -f /etc/apt/sources.list.d/*; \
       echo 'deb https://deb.debian.org/debian-security trixie-security main'; } > /etc/apt/sources.list; \
     printf 'Acquire::Retries "5";\n' > /etc/apt/apt.conf.d/80retries
 
-# --- keysync: keeps typed accents, smart quotes and emoji from being lost (see keysync/im-keysync.c) ---
-FROM base AS keysync
+# --- keysync: keeps typed accents, smart quotes and emoji from being lost (see keysync/im-keysync.c)
+# --- mac-files: this end of the pipe to your files (see macfiles/mac-files.c)
+FROM base AS tools
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       gcc libc6-dev pkg-config libgtk-3-dev
-COPY keysync/im-keysync.c /src/
-RUN gcc -shared -fPIC -O2 -Wall -Werror -o /src/im-keysync.so /src/im-keysync.c $(pkg-config --cflags --libs gtk+-3.0 x11)
+COPY keysync/im-keysync.c macfiles/mac-files.c /src/
+RUN gcc -shared -fPIC -O2 -Wall -Werror -o /src/im-keysync.so /src/im-keysync.c $(pkg-config --cflags --libs gtk+-3.0 x11) \
+ && gcc -static -pthread -O2 -Wall -Werror -Wno-misleading-indentation -o /src/mac-files /src/mac-files.c
 
 FROM base
 LABEL org.opencontainers.image.title="Claude Cage" \
@@ -45,8 +47,9 @@ RUN set -eux; \
       || DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends chromium; \
     apt-get clean; rm -rf /var/lib/apt/lists/*
 
-COPY --from=keysync /src/im-keysync.so /tmp/
+COPY --from=tools /src/im-keysync.so /tmp/
 COPY root/ /
+COPY --from=tools /src/mac-files /usr/local/lib/cage/
 RUN bash /usr/local/lib/cage/finish-image
 
 # ---- Picture ----

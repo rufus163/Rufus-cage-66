@@ -47,6 +47,7 @@ services:
       LANG: ${CAGE_LANG:-en_US.UTF-8}
       LC_ALL: ${CAGE_LANG:-en_US.UTF-8}
       TITLE: Desktop
+      SELKIES_FILE_MANAGER_PATH: /home/desk    # where the panel at the side of the window puts and finds files; see mac-files
       SELKIES_WAYLAND: "${WAYLAND:-true}"     # false: the older X11, if an app does not get along with it (claudecage config SMOOTH off)
       CUSTOM_USER: desktop
       PASSWORD: ${WINDOW_PASSWORD:?}
@@ -57,6 +58,7 @@ services:
     volumes:
       - data:/config
       - ${WORKSPACE:?}:/workspace
+      - ${DESK:?}:/home/desk
     shm_size: 2gb
     mem_limit: ${MEM_LIMIT:-0}
     stop_grace_period: 15s

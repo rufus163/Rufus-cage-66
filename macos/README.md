@@ -4,7 +4,7 @@ Claude Desktop, Claude Code and Chrome (with the Claude extension), sealed off o
 
 There are two apps, and both are installed. They show the same cage, with the same logins and files, so use whichever you like:
 
-- **Claude Cage Native** is only Claude, in an ordinary Mac window. File dialogs, notifications and downloads are the Mac's own, and Claude can work in folders anywhere on your Mac.
+- **Claude Cage Native** is only Claude, in an ordinary Mac window. File dialogs, notifications and downloads are the Mac's own, and Claude works in your files where they are, without seeing what they and your Mac say about you.
 - **Claude Cage** is a full Linux desktop in a window, where you can install and run other programs too.
 
 Only one of them can show the cage at a time; with both open, **Show It Here** switches.
@@ -28,7 +28,7 @@ bash install.sh
 
 It asks you to confirm your VPN's port and, if they are missing, to install Apple's command line tools. Everything else it fetches itself, through your VPN: a small container engine, Claude, Claude Code and Chrome. Then it tests the cage for leaks and puts both apps in your Applications folder (the one in your home folder if your account may not change the main one). No sudo. The download can go to the Trash afterwards; leave the hidden folder `~/.goldcage` alone, it holds everything. For a newer version, download its zip and choose **Install Update...** in the app's own menu, or run its `install.sh`. Your files, logins and apps stay.
 
-macOS cannot run containers by itself, which is what the engine is for: a small Linux machine on Apple's own virtualization, kept in `~/.goldcage`. It sees the shared folder and nothing else of yours. If you already have OrbStack, Docker Desktop or Colima, Claude Cage uses that instead.
+macOS cannot run containers by itself, which is what the engine is for: a small Linux machine on Apple's own virtualization, kept in `~/.goldcage`. Of your disk it sees the shared folder and nothing else. If you already have OrbStack, Docker Desktop or Colima, Claude Cage uses that instead.
 
 ## Use
 
@@ -42,31 +42,34 @@ From the inside, the check tries to get around your VPN, reach your network, rea
 - **Locked**: something did not pass. It is at the top of the list, with what to do. **Check Again** when it is fixed.
 - **Paused**: your VPN stopped answering while you were working. The cage is cut off, and goes on by itself when the VPN is back.
 
-If your VPN moves to another country or company, or turns out to be off, it locks and checks again. An open app looks at once when your Mac wakes up or changes networks; otherwise it is looked at every 25 seconds. So if your VPN app keeps its port open and lets traffic out directly when you switch it off, websites could see your own address for up to that long. A VPN app with a kill switch closes that gap. The cage's clock follows your VPN's location, unless you set it yourself.
+If your VPN moves to another country or company, or turns out to be off, it locks and checks again. An open app looks at once when your Mac wakes up or changes networks; otherwise the address is looked at every 25 seconds, and the country Cloudflare puts it in about every 100. So if your VPN app keeps its port open and lets traffic out directly when you switch it off, websites could see your own address for up to that long. A VPN app with a kill switch closes that gap. The cage's clock follows your VPN's location, unless you set it yourself.
 
 The websites asked are ipinfo.io, Cloudflare, Amazon, ipify.org and one in China, myip.ipip.net (and ipwho.is if ipinfo.io does not answer); the one in China finds VPN apps that send some sites around the VPN. They see your VPN's address like any site you visit. No check can see what you type, the accounts you sign in to, or what your VPN company records.
 
 ### Claude Cage Native
 
-The sidebar has Claude, Claude Code (which opens in your Mac's Terminal), a browser for signing in and looking things up, and your folders. Quitting stops the cage and frees its memory; **Quit and Keep Claude Running** (Option-Cmd-Q) does not.
+The sidebar has Claude, Claude Code (which opens in your Mac's Terminal), a browser for signing in and looking things up, and **My Mac**, with what Claude changed. Quitting stops the cage and frees its memory; **Quit and Keep Claude Running** (Option-Cmd-Q) does not.
 
-- **Files.** When Claude or the browser asks for a file, the Mac's own dialog opens, and only a copy of what you choose goes in. You can also copy files in Finder and press Cmd-V, or drop them on the window. Photos go in without the place they were taken; videos are not changed.
-- **Downloads** appear in your own Downloads folder, and macOS checks them before they open, as with ones from the web.
+- **Files.** Claude sees your files where they are and works in them directly. When it asks for a file or folder, the Mac's own dialog opens. You can also copy files in Finder and press Cmd-V, or drop them on the window.
+- **Downloads** go straight to your Downloads folder, and macOS checks programs among them before they open, as with ones from the web. **File > Ask Where to Save** asks each time instead. The browser's Save As always asks.
 - **Microphone:** off until you choose **Cage > Microphone**.
 
-#### Folders on your Mac
+#### Your files, and what Claude does not get to see
 
-**Open Folder...** lets Claude work in one of your own folders, wherever it is. Claude never touches the folder itself. It gets a copy in the cage, and a small program on your Mac carries changes across, both ways, usually within a second. What it does on the way:
+Your home folder and iCloud Drive are in the cage as `/home/me`. There is no copy and nothing to connect. A small program on your Mac stands in between: whenever something in the cage wants to look at, read or change a file, that program answers, and it leaves out what would say who you are:
 
-- **Passwords and keys stay with you.** `.env` files, private keys, password databases, and any file with something in it that looks like a key or token are not copied. **Kept From Claude** lists them, and lets you share one anyway.
-- **Git's own files stay with you**, as they hold your name, your e-mail address and the project's whole past. Claude cannot see the history or commit; you do that.
-- **Nothing that runs by itself comes back.** If Claude changes a file that your Mac or editor would run unasked, such as `.vscode/tasks.json` or a Git hook, it waits until you choose **Use Claude's Version**.
-- **Everything can be undone.** **What Claude Changed** lists each change; the versions from before are kept for 30 days, up to 4 GB. If Claude deletes a large part of a folder at once, you are asked before anything goes in yours.
-- **Claude does not learn where the folder is.** If your account name is written inside one of the files, the page of the folder says so.
+- **What macOS and your apps keep about you is not there at all:** the Library folder (with your Apple account, mail, messages and browser data), settings in names that start with a dot in your home folder, applications, photo and music libraries. Nor is your account name, the size of your disk, or the labels macOS puts on files.
+- **Passwords and keys are locked.** Claude sees that a `.env` file, a private key or a password database is there, but not what is in it. The same goes for text with a known kind of key in it, or with this Mac's serial number. The window tells you when Claude wanted one of them, and **My Mac > Kept From Claude** lets you share it.
+- **Git's own folder is locked** in projects you already have, as it holds your name, your e-mail address and the project's whole past. Share it there if Claude is to look at the history or commit.
+- **Photos do not say where they were taken.** Videos are not changed, and may.
+- **Nothing that runs by itself gets in.** If Claude changes a file that your Mac or editor would run unasked, such as `.vscode/tasks.json` or a Git hook, it works with its own version until you choose **Use Claude's Version**.
+- **Everything can be undone.** **My Mac > What Claude Changed** lists what it changed, created, moved or deleted. The versions from before are kept for 30 days, up to 20 GB, and those of the last three days in any case.
 
-What this cannot do: Claude reads the files it was given, and what it reads goes to Anthropic, as with any use of Claude. The check for keys knows many kinds, not all, and photos in the folder keep the place they were taken. So give it the folder it needs, not your whole Documents folder.
+What this cannot do: Claude reads what is in your other files, and what it reads goes to Anthropic, as with any use of Claude. If a document has your name or address in it, Claude can read that. The check for keys knows many kinds, not all. If you would rather decide folder by folder, switch **File > Claude Works in All My Files** off. **Open Folder...** then connects one at a time, with a copy for Claude that a program on your Mac keeps in step with yours.
 
-Folders with parts that belong to one system, such as `node_modules`, are kept separate on each side; run `npm install` on both.
+macOS asks once whether the app may use Desktop, Documents, Downloads and iCloud Drive, and again after an update. If you say no to one, Claude does not see that folder; System Settings > Privacy & Security > Files & Folders has the switches. Other disks and the folders of Dropbox, Google Drive or OneDrive are not in the cage; a file from there goes in as a copy when you choose it.
+
+Folders that belong to one system, such as `node_modules`, are separate: Claude has its own, so run `npm install` on both. Programs in the cage that watch a folder notice their own changes, not the ones you make on the Mac.
 
 ### Claude Cage, the desktop
 
@@ -80,10 +83,10 @@ Or stay in Terminal:
 
 | | |
 |---|---|
-| `claudecage claude` | Claude Code in your own Terminal, running inside the cage |
+| `claudecage claude` | Claude Code in your own Terminal, running inside the cage, in the folder you are in |
 | `claudecage check` | every check, and the lock |
 | `claudecage vpn` | the VPN you confirmed. `vpn forget "AS20473 US"` takes one back |
-| `claudecage sync add FOLDER` | let Claude work in a folder; also `list`, `log NAME`, `undo NAME ID`, `remove NAME` |
+| `claudecage mac off` | Claude sees only the shared folder and folders you connect with `sync add FOLDER`; `mac on` is the default |
 | `claudecage files` | your files, in Finder |
 | `claudecage apps` | the apps you added |
 | `claudecage update` | update Claude Desktop, Claude Code, Chrome and the apps you added |
@@ -94,7 +97,7 @@ Or stay in Terminal:
 
 ### Your files
 
-`/Users/Shared/cage` on the Mac is `/workspace` in the desktop. It is the only folder they share; folders you open in Claude Cage Native are copies in `Projects` there. The desktop's Desktop, Documents, Downloads and Pictures are inside it, so whatever you save there is in Finder at once, and the other way round. In the app: **Desktop > Show My Files in Finder**, or right-click its Dock icon. Drag the folder into Finder's sidebar to have it always at hand.
+`/Users/Shared/cage` on the Mac is `/workspace` in the desktop. It always works, also while no app is open, and folders connected one by one are copies in `Projects` there. While one of the apps is open, or Claude Code runs in your Terminal, the desktop's Desktop, Documents, Downloads and Pictures are your own; otherwise they are those in the shared folder. In the app: **Desktop > Show Shared Folder in Finder**, or right-click its Dock icon.
 
 In Claude Cage, the coloured bar at the left edge of the window opens a panel with buttons for the same. **Files > Upload Files** puts files on the desktop's Desktop, **Download Files** saves one, or a whole folder as a zip, where you say. **Clipboard > Upload Image** takes a picture from a file; Cmd-V then pastes it. A picture you copied on the Mac needs only Cmd-V.
 
@@ -117,8 +120,8 @@ Not kept: `/tmp`, changes to system settings in `/etc`, and databases of server 
 ## What is protected
 
 - **Internet address.** A separate gateway container holds the only network connection. Its firewall goes up before the desktop starts, is locked until every check has passed, and even then allows one destination: your proxy. The permission runs out by itself every 100 seconds and is renewed only while websites still see your VPN. If the tunnel or proxy fails, traffic stops. DNS goes through the proxy too, IPv6 is off, and Chrome's WebRTC cannot reveal another address.
-- **Your Mac.** Programs see a random machine ID, a neutral host name, US English and Los Angeles time. No serial numbers, Wi-Fi names, network addresses, account name or files.
-- **Your files.** The cage has the shared folder and copies of the folders you open for Claude, without the passwords and keys in them.
+- **Your Mac.** Programs see a random machine ID, a neutral host name, US English and Los Angeles time. No serial numbers, Wi-Fi names, network addresses or account name.
+- **Your files.** The cage never gets your disk. It gets answers from a program on your Mac, which leaves out what macOS and your apps keep about you, passwords and keys, and follows no link out of your home folder. The cage's end of that pipe is a container of its own that starts with full rights in the engine, puts the folder in place, gives the rights up, and has no network.
 - **Your network.** The desktop cannot reach your router, other devices, or anything running on the Mac.
 - **The window.** It has a random password and listens only on this Mac. The page in it cannot contact any other address, and it receives your clipboard only when you press Cmd-V. Files go through a macOS dialog that you answer, and macOS checks downloaded programs before they open, as with ones from the web.
 
@@ -128,7 +131,7 @@ With Claude Cage's own engine, every download goes through your proxy, and the e
 
 ## Speed
 
-Scrolling follows your fingers directly, and the picture keeps pace with your screen, up to 120 times a second. Programs run on the real processor (Apple silicon stays arm64), can use every core, and get memory when they need it. The built-in engine may use up to half of the Mac's memory, and gives it back when you stop the desktop; `claudecage tune` raises that to three quarters. There is no emulated graphics card, so web pages with heavy 3D are slow, and picture encoding uses the CPU while things move and next to nothing when they don't.
+Scrolling follows your fingers directly, and the picture keeps pace with your screen, up to 120 times a second. Programs run on the real processor (Apple silicon stays arm64), can use every core, and get memory when they need it. What Claude builds and calculates steps back for the picture, so typing and scrolling stay smooth meanwhile. The built-in engine may use up to half of the Mac's memory, and gives it back when you stop the desktop; `claudecage tune` raises that to three quarters. There is no graphics card in the cage; the processor draws 3D pages, such as Claude's 3D builds, so simple models are usable and very detailed ones are slow. And picture encoding uses the CPU while things move and next to nothing when they don't.
 
 ### Native commands (off until you turn them on)
 
@@ -142,6 +145,7 @@ Scrolling follows your fingers directly, and the picture keeps pace with your sc
 
 ## If something is wrong
 
+- **A website thinks you are a robot** ("Verify you are human" fails, or Cloudflare's Turnstile says 600010): Chrome in the cage is an ordinary Chrome; the one thing that differs from most computers is that 3D is drawn by the processor, and websites can see that. The other usual reason is the VPN's address, which many people share. Try another server, or one your VPN calls residential or dedicated. Stay signed in and keep the cookies; both help. While Claude steers the browser, such checks are meant to fail: do that step yourself.
 - **"Locked" although the VPN is on:** the top line of the list says what did not pass. With an app that has "rule" and "global" modes, choose global. You said No to your own VPN by mistake? **But That Is My VPN** puts it right.
 - **No internet inside:** `claudecage status` says whether the proxy answers. Changed ports? `claudecage config PROXY 7890`.
 - **Does not start:** `claudecage logs`. If the engine itself will not start, its log is `~/.goldcage/engine.log`.
@@ -157,7 +161,7 @@ Remove it with `claudecage uninstall`. Your shared folder is left alone.
 - The original's bridge gave Claude an unrestricted shell on the Mac and was on by default. Here it is sandboxed and off by default.
 - Chrome keeps its own sandbox. The window has a password.
 - Nothing goes online before the checks have passed.
-- Claude Cage Native, without a Linux desktop, and the layer that lets Claude work in your own folders.
+- Claude Cage Native, without a Linux desktop, and the layer that lets Claude work in your own files.
 - Native apps replace the browser tab, and the lighter desktop uses about 230 MB instead of 600 MB when idle.
 - Not included: wallpapers, and the option that forges the serial numbers of another PC maker. There is no need to forge any: the Mac's own serial numbers never reach the desktop, and the made-up ones of the engine's Linux are hidden.
 
