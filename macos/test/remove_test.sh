@@ -5,6 +5,7 @@ set -uo pipefail
 [ "${GITHUB_ACTIONS:-}" = true ] || { echo "Only for the test machine." >&2; exit 2; }
 cd "$(dirname "$0")/.."; here="$PWD"; bad=0; R=~/.goldcage; S=/Users/Shared/cage; L=~/Library
 ok() { if eval "$2" >/dev/null 2>&1; then echo "PASS  $1"; else echo "FAIL  $1"; bad=1; fi; }
+traces() { find $L ${TMPDIR:-/tmp} "$(getconf DARWIN_USER_CACHE_DIR)" -maxdepth 3 \( -name "*local.goldcage*" -o -name "ClaudeCage*" -o -name "claudecage-*" -o -name "NSIRD_Claude Cage*" \) 2>/dev/null; }
 app() { mkdir -p "$1/Contents/MacOS"; defaults write "$1/Contents/Info" CFBundleIdentifier "$2"; }
 
 # as it was with 1.5, and next to it what only looks like it
@@ -41,7 +42,7 @@ ok "both apps are gone" '[ ! -e "/Applications/Claude Cage.app" ] && [ ! -e "/Ap
 ok "its folder is gone" '[ ! -e $R ]'; ok "the engine was stopped first" 'grep -q "^stop --force" /tmp/colima-calls'
 ok "nothing of it runs any more" '! pgrep -x cage-sync && ! pgrep -x ClaudeCageNative && ! pgrep -f engine/bin/limactl'
 ok "no command, no start-up item" '[ ! -L ~/.local/bin/claudecage ] && [ ! -L /opt/homebrew/bin/claudecage ] && [ ! -L /usr/local/bin/claudecage ] && ! ls $L/LaunchAgents/local.goldcage*'
-sleep 1; ok "no settings, caches or reports" '! find $L ${TMPDIR:-/tmp} -maxdepth 3 \( -name "*local.goldcage*" -o -name "ClaudeCage*" -o -name "claudecage-*" \) 2>/dev/null | grep .'; find $L ${TMPDIR:-/tmp} -maxdepth 3 \( -name "*local.goldcage*" -o -name "ClaudeCage*" -o -name "claudecage-*" \) 2>/dev/null
+sleep 1; ok "no settings, caches or reports" '! traces | grep .'; traces
 ok "the shared folder is in the Trash, whole" '[ ! -e $S ] && [ "$(cat ~/.Trash/cage/Desktop/note.txt)" = old ] && [ -f "$HOME/.Trash/cage/Projects/a b/x.py" ]'; ls -la ~/.Trash | head
 ok "your files are as they were" '[ "$(cat ~/mine/work.txt)" = work ] && [ -f ~/mine/.env ]'
 ok "other apps and settings too" '[ -d ~/Applications/GoldCage.app ] && [ -d /Applications/Claude.app ] && [ -f /usr/local/bin/goldcage ] && [ -L ~/.local/bin/goldcage ] && [ "$(defaults read local.other.app a)" = b ] && [ -f $L/LaunchAgents/local.other.plist ]'

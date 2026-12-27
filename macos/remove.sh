@@ -48,6 +48,10 @@ main() {
     for f in "$HOME/Library"/{"Preferences/$id.plist","Caches/$id","WebKit/$id","HTTPStorages/$id","HTTPStorages/$id.binarycookies","Cookies/$id.binarycookies","Application Support/$id","Saved Application State/$id.savedState"} "$HOME/Library/Preferences/ByHost/$id".*.plist; do ! there "$f" || left+=("$f"); done
   done
   for f in "$HOME"/Library/Logs/DiagnosticReports/{ClaudeCage,GoldCage,cage-files,cage-sync}*.ips "${TMPDIR:-/tmp}"/claudecage-*.command; do left+=("$f"); done
+  for id in DARWIN_USER_TEMP_DIR DARWIN_USER_CACHE_DIR; do      # what macOS and its web view keep for the app, and files on their way in
+    w="$(getconf $id 2>/dev/null)"; [ -d "$w" ] || continue
+    for f in "${w%/}"/{,*+}local.goldcage.{app,native} "${w%/}/TemporaryItems/NSIRD_Claude Cage"*; do ! there "$f" || left+=("$f"); done
+  done
   # the folder it shares with the cage: the one it made itself goes, one you chose stays
   while IFS= read -r w; do
     [ -n "$w" ] && [ -d "$w" ] || continue
@@ -73,7 +77,7 @@ EOF
   for a in ${apps[@]+"${apps[@]}"}; do say "  - $(short "$a")"; done
   [ ! -d "$root" ] || say "  - $(short "$root") ($(size "$root")): the engine, Claude and Chrome in it, and with them your login, chats of Claude Code, bookmarks, and apps you added"
   [ -z "$boxes$nets$vols$images" ] || say "  - its containers, images and data in $(docker info --format '{{.OperatingSystem}}' 2>/dev/null): $(printf '%s ' $vols $images)"
-  [ "$kept" = 0 ] || say "  - $kept older versions of your files, kept for undo. Need one? Say no now, and get it back in the app first, under My Mac > What Claude Changed"
+  [ "$kept" = 0 ] || say "  - the older versions of your files, kept for undo ($kept). Need one? Say no now, and get it back in the app first, under My Mac > What Claude Changed"
   n=$((${#links[@]} + ${#agents[@]} + ${#left[@]})); [ $n = 0 ] || say "  - its Terminal command, start-up items, settings and the permissions you gave it"
   for w in ${trash[@]+"${trash[@]}"}; do
     [ "$w" != "${trash[0]}" ] || { say; say "This goes to the Trash, so you can still get things out of it:"; }
