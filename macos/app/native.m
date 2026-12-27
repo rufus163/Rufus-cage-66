@@ -34,6 +34,7 @@ static NSString *const kMac = @"My Mac";              // the page for your files
   project = p; changes = c ?: @[]; NSString *t = text(p[@"trouble"]); name.stringValue = text(p[@"project"]); path.stringValue = [text(p[@"path"]) stringByAbbreviatingWithTildeInPath]; NSUInteger held = list(p[@"held"]).count; question.hidden = YES; state.textColor = NSColor.labelColor; direct = [p[@"direct"] isEqual:@YES]; leave.hidden = direct; if (direct) path.stringValue = @"Your home folder, without what macOS and your apps keep about you";
   if ([t hasPrefix:@"delete"]) { state.stringValue = [NSString stringWithFormat:@"Claude deleted %@ of these files. Delete them in your folder too? Until you say so, yours stay.", [t componentsSeparatedByString:@"\t"].lastObject]; question.hidden = NO; yes.title = @"Delete Them Here Too"; yes.identifier = @"delete-yes"; no.title = @"Keep Mine"; no.identifier = @"delete-no"; state.textColor = NSColor.systemOrangeColor; }
   else if ([t isEqual:@"missing"]) { state.stringValue = @"Your folder is not where it was. If it is on another disk, connect it. Nothing is changed until it is back."; state.textColor = NSColor.systemOrangeColor; }
+  else if ([t isEqual:@"away"]) { state.stringValue = @"Connecting\u2026 If this stays, Cage > Show Log says why. Until then Claude gets copies of the files you choose."; state.textColor = NSColor.systemOrangeColor; }
   else if ([t isEqual:@"copy"]) { state.stringValue = @"Claude\u2019s copy is gone. Your own folder was not touched."; question.hidden = NO; yes.title = @"Disconnect\u2026"; yes.identifier = @"remove"; no.title = @"Give Claude a New Copy"; no.identifier = @"copy-again"; state.textColor = NSColor.systemOrangeColor; }
   else if (direct) state.stringValue = [NSString stringWithFormat:@"Claude works in your real files, on this Mac and in iCloud Drive. What it changes or deletes can be undone for 30 days.%@", held ? @"\nSome files Claude looked for were kept from it, because they may hold passwords or keys." : @""];
   else state.stringValue = [NSString stringWithFormat:@"Up to date. Claude has a copy of %@ files%@", [NSNumberFormatter localizedStringFromNumber:p[@"files"] ?: @0 numberStyle:NSNumberFormatterDecimalStyle], held ? [NSString stringWithFormat:@"; %lu stay with you.", (unsigned long)held] : @"."];
@@ -147,7 +148,7 @@ static NSString *const kMac = @"My Mac";              // the page for your files
 
 - (void)go:(NSString *)key {
   self.key = key; BOOL p = [key hasPrefix:@"p:"]; self.folderPage.hidden = !p; self.stage.hidden = p; self.wanted = [key isEqual:@"claude"];
-  if (p) { NSString *n = [key substringFromIndex:2]; [self.folderPage show:self.projects[n] ?: @{} changes:self.changes[n]]; [self askLog:n]; }
+  if (p) { NSString *n = [key substringFromIndex:2]; [self.folderPage show:[self page:n] changes:self.changes[n]]; [self askLog:n]; }
   else { if (!self.wanted && self.unlocked && !self.aside && !self.home.ready) [self.home open:self.last ?: @{}]; [self reveal:self.wanted]; if (self.wanted && self.unlocked && !self.web) [self load]; }
   self.window.title = p ? [key substringFromIndex:2] : self.wanted ? @"Claude" : @"Claude Cage"; [self mark];
 }
@@ -168,21 +169,23 @@ static NSString *const kMac = @"My Mac";              // the page for your files
 // ---------- your folders ----------
 - (void)synced:(NSDictionary *)d {
   NSString *n = text(d[@"project"]);
-  if (d[@"files"]) { self.projects[n] = d; [self list]; if ([self.key isEqual:[@"p:" stringByAppendingString:n]]) [self.folderPage show:d changes:self.changes[n]]; }
-  else if (d[@"log"]) { n = text(d[@"log"]); self.changes[n] = list(d[@"changes"]); if ([self.key isEqual:[@"p:" stringByAppendingString:n]]) [self.folderPage show:self.projects[n] ?: @{} changes:self.changes[n]]; }
+  if (d[@"files"]) { self.projects[n] = d; [self list]; if ([self.key isEqual:[@"p:" stringByAppendingString:n]]) [self.folderPage show:[self page:n] changes:self.changes[n]]; }
+  else if (d[@"log"]) { n = text(d[@"log"]); self.changes[n] = list(d[@"changes"]); if ([self.key isEqual:[@"p:" stringByAppendingString:n]]) [self.folderPage show:[self page:n] changes:self.changes[n]]; }
   else if (d[@"mentions"]) { if (!self.folderPage.named) self.folderPage.named = [NSMutableDictionary dictionary]; NSMutableOrderedSet *s = self.folderPage.named[n]; if (!s) s = self.folderPage.named[n] = [NSMutableOrderedSet orderedSet]; if (s.count < 5000) [s addObject:text(d[@"mentions"])]; }
   else if (d[@"change"]) { if ([self.key isEqual:[@"p:" stringByAppendingString:n]]) { [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(askLog:) object:n]; [self performSelector:@selector(askLog:) withObject:n afterDelay:0.3]; } }
   else if (d[@"added"]) { void (^a)(NSString *, NSString *) = self.added; self.added = nil; if (a) a(text(d[@"added"]), nil); }
   else if (d[@"removed"]) { [self.projects removeObjectForKey:text(d[@"removed"])]; [self list]; if ([self.key isEqual:[@"p:" stringByAppendingString:text(d[@"removed"])]]) [self go:@"home"]; }
   else if (d[@"error"]) { void (^a)(NSString *, NSString *) = self.added; self.added = nil; if (a) a(nil, text(d[@"error"])); else alert(self.window, @"That did not work", text(d[@"error"])); }
 }
+- (NSDictionary *)page:(NSString *)n { NSDictionary *p = self.projects[n] ?: @{}; if (![n isEqual:kMac] || self.direct) return p; NSMutableDictionary *m = [p mutableCopy]; m[@"trouble"] = @"away"; return m; }
 - (Talk *)keeper:(NSString *)n { return [self.projects[n][@"direct"] isEqual:@YES] ? self.files : self.sync; }
 - (void)filed:(NSDictionary *)d {
   if (d[@"switched"] && ![self.info[@"files"] isEqual:@"on"]) { [self.projects removeObjectForKey:kMac]; if ([self.key isEqual:[@"p:" stringByAppendingString:kMac]]) [self go:@"home"]; }
   if (d[@"switched"]) { [self list]; return; }
   if (d[@"files"]) { NSArray *was = list(self.projects[kMac][@"held"]), *now = list(d[@"held"]); if (self.projects[kMac] && now.count > was.count) [self keptBack:now.lastObject more:now.count - was.count - 1]; }
   if (d[@"files"] || d[@"log"] || d[@"change"] || d[@"error"]) { [self synced:d]; return; }
-  [super filed:d]; NSString *p = text(d[@"saved"]); if (p.length && self.shown) [self tip:[NSString stringWithFormat:@"\u201c%@\u201d is in your Downloads folder", p.lastPathComponent] button:@"Show in Finder" then:^{ [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[ [NSURL fileURLWithPath:p] ]]; }];
+  [super filed:d]; if (d[@"mounted"] && [self.key isEqual:[@"p:" stringByAppendingString:kMac]]) [self.folderPage show:[self page:kMac] changes:self.changes[kMac]];
+  NSString *p = text(d[@"saved"]); if (p.length && self.shown) [self tip:[NSString stringWithFormat:@"\u201c%@\u201d is in your Downloads folder", p.lastPathComponent] button:@"Show in Finder" then:^{ [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[ [NSURL fileURLWithPath:p] ]]; }];
 }
 - (void)keptBack:(NSDictionary *)h more:(NSUInteger)n {      // once in a while at most: a search looks into many files
   double t = NSDate.date.timeIntervalSince1970; if (![h isKindOfClass:NSDictionary.class] || t - self.heldAt < 60) return; self.heldAt = t; BOOL its = [h[@"claude"] isEqual:@YES]; NSString *f = [NSString stringWithFormat:@"\u201c%@\u201d", text(h[@"file"]).lastPathComponent];

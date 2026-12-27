@@ -525,7 +525,7 @@ cmd_mac() {
       [ -x "$s" ] || die "This part is missing. It is built together with the app: get Apple's command line tools (xcode-select --install), then run the installer again."
       b="$(box)"; i="$(docker inspect -f '{{.State.Pid}} {{.Image}}' "$b")" && u="$(docker exec "$b" id -u abc) $(docker exec "$b" id -g abc)" || exit 1
       # the first of two windows to come has it; only then is what an earlier one left cleared away
-      exec "$s" "$P/mac" ${u% *} ${u#* } /bin/bash -c 'docker rm -f "$1" >/dev/null 2>&1; exec docker run -i --rm --name "$1" --log-driver none --network none --pid host --privileged --read-only --entrypoint /usr/local/lib/cage/mac-files "$3" "$2"' _ "$n" "${i% *}" "${i#* }" ;;
+      exec "$s" "$P/mac" ${u% *} ${u#* } /bin/bash -c 'docker rm -f "$1" >/dev/null 2>&1; exec docker run -i --rm --name "$1" --log-driver none --network none --pid host --privileged --read-only --entrypoint /usr/local/lib/cage/mac-files "$3" "$2"' _ "$n" "${i% *}" "${i#* }" 2> "$P/mac.log" ;;
     *) say "$(files_on && echo "on: Claude works in your files, without what says who you are" || echo "off: Claude sees only the shared folder, and folders you connect")" ;;
   esac
 }
@@ -780,7 +780,7 @@ case "$cmd" in
   remove-profile) remove_profile ;;
   app-info) cmd_app_info ;;
   docker) docker "$@" ;;
-  logs) need_setup; dc logs --tail 100 ;;
+  logs) need_setup; [ ! -s "$P/mac.log" ] || { say "Your files:"; cat "$P/mac.log"; say; }; dc logs --tail 100 ;;
   uninstall) cmd_uninstall ;;
   help|-h|--help) usage ;;
   *) usage; exit 2 ;;

@@ -31,7 +31,6 @@ static NSNotificationName const kShowing = @"local.goldcage.showing";
 @interface Cage ()
 @property (copy) NSString *asked;                    // the network waiting for your answer
 @property (strong) NSMutableDictionary<NSNumber *, void (^)(NSString *)> *asking;      // files whose place in the cage was asked for
-@property BOOL told;                                 // what macOS keeps from Claude
 @property BOOL offline, resting, leaving;            // no VPN at the start; no VPN for a moment; closing for an update
 @end
 
@@ -200,8 +199,9 @@ static NSNotificationName const kShowing = @"local.goldcage.showing";
   if (d[@"mounted"]) self.direct = YES;
   else if ([d[@"where"] isKindOfClass:NSNumber.class]) [self place:d];
   else if (d[@"saved"]) [NSDistributedNotificationCenter.defaultCenter postNotificationName:@"com.apple.DownloadFileFinished" object:text(d[@"saved"])];      // the Downloads folder in the Dock bounces
-  else if (list(d[@"blocked"]).count && !self.told) {
-    self.told = YES; NSAlert *a = [NSAlert new]; a.messageText = [NSString stringWithFormat:@"macOS keeps %@ from Claude", [NSListFormatter localizedStringByJoiningStrings:list(d[@"blocked"])]];
+  else if (d[@"blocked"] && ![([NSUserDefaults.standardUserDefaults arrayForKey:@"Blocked"] ?: @[]) isEqual:list(d[@"blocked"])]) {      // said once, not at every start
+    [NSUserDefaults.standardUserDefaults setObject:list(d[@"blocked"]) forKey:@"Blocked"]; if (!list(d[@"blocked"]).count) return;
+    NSAlert *a = [NSAlert new]; a.messageText = [NSString stringWithFormat:@"macOS keeps %@ from Claude", [NSListFormatter localizedStringByJoiningStrings:list(d[@"blocked"])]];
     a.informativeText = @"Turn it on for this app in System Settings, under Privacy & Security > Files & Folders. Everything else works."; [a addButtonWithTitle:@"Open System Settings"]; [a addButtonWithTitle:@"Not Now"];
     [a beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse r) { if (r == NSAlertFirstButtonReturn) [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders"]]; }];
   }
