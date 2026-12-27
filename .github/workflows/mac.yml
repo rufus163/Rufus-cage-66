@@ -19,7 +19,7 @@ jobs:
       - name: Judge made-up Macs, then this one
         run: |
           cd "/tmp/out/Claude Check.app/Contents/MacOS" && lipo -archs ClaudeCheck && ./ClaudeCheck --test
-          for i in $(seq 60); do [ -e /tmp/claude.done ] && break; sleep 1; done; tail -2 /tmp/claude.log; open -a Claude || true; sleep 8
+          for i in $(seq 60); do [ -e /tmp/claude.done ] && break; sleep 1; done; tail -2 /tmp/claude.log; xattr -dr com.apple.quarantine /Applications/Claude.app; (open -a Claude &) ; sleep 8      # nobody here to answer the question about a download
           time ./ClaudeCheck --text --full; lsof -nP -iTCP -sTCP:ESTABLISHED -iUDP -a -c Claude -F cn | head -12 || true
       - name: IPv6 off with the command that the app gives
         run: |
