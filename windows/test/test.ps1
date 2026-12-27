@@ -45,6 +45,15 @@ $mine = "$env:USERPROFILE\work"; New-Item -ItemType Directory -Force "$mine\src"
 $t = In 'cat /workspace/Projects/work/src/a.py; ls -A /workspace/Projects/work; echo two > /workspace/Projects/work/src/a.py'; Ok 'Claude has a copy, without the passwords' ($t -match 'one' -and $t -notmatch '\.env') $t
 $null = Cage sync sync; Ok 'what Claude changes arrives' ((Get-Content "$mine\src\a.py") -eq 'two') ''
 
+Write-Host "`nAll your files"
+Set-Content "$mine\src\b.py" 'mine'; Push-Location "$mine\src"; $w = [Diagnostics.Stopwatch]::StartNew(); $t = Cage shell bash -c 'pwd; cat b.py; echo direct > b.py; echo new > c.py; mount | grep " /home/me "'; Ok "a terminal starts in the folder you are in, with the real files ($([int]$w.ElapsedMilliseconds) ms)" ($t -match '(?m)^/home/me/work/src\s*$' -and $t -match 'mine') $t; Pop-Location
+Ok 'what Claude writes is in the file itself' ((Get-Content "$mine\src\b.py") -eq 'direct' -and (Get-Content "$mine\src\c.py") -eq 'new') ''; Ok 'through the filter, and nothing else' ($t -match 'fuse' -and $t -notmatch '9p|drvfs|virtiofs') $t
+$t = In 'cat /home/me/work/.env; ls -A /home/me | tr "\n" " "; ls -d /home/me/AppData /home/me/.ssh /home/me/NTUSER.DAT; grep -rl . /home/me/work/.env; mv /home/me/work/.env /home/me/work/env.txt; cat /home/me/work/env.txt'; Ok 'passwords are kept back, however it is asked' ($t -notmatch 'KEY=1' -and $t -match 'Permission denied') $t
+Ok 'what Windows keeps about you is not there at all' ($t -match 'Desktop' -and ([regex]::Matches($t, 'cannot access')).Count -ge 3 -and $t -notmatch '(?m)^[^:]*AppData ') $t; Ok 'and your file is where it was' ((Get-Content "$mine\.env") -eq 'KEY=1') ''
+$t = In 'cd /home/me/work && s=$(date +%s%N) && git init -q r && cd r && git config user.email a@b && git config user.name x && for i in $(seq 500); do echo $i > f$i; done && git add -A && git commit -qm one && git status --short | wc -l; e=$(date +%s%N); dd if=/dev/zero of=/home/me/work/big bs=1M count=200 2>&1 | tail -1; echo "$(( (e - s) / 1000000 )) ms for 500 files and git"; rm /home/me/work/big; stat -c "%U %a" f1'; Write-Host "        $t"; Ok 'git works in them' ($t -match '(?m)^0\s*$' -and (Test-Path "$mine\r\f500")) $t
+$t = In 'safety-check'; Ok 'the safety check in the cage knows the filter' ($rc -eq 0 -and $t -match 'come through the filter on your PC') $t
+$null = Cage pc off; $t = In 'ls -A /home/me | wc -l'; Ok 'turned off: your files are gone from the cage' ($t -match '^0') $t; $null = Cage check; Ok 'and the check passes without them' ($rc -eq 0) ''; $null = Cage pc on
+
 Write-Host "`nTerminal words"
 $t = Cage shell printf '%s|' 'a b' 'say "hi"' 'back\slash\' '$HOME' "it's"; Ok 'arguments arrive unchanged' ($t -eq 'a b|say "hi"|back\slash\|$HOME|it''s|') $t
 
@@ -87,7 +96,8 @@ $app = Start-Process "$home_\app\Claude Cage Native.exe" -PassThru; $ready = Pre
 $t = Root 'su abc -s /bin/bash -c "XDG_RUNTIME_DIR=/config/.XDG WAYLAND_DISPLAY=wayland-0 /usr/local/lib/cage/windows" 2>&1 | head -5; ls /config/.XDG/cage-app; pgrep -fc claude-desktop'; $t; Ok 'the panel stays away' ($t -match '(?m)^/config/.XDG/cage-app') $t
 $w = [Diagnostics.Stopwatch]::StartNew(); $null = In 'echo three > /workspace/Projects/work/src/a.py; mkdir -p /workspace/Projects/work/.vscode; echo {} > /workspace/Projects/work/.vscode/tasks.json'; $from = $w.ElapsedMilliseconds; while ($w.ElapsedMilliseconds -lt 15000 -and (Get-Content "$mine\src\a.py") -ne 'three') { Start-Sleep -Milliseconds 20 }
 Ok "a change made in the cage is in your folder $($w.ElapsedMilliseconds - $from) ms after its command has ended" ((Get-Content "$mine\src\a.py") -eq 'three') ''; Ok 'but not one that Windows would run' (-not (Test-Path "$mine\.vscode\tasks.json")) ''
-$null = Press 'work' 5; Start-Sleep 2; Shot 'native-2'; $null = $app.CloseMainWindow(); Ok 'closing it stops the cage' ($app.WaitForExit(60000) -and (Cage status) -notmatch '^running') ''; $t = Cage start; Ok 'and it starts again, checked' ($rc -eq 0 -and (Cage status) -match 'open, through your VPN') $t
+$w.Restart(); $null = In 'echo four > /home/me/work/src/d.py'; Ok "with the window open, your real files are there, $($w.ElapsedMilliseconds) ms" ((Get-Content "$mine\src\d.py") -eq 'four') ''
+$null = Press 'My PC' 5; Start-Sleep 3; Shot 'native-3'; $null = Press 'work' 5; Start-Sleep 2; Shot 'native-2'; $null = $app.CloseMainWindow(); Ok 'closing it stops the cage' ($app.WaitForExit(60000) -and (Cage status) -notmatch '^running') ''; $t = Cage start; Ok 'and it starts again, checked' ($rc -eq 0 -and (Cage status) -match 'open, through your VPN') $t
 $null = Cage sync remove work; Ok 'disconnected' ($rc -eq 0 -and (Get-Content "$mine\src\a.py") -eq 'three') ''
 
 Write-Host "`nNative commands"

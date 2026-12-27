@@ -207,11 +207,11 @@ def windows_own_ways(c, h):
     c.mkdir("Documents/a"); c.create("Documents/a/x", b"x"); n, fh = c.open("Documents/a/x"); threading.Timer(0.1, lambda: c.p.poll()).start(); c.shut(n, fh); c.mv("Documents/a", "Documents/b"); assert (h / "Documents/b/x").read_text() == "x"
 @windows
 def other_folders(c, h):
-    away = h.parent.parent / "Data/Projects"; write(away / "p.txt", "p"); write(away / ".env", "K=1"); r = c.place(away); assert r["placed"] == "/home/me/Projects", r; assert "Projects" in c.ls() and c.read("Projects/p.txt") == b"p"; no(c.read, "Projects/.env", why=errno.EACCES)
+    top = Path(tempfile.mkdtemp(prefix="files-", dir="C:/")); away = top / "Projects"; write(away / "p.txt", "p"); write(away / ".env", "K=1"); r = c.place(away); assert r["placed"] == "/home/me/Projects", r; assert "Projects" in c.ls() and c.read("Projects/p.txt") == b"p"; no(c.read, "Projects/.env", why=errno.EACCES)
     c.write("Projects/p.txt", b"q"); c.create("Projects/n.txt", b"n"); assert (away / "p.txt").read_text() == "q" and (away / "n.txt").read_text() == "n"; c.mv("Projects/n.txt", "Desktop/n.txt"); assert (h / "Desktop/n.txt").read_text() == "n" and not (away / "n.txt").exists(); assert c.where(away / "p.txt") == "/home/me/Projects/p.txt"
     no(c.rmdir, "Projects"); no(c.mv, "Projects", "Desktop/x"); c.rm("Projects/p.txt"); x = c.changes()[0]; c.cmd("undo", str(x["id"])); c.until(lambda: (away / "p.txt").exists()); assert c.place(away)["placed"] == "/home/me/Projects"
     for bad in (h / "AppData", h / "AppData/Roaming", h, h.parent, h.parent / "other", Path("C:/Windows"), Path("C:/"), Path("C:/Program Files"), h / "nothing"): assert c.place(bad)["placed"] is None, bad
-    c.cmd("unplace", "Projects"); c.until(lambda: not c.said("places")[-1]["places"]); assert not c.exists("Projects") and (away / "p.txt").exists()
+    c.cmd("unplace", "Projects"); c.until(lambda: not c.said("places")[-1]["places"]); assert not c.exists("Projects") and (away / "p.txt").exists(); shutil.rmtree(top, ignore_errors=True)
 @case
 def photos(c, h):
     b = PHOTO.read_bytes(); write(h / "Pictures/p.jpg", b); write(h / "Pictures/p.dat", b); d = c.read("Pictures/p.jpg"); assert len(d) == len(b) and d != b and c.read("Pictures/p.dat") == d
@@ -244,7 +244,7 @@ def how_fast(c, h):
     d = h / "Documents/many"; d.mkdir()
     for i in range(1500): (d / f"f{i}.txt").write_text(f"line {i}\n" * 40)
     def timed(f, n): t = time.perf_counter(); f(); return (time.perf_counter() - t) / n * 1e6
-    up = c.node("Documents/many"); print(f"      a name looked up {timed(lambda: [c.look(f'f{i}.txt', up) for i in range(1500)], 1500):.0f} us; not there {timed(lambda: [no(c.look, f'g{i}', up) for i in range(1500)], 1500):.0f} us; opened, read and closed {timed(lambda: [c.read(f'Documents/many/f{i}.txt') for i in range(500)], 500):.0f} us; and again {timed(lambda: [c.read(f'Documents/many/f{i}.txt') for i in range(500)], 500):.0f} us; listed {timed(lambda: c.ls('Documents/many'), 1500):.1f} us a name")
+    up = c.node("Documents/many"); print(f"      a question that needs no disk {timed(lambda: [no(c.ask, 20, 1, bytes(16)) for i in range(1500)], 1500):.0f} us; a name looked up {timed(lambda: [c.look(f'f{i}.txt', up) for i in range(1500)], 1500):.0f} us; not there {timed(lambda: [no(c.look, f'g{i}', up) for i in range(1500)], 1500):.0f} us; opened, read and closed {timed(lambda: [c.read(f'Documents/many/f{i}.txt') for i in range(500)], 500):.0f} us; and again {timed(lambda: [c.read(f'Documents/many/f{i}.txt') for i in range(500)], 500):.0f} us; listed {timed(lambda: c.ls('Documents/many'), 1500):.1f} us a name")
     c.create("Documents/big", b"x" * (1 << 20)); n, fh = c.open("Documents/big", 2); mb = b"y" * (1 << 20)
     print(f"      writes {200 / (timed(lambda: [c.ask(16, n, struct.pack('<QQIIQII', fh, i << 20, 1 << 20, 0, 0, 1, 0) + mb) for i in range(200)], 1) / 1e6):.0f} MB/s, reads {200 / (timed(lambda: [c.ask(15, n, struct.pack('<QQIIQII', fh, i << 20, 1 << 20, 0, 0, 0, 0)) for i in range(200)], 1) / 1e6):.0f} MB/s (with this test's own share)"); c.shut(n, fh)
 
