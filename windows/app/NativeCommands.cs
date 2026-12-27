@@ -117,7 +117,7 @@ static partial class Goldcage {
         Doors.Again();      // it uses up one of the networks, see Network.cs
         var ids = Identifiers(); if (ids.Count == 0) { Ui.Say("  FAIL  could not read this PC's own identifiers to compare with"); return false; }
         using (var to = new System.IO.Pipes.AnonymousPipeServerStream(System.IO.Pipes.PipeDirection.Out, HandleInheritability.Inheritable)) using (var from = new System.IO.Pipes.AnonymousPipeServerStream(System.IO.Pipes.PipeDirection.In, HandleInheritability.Inheritable))
-        using (var x = Session.Start(Run.Quote(new[] { System.Reflection.Assembly.GetExecutingAssembly().Location, "-p", p.Name, "native-test" }), to.ClientSafePipeHandle, from.ClientSafePipeHandle, from.ClientSafePipeHandle)) {
+        using (var x = Session.Start(Run.Quote(new[] { Place.Command, "-p", p.Name, "native-test" }), to.ClientSafePipeHandle, from.ClientSafePipeHandle, from.ClientSafePipeHandle)) {
             to.DisposeLocalCopyOfClientHandle(); from.DisposeLocalCopyOfClientHandle();
             var b = Encoding.UTF8.GetBytes(string.Join("\n", ids)); try { to.Write(b, 0, b.Length); } catch (IOException) { } to.Close();
             var r = new StreamReader(from, Encoding.UTF8); string line; while ((line = r.ReadLine()) != null) Ui.Say(line);

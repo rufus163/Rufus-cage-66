@@ -268,10 +268,10 @@ class Alone : Cage {
         Add(c, "Update Claude and Chrome", () => Output("Updating Claude and Chrome", "update"), "open"); Add(c, "Reload Window", Open, "open"); Add(c, "Restart", () => Change("Restarting\u2026", "restart"), "up"); Add(c, "Stop", () => Change("Stopping\u2026", "stop"), "up"); Gap(c); Add(c, "Show Log", () => Output("Log", "logs"), "up"); Help();
     }
     protected override void Keys(object s, KeyEventArgs e) {
-        var k = e.Key == Key.System ? e.SystemKey : e.Key; var m = Keyboard.Modifiers;
+        var k = e.Key == Key.System ? e.SystemKey : e.Key; var m = Held;
         if (m == (ModifierKeys.Control | ModifierKeys.Shift) && k == Key.O) { e.Handled = true; if (!e.IsRepeat) Dispatcher.BeginInvoke((Action)AddFolder); return; }
         if (m == (ModifierKeys.Control | ModifierKeys.Alt) && k >= Key.D1 && k <= Key.D3) { e.Handled = true; string to = k == Key.D1 ? "home" : k == Key.D2 ? "claude" : "browser"; Dispatcher.BeginInvoke((Action)(() => { if (to == "home") Turn(to); else Act(to); })); return; }
-        if (m == ModifierKeys.Control && k == Key.W && shown && web != null && web.IsKeyboardFocusWithin && !front.Contains("chrom") && !front.Contains("terminal")) { e.Handled = true; Dispatcher.BeginInvoke((Action)Close); return; }      // Claude's own window is this one
+        if (m == ModifierKeys.Control && k == Key.W && InPage(e) && !front.Contains("chrom") && !front.Contains("terminal")) { e.Handled = true; Dispatcher.BeginInvoke((Action)Close); return; }      // Claude's own window is this one
         base.Keys(s, e);
     }
     protected override void Front() { if (stopping) { reopen = true; return; } base.Front(); }

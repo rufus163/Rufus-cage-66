@@ -2,7 +2,7 @@
 #   test.ps1 -Out FOLDER [-Proxy 1080]
 param([string]$Out, [int]$Proxy = 1080, [string]$ProxyLog)
 $ErrorActionPreference = 'Continue'; $script:bad = 0
-$home_ = "$env:LOCALAPPDATA\ClaudeCage"; $cage = "$home_\app\goldcage.exe"; $share = "$env:PUBLIC\cage"
+$home_ = "$env:LOCALAPPDATA\ClaudeCage"; $cage = "$home_\app\claudecage.exe"; $share = "$env:PUBLIC\cage"
 function Ok($what, $good, $detail) { if ($good) { Write-Host "  ok    $what" } else { Write-Host "  FAIL  $what  $detail" -ForegroundColor Red; $script:bad++ } }
 function Cage { $r = & $cage @args 2>&1 | Out-String; $script:rc = $LASTEXITCODE; $r.Trim() }
 function In([string]$script) { Cage shell bash -c $script }
@@ -15,9 +15,13 @@ $listen = Get-NetTCPConnection -State Listen | Where-Object LocalPort -eq 3000
 Ok 'the window is served on 127.0.0.1 only' (($listen.LocalAddress | Sort-Object -Unique) -eq '127.0.0.1') "$($listen.LocalAddress)"
 $t = curl.exe -s -o NUL -w '%{http_code}' --noproxy '*' http://127.0.0.1:3000/; Ok 'and asks for a password' ($t -eq '401') $t
 
-Write-Host "`nPrivacy check"
-$t = Cage check; Write-Host $t; Ok 'box-check passes' ($rc -eq 0) ''
-Ok 'the check for Windows sockets ran' ($t -match 'cannot talk to Windows') ''
+Write-Host "`nThe lock"
+$t = Cage status; Ok 'locked after setup, as nobody has said yet whose address that is' ($t -match 'LOCKED') $t
+$t = In 'curl -s -m 8 -o /dev/null -w "%{http_code}" https://example.com'; Ok 'nothing gets out while it is locked' ($t -eq '000') $t
+$t = Cage gate --lines; Write-Host $t; $end = ($t -split "`n" | Where-Object { $_ -match '"gate"' } | Select-Object -Last 1) | ConvertFrom-Json; Ok 'the check asks whether this is your VPN' ($rc -eq 2 -and $end.gate -eq 'ask' -and $end.net -match '^AS\d+ [A-Z]{2}$') "$end"
+Ok 'the check for Windows sockets ran' ($t -match 'cannot talk to Windows') ''; Ok 'nothing failed' ($t -notmatch '"kind": ?"bad"') ''
+$null = Cage vpn no $end.net; $t = Cage check; Ok 'a no keeps it locked' ($rc -eq 1 -and $t -match 'your own connection') $t
+$null = Cage vpn yes $end.net; $w = [Diagnostics.Stopwatch]::StartNew(); $t = Cage check; Write-Host $t; Ok "a yes opens it, once every check has passed ($([int]$w.Elapsed.TotalSeconds) s)" ($rc -eq 0) ''; Ok 'status says so' ((Cage status) -match 'open, through your VPN') ''
 
 Write-Host "`nWays out"
 $t = In 'curl -s -m 20 -o /dev/null -w "%{http_code}" https://example.com'; Ok 'the internet works inside' ($t -match '^(200|301|302)$') $t
@@ -35,6 +39,12 @@ Ok 'desktop''s Documents is in the shared folder' ((Get-Content "$share\Document
 $t = In 'stat -c "%U %a" ~/Documents/from-linux.txt; cd /workspace && git init -q repo && cd repo && git config user.email a@b && git config user.name x && echo 1 > f && git add f && git commit -qm one && git status --short | wc -l; rm -rf /workspace/repo'; Ok 'permissions and git work there' ($t -match '(?s)abc 755\s+0$') $t
 $acl = (Get-Acl $share).Access.IdentityReference.Value -join ', '; Ok 'other accounts cannot open the folder' ($acl -notmatch 'Users|Everyone|INTERACTIVE') $acl
 
+$null = In 'echo "[InternetShortcut]" > ~/Documents/evil.url'; Start-Sleep 2; Ok 'a file that makes Windows connect somewhere is blocked' ((Test-Path "$share\Documents\evil.url.blocked") -and -not (Test-Path "$share\Documents\evil.url")) ((Get-ChildItem "$share\Documents").Name -join ' ')
+Write-Host "`nYour own folders"
+$mine = "$env:USERPROFILE\work"; New-Item -ItemType Directory -Force "$mine\src" | Out-Null; Set-Content "$mine\src\a.py" 'one'; Set-Content "$mine\.env" 'KEY=1'; $t = Cage sync add $mine; Ok 'a folder is connected' ($rc -eq 0) $t
+$t = In 'cat /workspace/Projects/work/src/a.py; ls -A /workspace/Projects/work; echo two > /workspace/Projects/work/src/a.py'; Ok 'Claude has a copy, without the passwords' ($t -match 'one' -and $t -notmatch '\.env') $t
+$null = Cage sync sync; Ok 'what Claude changes arrives' ((Get-Content "$mine\src\a.py") -eq 'two') ''
+
 Write-Host "`nTerminal words"
 $t = Cage shell printf '%s|' 'a b' 'say "hi"' 'back\slash\' '$HOME' "it's"; Ok 'arguments arrive unchanged' ($t -eq 'a b|say "hi"|back\slash\|$HOME|it''s|') $t
 
@@ -47,8 +57,13 @@ function Keys($k) { [Windows.Forms.SendKeys]::SendWait($k); Start-Sleep -Millise
 New-Item -ItemType Directory -Force $Out | Out-Null
 $box = Cage docker ps -q --filter label=com.docker.compose.service=desktop --filter label=com.docker.compose.project=goldcage
 $null = Cage docker exec -d -u abc $box bash -c 'export DISPLAY=:1 XAUTHORITY=/config/.XDG/Xauthority XDG_RUNTIME_DIR=/config/.XDG DBUS_SESSION_BUS_ADDRESS=unix:path=/config/.XDG/bus; . /usr/local/lib/cage/clean-env; xfconf-query -c xfce4-terminal -p /misc-show-unsafe-paste-dialog -n -t bool -s false; exec xfce4-terminal --maximize'
-$app = Start-Process "$home_\app\Claude Cage.exe" -PassThru; Start-Sleep 25; $app.Refresh()
-Ok 'the window is open' (-not $app.HasExited -and $app.MainWindowTitle -eq 'Claude Cage') "$($app.MainWindowTitle)"
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+function Press($name, [int]$sec = 60) {      # a button in the window, once it is there
+  $any = [Windows.Automation.AutomationElement]; $w = [Diagnostics.Stopwatch]::StartNew(); $is = New-Object Windows.Automation.AndCondition (New-Object Windows.Automation.PropertyCondition $any::NameProperty, $name), (New-Object Windows.Automation.PropertyCondition $any::ControlTypeProperty, ([Windows.Automation.ControlType]::Button)), (New-Object Windows.Automation.PropertyCondition $any::IsOffscreenProperty, $false)
+  while ($w.Elapsed.TotalSeconds -lt $sec) { try { $app.Refresh(); $e = $any::FromHandle($app.MainWindowHandle).FindFirst([Windows.Automation.TreeScope]::Descendants, $is); if ($e) { $e.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); return $true } } catch { }; Start-Sleep -Milliseconds 300 }; $false
+}
+$app = Start-Process "$home_\app\Claude Cage.exe" -PassThru; $ready = Press 'Open Desktop'; Start-Sleep 6; $app.Refresh()
+Ok 'the window opens once every check has passed' ($ready -and -not $app.HasExited -and $app.MainWindowTitle -eq 'Claude Cage') "$($app.MainWindowTitle)"
 $null = [W]::SetForegroundWindow($app.MainWindowHandle); Start-Sleep 1; Shot 'window-1'
 $r = [Windows.Forms.Screen]::PrimaryScreen.Bounds; [Windows.Forms.Cursor]::Position = New-Object Drawing.Point ($r.Width / 2), ($r.Height / 2); [W]::mouse_event(2, 0, 0, 0, 0); [W]::mouse_event(4, 0, 0, 0, 0); Start-Sleep 1
 Keys 'echo typed > /workspace/typed.txt{ENTER}'; Ok 'typing reaches the desktop' ((Get-Content "$share\typed.txt" -ErrorAction SilentlyContinue) -eq 'typed') ''
@@ -59,6 +74,14 @@ Shot 'window-2'
 $conn = Get-NetTCPConnection -State Established, SynSent -ErrorAction SilentlyContinue | Where-Object { (Get-CimInstance Win32_Process -Filter "ProcessId=$($_.OwningProcess)").CommandLine -match 'webview-3000' }
 Ok 'the window talks to 127.0.0.1 only' (@($conn).Count -gt 0 -and -not ($conn | Where-Object RemoteAddress -ne '127.0.0.1')) (($conn | ForEach-Object { "$($_.RemoteAddress):$($_.RemotePort)" }) -join ' ')
 $null = $app.CloseMainWindow(); $gone = $app.WaitForExit(10000); Ok 'it closes, and the desktop keeps running' ($gone -and (Cage status) -match 'running') ''
+
+Write-Host "`nClaude Cage Native"
+$app = Start-Process "$home_\app\Claude Cage Native.exe" -PassThru; $ready = Press 'Claude'; $null = [W]::SetForegroundWindow($app.MainWindowHandle); Start-Sleep 25; Shot 'native-1'; $app.Refresh(); Ok 'it opens' ($ready -and -not $app.HasExited) ''
+$t = Root 'su abc -s /bin/bash -c "XDG_RUNTIME_DIR=/config/.XDG WAYLAND_DISPLAY=wayland-0 /usr/local/lib/cage/windows" 2>&1 | head -5; ls /config/.XDG/cage-app; pgrep -fc claude-desktop'; $t; Ok 'the panel stays away' ($t -match '(?m)^/config/.XDG/cage-app') $t
+$w = [Diagnostics.Stopwatch]::StartNew(); $null = In 'echo three > /workspace/Projects/work/src/a.py; mkdir -p /workspace/Projects/work/.vscode; echo {} > /workspace/Projects/work/.vscode/tasks.json'; $from = $w.ElapsedMilliseconds; while ($w.ElapsedMilliseconds -lt 15000 -and (Get-Content "$mine\src\a.py") -ne 'three') { Start-Sleep -Milliseconds 20 }
+Ok "a change made in the cage is in your folder $($w.ElapsedMilliseconds - $from) ms after its command has ended" ((Get-Content "$mine\src\a.py") -eq 'three') ''; Ok 'but not one that Windows would run' (-not (Test-Path "$mine\.vscode")) ''
+$null = Press 'work' 5; Start-Sleep 2; Shot 'native-2'; $null = $app.CloseMainWindow(); Ok 'closing it stops the cage' ($app.WaitForExit(60000) -and (Cage status) -notmatch '^running') ''; $t = Cage start; Ok 'and it starts again, checked' ($rc -eq 0 -and (Cage status) -match 'open, through your VPN') $t
+$null = Cage sync remove work; Ok 'disconnected' ($rc -eq 0 -and (Get-Content "$mine\src\a.py") -eq 'three') ''
 
 Write-Host "`nNative commands"
 $t = Cage -y native on; $t; Ok 'native on, after its own attempts to escape' ($rc -eq 0) ''
@@ -91,7 +114,7 @@ if ($rc -eq 0) {
   $t = Host_ 'hostrun -n node a.js 3777 > /dev/null 2>&1 & sleep 4; hostrun --port 3777; curl -s -m 10 http://localhost:3777; hostrun --port 3777 off; kill %1; sleep 2; tasks=$(hostrun -n "curl.exe -s -m 3 http://127.0.0.1:3777"); echo "[$tasks]"'; Ok 'a server there can be used here, and stops with its command' ($t -match 'served' -and $t -match '\[\]') $t
   $t = Host_ 'timeout 4 hostrun -n node -e "setTimeout(()=>{},60000)"; sleep 1'; $n = @(Get-Process inside -ErrorAction SilentlyContinue).Count; Ok 'stopping hostrun stops the command' ($n -eq 1) "$n left"
   $t = Host_ 'script -qec "stty cols 90 rows 20; hostrun \"mode con & exit 5\"" /dev/null; echo "rc $?"'; Ok 'a terminal of the right size' ($t -match '90' -and $t -match 'rc 5') $t
-  $t = Cage check; Ok 'the privacy check sees them, caged' ($t -match 'native Windows commands are on, and caged') $t
+  $t = Cage check; Ok 'the check sees them, caged' ($rc -eq 0 -and $t -match 'Commands on the PC are on, and kept to the shared folder') $t
   $t = Host_ 'grep -c "Running things on Windows" ~/.claude/CLAUDE.md'; Ok 'Claude Code is told' ($t -eq '1') $t
   $t = Cage native trust on; Ok 'trust on, after another try to escape' ($rc -eq 0) $t
   $t = Host_ "hostrun -n powershell -NoProfile -Command '(Invoke-WebRequest -UseBasicParsing https://example.com).StatusCode' 2>&1; hostrun -n pwsh -NoProfile -Command '(Invoke-WebRequest https://example.com).StatusCode' 2>&1"; Ok 'then PowerShell can download, also through the proxy' ($t -match '^200\s+200') $t
@@ -107,10 +130,10 @@ $px = Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object C
 $px | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }; Start-Sleep 1
 $t = In 'curl -s -m 8 -o /dev/null -w "%{http_code}" https://example.com; curl -s -m 5 -o /dev/null -w " %{http_code}" --resolve example.org:443:93.184.215.14 https://example.org'; Ok 'proxy gone: nothing gets out' ($t -eq '000 000') $t
 Start-Process python -ArgumentList "$PSScriptRoot\proxy.py $Proxy $ProxyLog" -WindowStyle Hidden; Start-Sleep 2
-$t = In 'curl -s -m 30 -o /dev/null -w "%{http_code}" https://example.com'; Ok 'proxy back: online again by itself' ($t -match '^(200|30.)$') $t
+$t = In 'for i in $(seq 12); do c=$(curl -s -m 5 -o /dev/null -w "%{http_code}" https://example.com); [ "$c" != 000 ] && break; sleep 4; done; echo $c'; Ok 'proxy back: online again by itself' ($t -match '^(200|30.)$') $t
 Get-CimInstance Win32_Process -Filter "Name='goldcage.exe'" | Where-Object CommandLine -match ' keeper ' | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }; Start-Sleep 25
 $t = & wsl.exe --list --running | Out-String; Ok 'goldcage.exe killed: the engine stops too' ($t -notmatch 'ClaudeCage') $t
-$t = Cage start; Ok 'and starts again' ($rc -eq 0) $t
+$t = Cage start; Ok 'and starts again' ($rc -eq 0 -and (Cage status) -match 'open, through your VPN') $t
 
 Write-Host "`nData"
 $null = In 'echo keep-me > ~/marker; sudo mkdir -p /opt/mine && echo keep-me-too | sudo tee /opt/mine/f >/dev/null'

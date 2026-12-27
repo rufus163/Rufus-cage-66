@@ -266,7 +266,7 @@ class NativeHost : IDisposable {
         for (int pause = 2; !over; pause = Math.Min(60, pause * 2)) {
             try {
                 using (var to = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.Inheritable)) using (var from = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable))
-                using (host = Session.Start(Run.Quote(new[] { System.Reflection.Assembly.GetExecutingAssembly().Location, "-p", p.Name, "native-host" }), to.ClientSafePipeHandle, from.ClientSafePipeHandle, from.ClientSafePipeHandle)) {
+                using (host = Session.Start(Run.Quote(new[] { Place.Command, "-p", p.Name, "native-host" }), to.ClientSafePipeHandle, from.ClientSafePipeHandle, from.ClientSafePipeHandle)) {
                     to.DisposeLocalCopyOfClientHandle(); from.DisposeLocalCopyOfClientHandle();
                     var r = new Relay(to, from) { Here = port => port == way ? c => engine.Connect(c, way) : (Action<TcpClient>)null, Log = log, Ready = () => { Ready = true; pause = 1; } };
                     pipe = r; r.Run().Wait(); pipe = null; Ready = false; host.Kill();

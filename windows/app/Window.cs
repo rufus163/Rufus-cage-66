@@ -138,7 +138,7 @@ class Cage : Window {
     protected Dictionary<string, string> info = new Dictionary<string, string>(); protected Talk gate, bridge, sync;       // what the gateway says; what the cage says; the layer for your folders
     protected WebView2 web; protected bool live, busy, checking, unlocked, shown, wanted, aside, offline, resting, declined; public bool Leaving;      // aside: the other app shows this cage now
     protected string front = ""; protected Row last = new Row(); protected int modal; string asked; int misses, tries; bool looking, full; WindowState before;
-    readonly DispatcherTimer watch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) }, network = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+    readonly DispatcherTimer watch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) }, network = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) }, tend = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
 
     public Cage(string name) {
         profile = name; folder = Path.Combine(Program.Dir, "..", "profiles", profile);
@@ -148,7 +148,7 @@ class Cage : Window {
         gate = new Talk(profile, "gate", "follow") { Heard = d => Locked(J.Text(d, "line")) }; bridge = new Talk(profile, "bridge", Program.Native ? "app" : "desktop") { Heard = Hear }; sync = new Talk(profile, "sync", "serve");
         Menus(); state = Look.Press(null, Shield, "Flat"); state.HorizontalAlignment = HorizontalAlignment.Right; state.Margin = new Thickness(0, 4, 6, 4); bar.Children.Add(menu); bar.Children.Add(state); State();
         home.Tiles = Tiles; home.Act = Act; stage.Children.Add(home); var all = new DockPanel(); DockPanel.SetDock(bar, Dock.Top); all.Children.Add(bar); all.Children.Add(Body()); Content = all;
-        watch.Tick += (s, e) => { if (WindowState != WindowState.Minimized) Watching(); }; network.Tick += (s, e) => { network.Stop(); LookNow(); };
+        watch.Tick += (s, e) => { if (WindowState != WindowState.Minimized) Watching(); }; network.Tick += (s, e) => { network.Stop(); LookNow(); }; tend.Tick += (s, e) => Folders();
         // Another Wi-Fi, a cable, a VPN going on or off, the PC waking up: have the gateway look at once instead of within half a minute
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += (s, e) => Dispatcher.BeginInvoke((Action)(() => { network.Stop(); network.Start(); }));
         SystemEvents.PowerModeChanged += (s, e) => { if (e.Mode == PowerModes.Resume) Dispatcher.BeginInvoke((Action)(() => { network.Stop(); network.Start(); })); };
@@ -181,7 +181,7 @@ class Cage : Window {
     }
     protected virtual void Front() { Show(); if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal; Activate(); if (!busy && !checking && !unlocked) Start(); else if (unlocked && web == null && !aside) Open(); }
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e) { base.OnClosing(e); if (e.Cancel) return; Remember(); Quiet(); Task.Delay(150).ContinueWith(t => Dispatcher.BeginInvoke((Action)Application.Current.Shutdown)); }
-    protected void Quiet() { Unload(); gate.Stop(); bridge.Stop(); sync.Stop(); }                         // no viewer, no video to encode; programs keep running
+    protected void Quiet() { tend.Stop(); Unload(); gate.Stop(); bridge.Stop(); sync.Stop(); }                         // no viewer, no video to encode; programs keep running
 
     // ---------- opening, watching ----------
     protected virtual void Reveal(bool on) {      // the cage itself, or the page with the shield
@@ -218,7 +218,7 @@ class Cage : Window {
         });
     }
     async void Watching() {      // every few seconds while the window can be seen
-        if (busy || looking) return; looking = true; var now = web; if (!Program.Native) Folders();
+        if (busy || looking) return; looking = true; var now = web;
         try {
             bool up = await Answering(); if (now != web || busy) return;
             if (up) { bool back = misses > 1; misses = 0; if (back) Start(); return; }      // it started again, and so it is locked again
@@ -247,14 +247,14 @@ class Cage : Window {
     // Both apps show the same cage, each in its own way, so one at a time. The one opened last has it.
     protected void Take() { aside = false; bridge.Start(); Program.Tell(Program.Taken, profile); }
     void Elsewhere() {
-        if (aside || info.Count == 0) return; aside = true; wanted = offline = resting = false; Unload(); bridge.Stop(); Reveal(false);
+        if (aside || info.Count == 0) return; aside = true; wanted = offline = resting = false; Unload(); bridge.Stop(); if (!Program.Native) sync.Stop(); Reveal(false);
         home.Say("Open in " + Program.Other, "Only one of the two apps can show the cage at a time.", "Show It Here", "here");
     }
     async void LookNow() { if (aside) return; if (unlocked || resting) await Command.Run(profile, null, "gate", "now"); else if (IsVisible && !checking && !busy && offline) { offline = false; Check(false); } }
-    protected virtual void Opened() { Folders(); }
+    protected virtual void Opened() { Folders(); tend.Start(); }
     protected virtual void Shut() { }
     protected static bool Running(string app) { var all = Process.GetProcessesByName(app); foreach (var p in all) p.Dispose(); return all.Length > 0; }
-    void Folders() { if (Running(Program.Other) || Info("sync") == "" || Info("sync") == "0") sync.Stop(); else sync.Start(); }      // folders connected in Claude Cage Native are kept up to date while only this app is open, too
+    void Folders() { if (busy || Running(Program.Other) || Info("sync") == "" || Info("sync") == "0") sync.Stop(); else sync.Start(); }      // folders connected in Claude Cage Native are kept up to date while only this app is open, too
 
     protected virtual async void Act(string what) {
         if (what == "start") Start();
@@ -409,9 +409,13 @@ class Cage : Window {
         if (full) { before = WindowState; WindowState = WindowState.Normal; WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize; WindowState = WindowState.Maximized; }
         else { WindowState = WindowState.Normal; WindowStyle = WindowStyle.SingleBorderWindow; ResizeMode = ResizeMode.CanResize; WindowState = before; Look.Title(this); }
     }
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+    /// What is held down now. WPF does not know while the page has the keyboard, as that is another process.
+    protected static ModifierKeys Held { get { return (GetAsyncKeyState(0x11) < 0 ? ModifierKeys.Control : 0) | (GetAsyncKeyState(0x10) < 0 ? ModifierKeys.Shift : 0) | (GetAsyncKeyState(0x12) < 0 ? ModifierKeys.Alt : 0); } }
+    protected bool InPage(KeyEventArgs e) { return shown && web != null && (e.Source == web || e.OriginalSource == web || web.IsKeyboardFocusWithin); }
     protected virtual void Keys(object s, KeyEventArgs e) {      // everything else, Ctrl-W and Ctrl-T included, goes to the cage
         if (e.Key == Key.F11) { e.Handled = true; if (!e.IsRepeat) Full(); return; }
-        if (e.Key != Key.V || Keyboard.Modifiers != ModifierKeys.Control || !shown || web == null || !web.IsKeyboardFocusWithin) return;
+        if (e.Key != Key.V || Held != ModifierKeys.Control || !InPage(e)) return;
         try { if (!Clipboard.ContainsFileDropList()) return; e.Handled = true; if (e.IsRepeat) return; var files = Clipboard.GetFileDropList().Cast<string>().ToList(); Dispatcher.BeginInvoke((Action)(() => SendFiles(files, true))); } catch (ExternalException) { }       // another program holds the clipboard
     }
 }

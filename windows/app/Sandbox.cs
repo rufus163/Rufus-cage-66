@@ -156,7 +156,7 @@ static class Session {
     /// As SYSTEM: writes it on those that ask. It only ever takes something away, and nobody can have it written on a program of someone else's.
     public static void Mark(SecurityIdentifier sid) {
         Doors.Privilege("SeTcbPrivilege");
-        foreach (var x in System.Diagnostics.Process.GetProcessesByName("goldcage")) using (x) {
+        foreach (var x in new[] { "goldcage", "claudecage" }.SelectMany(System.Diagnostics.Process.GetProcessesByName)) using (x) {
             System.Threading.EventWaitHandle answer; try { if (!System.Threading.EventWaitHandle.TryOpenExisting(Question(sid, x.Id), EventWaitHandleRights.ReadPermissions | EventWaitHandleRights.Modify, out answer)) continue; } catch (UnauthorizedAccessException) { continue; }
             using (answer) {
                 SafeFileHandle token; try { if (!OpenProcessToken(x.Handle, 0x8A, out token)) throw new Win32Exception(); } catch (InvalidOperationException) { continue; }       // it ended meanwhile
