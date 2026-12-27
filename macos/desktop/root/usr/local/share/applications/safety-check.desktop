@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Safety Check
+Comment=Test from the inside whether the cage is safe
+Exec=/usr/local/bin/safety-check --window
+Icon=/usr/local/share/icons/safety-check.svg
+Categories=System;Security;
+Keywords=privacy;security;leak;vpn;

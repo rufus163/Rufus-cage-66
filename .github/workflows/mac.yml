@@ -1,0 +1,36 @@
+name: Mac
+# Builds the apps and tests them on a real Mac. Only by hand or from the branch for it: Mac minutes cost ten times as much.
+on:
+  workflow_dispatch:
+  push: { branches: [ 'claude/mac-test' ] }
+concurrency: { group: 'mac-${{ github.ref }}', cancel-in-progress: true }
+permissions: { contents: read }
+
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        run: cd macos && cp test/fake-cage fake-cage && app/build.sh "$PWD/fake-cage" /tmp/out && ls -la /tmp/out bin
+      - name: The layer between your folders and the cage
+        run: |
+          cd macos && xcrun clang -std=gnu11 -O1 -g -fsanitize=address,undefined -framework CoreServices -o /tmp/cage-sync app/sync.c 2>/dev/null
+          python3 test/sync_test.py /tmp/cage-sync all & wait $!
+      - name: The installer, over an older version
+        if: success() || failure()
+        run: |
+          git archive --format=zip --prefix=cage/ -o /tmp/cage.zip HEAD:macos && cd /tmp && unzip -q cage.zip && mkdir -p "/Applications/Claude Cage.app/Contents"
+          sed 's/__ID__/local.goldcage.app/; s/__[A-Z]*__/x/' cage/app/Info.plist > "/Applications/Claude Cage.app/Contents/Info.plist"; export GOLDCAGE_HOME=/tmp/cage-home
+          (cd cage && bash install.sh < /dev/null; echo "ends with $?"); c=$GOLDCAGE_HOME/src/claudecage; set -x
+          for a in "Claude Cage" "Claude Cage Native"; do defaults read "/Applications/$a.app/Contents/Info" CFBundleIdentifier; codesign --verify --strict "/Applications/$a.app"; done; test -x $GOLDCAGE_HOME/src/bin/cage-sync
+          mkdir -p $GOLDCAGE_HOME/profiles/default ~/some-folder /Users/Shared/cage; echo "WORKSPACE=/Users/Shared/cage" > $GOLDCAGE_HOME/profiles/default/config; echo hello > ~/some-folder/a.txt; echo "K=1" > ~/some-folder/.env
+          bash $c sync add ~/some-folder; test -f /Users/Shared/cage/Projects/some-folder/a.txt; test ! -e /Users/Shared/cage/Projects/some-folder/.env; bash $c app-info | grep sync=1; bash $c sync remove some-folder; bash $c help | head -3
+          rm -rf "/Applications/Claude Cage.app" "/Applications/Claude Cage Native.app"
+      - name: Click through the apps
+        if: success() || failure()
+        run: cd macos && bash test/ui.sh /tmp/out /tmp/shots
+      - name: Pictures
+        if: always()
+        run: cd /tmp/shots && for f in *.png; do sips -Z 1300 -s format jpeg -s formatOptions 60 "$f" --out s.jpg >/dev/null; echo "PICTURE $f $(base64 -i s.jpg | tr -d '\n')"; done

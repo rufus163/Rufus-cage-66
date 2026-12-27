@@ -9,7 +9,11 @@ done
 unset v
 # Apps built on Chrome's engine only use the keyring, and so only remember your login, on a desktop they know by name
 export XDG_CURRENT_DESKTOP="${XDG_CURRENT_DESKTOP:-selkies}"; case ":$XDG_CURRENT_DESKTOP:" in *:GNOME:*) ;; *) XDG_CURRENT_DESKTOP="$XDG_CURRENT_DESKTOP:GNOME" ;; esac
-# The session's DPI already enlarges text; without this GTK would enlarge it a second time on Retina
-[ "${GDK_SCALE:-1}" = 2 ] && export GDK_DPI_SCALE=0.5
+if [ "${XDG_SESSION_TYPE:-}" = wayland ]; then
+  # Here the desktop itself tells programs how large to draw, and passes on accents and emoji
+  unset GDK_SCALE GDK_DPI_SCALE; export GTK_IM_MODULE=wayland ELECTRON_OZONE_PLATFORM_HINT=auto
+elif [ "${GDK_SCALE:-1}" = 2 ]; then
+  export GDK_DPI_SCALE=0.5     # X11: the session's DPI already enlarges text; without this GTK would do it a second time
+fi
 cd /workspace 2>/dev/null || cd /config
 export PATH=/config/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin

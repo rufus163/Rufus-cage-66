@@ -1,5 +1,5 @@
 #!/bin/bash
-# Tries to escape the Mac-side cage and to read your Mac's identity from inside it. `goldcage native on` runs this
+# Tries to escape the Mac-side cage and to read your Mac's identity from inside it. `claudecage native on` runs this
 # and refuses to switch native commands on if any of it works. (macOS bash 3.2)
 here="$(cd "$(dirname "$0")" && pwd)"; . "$here/settings"
 bad=0; ok() { printf '  ok    %s\n' "$*"; }; fail() { printf '  FAIL  %s\n' "$*"; bad=1; }

@@ -1,6 +1,6 @@
 #!/bin/bash
 # hostrun: run a command on the Mac itself, at full native speed, inside the Mac-side cage.
-# Turned on with `goldcage native on`. Output, input and exit code pass straight through.
+# Turned on with `claudecage native on`. Output, input and exit code pass straight through.
 conf="${HOSTRUN_CONF:-/config/.config/hostrun}"
 usage() { cat <<'T'
 hostrun COMMAND [ARGS...]     run a command on the Mac, in the folder that matches this one
@@ -38,7 +38,7 @@ T
   exit 0
 fi
 
-[ -s "$conf/settings" ] || die "native Mac commands are off. Turn them on from the Mac with: goldcage native on"
+[ -s "$conf/settings" ] || die "native Mac commands are off. Turn them on from the Mac with: claudecage native on"
 . "$conf/settings"     # PORT MAC_USER MAC_DIR
 ssh=(ssh -F /dev/null -p "$PORT" -i "$conf/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes
      -o UserKnownHostsFile="$conf/known_hosts" -o HostKeyAlias=mac -o ConnectTimeout=5 -o ServerAliveInterval=15 -o LogLevel=ERROR
@@ -80,5 +80,5 @@ stop() { trap - INT TERM HUP; "${ssh[@]}" -n "@kill $id" >/dev/null 2>&1; kill "
 trap stop INT TERM HUP
 if [ "$stdin" = 1 ]; then "${ssh[@]}" "@run $id $script" <&0 & else "${ssh[@]}" -n "@run $id $script" & fi
 job=$!; wait "$job"; rc=$?
-[ $rc = 255 ] && echo "hostrun: could not reach the Mac. On the Mac, run: goldcage native status" >&2
+[ $rc = 255 ] && echo "hostrun: could not reach the Mac. On the Mac, run: claudecage native status" >&2
 exit $rc

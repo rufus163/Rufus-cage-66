@@ -1,0 +1,358 @@
+#!/usr/bin/python3 -I
+"""Safety check. Runs inside the cage: tries to get out of it, and shows what programs and websites learn about you.
+
+  safety-check            here in the terminal; exits 1 if something is wrong
+  safety-check --window   in a window, with what websites see through your own Chrome as well (in the menu: Safety Check)
+Before anything may go online, `claudecage` on the Mac sends in its own copy of this file and runs it with --gate, and once
+unlocked with --after. What it finds decides whether the lock opens; see cmd_gate there.
+"""
+import ctypes, fcntl, glob, http.server, json, os, pwd, re, secrets, shutil, socket, stat, struct, subprocess, sys, tempfile, threading, time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+SAVED = "/config/.config/safety-check.json"     # the networks you said are your VPN, or your own
+SECTIONS = {"address": "Your internet address", "leaks": "Can anything get around your VPN?", "mac": "What can programs learn about your Mac?",
+            "walls": "Can anything break out?"}
+# Asked for the address they see. Rule or bypass modes of VPN apps treat sites differently by country, so ask in more than one
+MIRRORS = {"ipinfo.io": "https://ipinfo.io/json", "Cloudflare": "https://1.1.1.1/cdn-cgi/trace", "Amazon": "https://checkip.amazonaws.com/",
+           "ipify.org": "https://api.ipify.org/", "a site in China": "https://myip.ipip.net/"}
+
+def read(path, n=4000):
+    try:
+        with open(path, "rb") as f: return f.read(n).replace(b"\0", b" ").decode(errors="replace").strip()
+    except OSError: return ""
+
+def run(*cmd, t=10, **kw):
+    try: return subprocess.run(cmd, capture_output=True, text=True, timeout=t, **kw)
+    except (OSError, subprocess.TimeoutExpired): return subprocess.CompletedProcess(cmd, 1, "", "")
+
+def fetch(url, t=12): return run("curl", "-s", "--noproxy", "*", "--retry", "1", "--retry-all-errors", "--retry-delay", "1", "-m", str(t), url, t=t + 3).stdout
+
+def connects(host, port, eth0=False, family=socket.AF_INET, t=3):
+    try:
+        with socket.socket(family, socket.SOCK_STREAM) as s:
+            s.settimeout(t)
+            if eth0: s.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, b"eth0")
+            s.connect((host, port)); return True
+    except OSError: return False
+
+def answers(host, port, eth0=False, t=3):     # a DNS question over UDP
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.settimeout(t)
+        try:
+            if eth0: s.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, b"eth0")
+            s.sendto(b"\x12\x34\1\0\0\1\0\0\0\0\0\0\7example\3com\0\0\1\0\1", (host, port)); return bool(s.recv(600))
+        except OSError: return False
+
+def outside():     # the engine's own address on this network, and the Mac's name for itself
+    found = []
+    for line in read("/proc/net/route").splitlines()[1:]:
+        f = line.split()
+        if f[1] == "00000000" and f[0] != "tun0": found.append(socket.inet_ntoa(struct.pack("<L", int(f[2], 16))))
+    found += re.findall(r"^([\d.]+)\s+.*host\.docker\.internal", read("/etc/hosts"), re.M)
+    return list(dict.fromkeys(found)) or ["172.17.0.1"]
+
+def tries(pairs):  # which of many (host, port) answer, all at once
+    with ThreadPoolExecutor(80) as p: return [x for x, hit in zip(pairs, p.map(lambda x: connects(*x[:2], eth0=len(x) > 2), pairs)) if hit]
+
+# ---------- the checks: each gives (ok | look | bad | info, text[, more]) ----------
+def c_tunnel():
+    if os.path.exists("/sys/class/net/tun0"): yield "ok", "The tunnel to your VPN is in place, and it is the only way out"
+    else: yield "bad", "The tunnel to your VPN is down. Restart the cage; if that does not help, check that your VPN is connected"
+def c_direct():
+    hit = tries([(h, p, 1) for h in ("1.1.1.1", "8.8.8.8", "9.9.9.9") for p in (443, 80, 53)])
+    if hit or answers("8.8.8.8", 53, eth0=True): yield "bad", "A connection that skips the tunnel got out"
+    else: yield "ok", "Connections that try to skip the tunnel are refused"
+def c_ipv6():
+    if connects("2606:4700:4700::1111", 443, family=socket.AF_INET6): yield "bad", "IPv6 works, and could show another address of yours"
+    else: yield "ok", "IPv6, which could show another address of yours, is off"
+def c_dns():
+    if answers("127.0.0.11", 53): yield "bad", "Name lookups can go to your Mac's or router's DNS server, so your provider could see which sites you visit"
+    else: yield "ok", "Name lookups cannot go to your Mac, router or internet provider"
+def c_proxy():
+    hit = tries([(h, p, 1) for h in outside() for p in (1080, 1087, 2080, 6152, 7890, 7891, 7897, 8080, 8889, 10808, 10809)])
+    if hit: yield "bad", f"Programs can reach your VPN app directly, on port {hit[0][1]}"
+    else: yield "ok", "Programs cannot talk to your VPN app itself, only use the tunnel"
+def c_lan():
+    hosts = outside() + ["192.168.0.1", "192.168.1.1", "10.0.0.1", "172.16.0.1", "169.254.169.254"]; mine = os.environ.get("CAGE_PORTS", "").split(",")
+    hit = tries([(h, p) for h in hosts for p in (22, 80, 443, 445, 548, 5000, 5900, 8080, 8088) if str(p) not in mine])
+    if hit: yield "bad", f"{hit[0][0]}, port {hit[0][1]}, on your Mac or home network answers. That is only right if you opened this port yourself"
+    else: yield "ok", "Your Mac's ports, your router and other devices at home cannot be reached"
+def c_closed():     # while the lock is on
+    if os.environ.get("CAGE_OPEN") == "1": yield "ok", "The lock is open, and the gateway watches it"; return
+    if tries([("1.1.1.1", 443), ("8.8.8.8", 443), ("1.0.0.1", 80)]) or answers("8.8.8.8", 53) or socks("1.1.1.1", 443): yield "bad", "Something got out while the lock was closed"
+    else: yield "ok", "While the lock is closed nothing leaves, not even through your VPN"
+def socks(host, port):     # by the door for commands on the Mac
+    try:
+        with socket.create_connection(("127.0.0.1", 7899), 3) as s:
+            s.sendall(b"\5\1\0"); s.recv(2); s.sendall(b"\5\1\0\1" + socket.inet_aton(host) + struct.pack(">H", port)); return s.recv(10)[1:2] == b"\0"
+    except OSError: return False
+def stun(name, port):      # what video calls use to learn an address, and VPN apps often forget
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s: s.settimeout(1.5); s.sendto(b"\0\1\0\0\x21\x12\xa4\x42" + os.urandom(12), (name, port)); return bool(s.recv(600))
+    except OSError: return False
+def c_rules():
+    got = []
+    try:       # sets the tunnel's settings to what they are already
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            now = fcntl.ioctl(s, 0x8913, struct.pack("16sH14x", b"tun0", 0)); fcntl.ioctl(s, 0x8914, now); got.append("change the tunnel")
+    except OSError: pass
+    try: socket.socket(socket.AF_PACKET, socket.SOCK_RAW).close(); got.append("send raw network packets")
+    except OSError: pass
+    try:
+        with socket.socket() as s: s.setsockopt(socket.SOL_SOCKET, 36, 0x6C); got.append("pass for the gateway")
+    except OSError: pass
+    if got: yield "bad", "The administrator in here can " + " and ".join(got)
+    else: yield "ok", "Not even the administrator in here can change the network rules"
+
+def c_serial():
+    seen = [(f, read(f, 60)) for f in [*("/sys/class/dmi/id/" + n for n in ("product_serial", "product_uuid", "board_serial", "chassis_serial")),
+            "/proc/device-tree/serial-number", "/sys/firmware/dmi/tables/DMI"]]
+    seen = [(f, v) for f, v in seen if v and v != "0"]
+    if seen: yield "bad", f"A hardware serial number is readable: {seen[0][1]}. Compare it with Apple menu > About This Mac"
+    else: yield "ok", "No serial numbers"
+def c_radio():
+    if glob.glob("/sys/class/net/*/wireless") + glob.glob("/sys/class/bluetooth/hci*") + glob.glob("/dev/video*"): yield "bad", "A Wi-Fi, Bluetooth or camera device is visible"
+    else: yield "ok", "No Wi-Fi or Bluetooth, which could give away where you are, and no camera"
+def c_folders():
+    usual = {"/", "/config", "/workspace", "/etc/hostname", "/etc/hosts", "/etc/resolv.conf"}
+    names, extra = set(), []
+    for line in read("/proc/self/mountinfo", 1 << 20).splitlines():
+        a, b = line.split(" - ", 1); root, point = a.split()[3:5]; kind = b.split()[0]
+        names |= set(re.findall(r"/Users/([^/ ]+)", root + " " + point)) - {"Shared"}
+        if point not in usual and kind in ("ext4", "xfs", "btrfs", "virtiofs", "9p", "nfs", "nfs4", "cifs", "fuse", "fakeowner", "overlay", "vfat", "apfs"): extra.append(point)
+    if extra: yield "bad", f"A folder from outside is visible that should not be: {extra[0]}"
+    else: yield "ok", "Of your Mac's files, only the shared folder can be seen"
+    if names: yield "info" if os.environ.get("CAGE_FOLDER") == "1" else "bad", f"Your Mac account name shows: {', '.join(sorted(names))}. Share a folder outside your home folder to avoid this"
+    else: yield "ok", "Your Mac account name does not show"
+def c_settings():
+    pid = run("pgrep", "-f", "selkies-desktop.bin").stdout.split()[:1]
+    env = run("su", "-s", "/bin/sh", "abc", "-c", f"tr '\\0' '\\n' < /proc/{pid[0]}/environ").stdout if pid else ""
+    left = sorted({l.split("=")[0] for l in env.splitlines() if re.match(r"(PASSWORD|CUSTOM_USER|LSIO_|S6_|CAGE_)", l)})
+    if left: yield "bad", f"Programs can read the cage's own settings: {', '.join(left)}"
+    else: yield "ok", "Programs do not see the cage's own settings or its password"
+def c_clock():
+    zone, lang = read("/etc/timezone"), re.sub(r'.*^LANG="?([^"\n]*).*', r"\1", read("/etc/default/locale"), flags=re.S | re.M); want = os.environ.get("CAGE_WANT", "").split()
+    real = os.path.realpath("/etc/localtime").partition("zoneinfo/")[2]; tidy = lambda z: os.path.realpath("/usr/share/zoneinfo/" + z)
+    if want and [zone, lang] != want or tidy(real) != tidy(zone): yield "bad", f"The clock or language in here ({zone}, {lang}) is not the one that was set. Restart the cage"
+    else: yield "ok", f"Clock and language are made up: {zone.replace('_', ' ')}, {lang.split('.')[0]}"
+PAGE = """(async () => { const seen = [], pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:1.1.1.1:3478' }] }); pc.createDataChannel('x');
+pc.onicecandidate = (e) => e.candidate && seen.push(e.candidate.candidate.split(' ')[4]); await pc.setLocalDescription(await pc.createOffer());
+await new Promise((ok) => { pc.onicegatheringstatechange = () => pc.iceGatheringState === 'complete' && ok(); setTimeout(ok, 1500); });
+return JSON.stringify({ zone: Intl.DateTimeFormat().resolvedOptions().timeZone, lang: navigator.language, seen, there: navigator.platform }); })()"""
+def browser(app):          # opens it for a moment, out of sight, with an empty profile, and asks what a page can learn
+    me, home = pwd.getpwnam("abc"), tempfile.mkdtemp(prefix="check-"); os.chown(home, me.pw_uid, me.pw_gid); (a, b), (c, d) = os.pipe(), os.pipe(); left, n = b"", 0
+    quiet = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL, "stdin": subprocess.DEVNULL}
+    p = subprocess.Popen(["/bin/bash", "-c", f'exec 3<&{a} 4>&{d}; exec "$@"', "-", app, "--headless", "--disable-gpu", "--remote-debugging-pipe", "--no-first-run", "--disable-background-networking", "--disable-component-update", "--disable-sync", "--disable-extensions", f"--user-data-dir={home}/p", "about:blank"],
+                         user=me.pw_uid, group=me.pw_gid, extra_groups=[], pass_fds=(a, d), env={**os.environ, "HOME": home, "PATH": "/usr/local/bin:/usr/bin:/bin"}, cwd="/", start_new_session=True, **quiet)
+    late = threading.Timer(12, lambda: os.killpg(p.pid, 9)); late.start(); os.close(a); os.close(d)
+    def ask(method, session=None, **kw):
+        nonlocal left, n; n += 1; os.write(b, json.dumps({"id": n, "method": method, "params": kw, **({"sessionId": session} if session else {})}).encode() + b"\0")
+        while True:
+            while b"\0" in left:
+                m, left = left.split(b"\0", 1); m = json.loads(m)
+                if m.get("id") == n: return m["result"]
+            more = os.read(c, 65536)
+            if not more: raise OSError("it closed")
+            left += more
+    try:
+        page = next(t for t in ask("Target.getTargets")["targetInfos"] if t["type"] == "page"); s = ask("Target.attachToTarget", targetId=page["targetId"], flatten=True)["sessionId"]
+        return json.loads(ask("Runtime.evaluate", s, expression=PAGE, awaitPromise=True, returnByValue=True)["result"]["value"])
+    finally:
+        late.cancel(); os.close(b); os.close(c)
+        try: os.killpg(p.pid, 9)
+        except OSError: pass
+        p.wait(); shutil.rmtree(home, ignore_errors=True)
+def c_browser():
+    app = next((b for b in ("/usr/local/bin/google-chrome-stable", "/usr/local/bin/chromium") if os.path.exists(b)), None); got = browser(app)
+    zone, lang = read("/etc/timezone"), os.environ.get("CAGE_WANT", os.environ.get("LANG", "en_US.UTF-8")).split()[-1].split(".")[0].replace("_", "-")
+    tidy = lambda z: os.path.realpath("/usr/share/zoneinfo/" + z)
+    if got["seen"]: yield "bad", f"Video calls in the browser give away an address: {got['seen'][0]}"
+    elif tidy(got["zone"]) != tidy(zone) or got["lang"] != lang: yield "bad", f"The browser tells websites {got['zone']} and {got['lang']}, which does not fit the clock and language in here"
+    else: yield "ok", f"The browser tells websites the same: {got['zone'].replace('_', ' ')}, {got['lang']}, on {got['there'].split()[0]}, and no address through video calls"
+    if os.path.realpath("/usr/local/bin/claude-desktop") == "/usr/local/lib/cage/run-app" and "disable_non_proxied_udp" in read("/usr/local/lib/cage/run-app"): yield "ok", "Claude starts with the same protection"
+    else: yield "bad", "Claude does not start with the protection against giving away an address"
+
+def c_exit():      # once unlocked, by the way programs themselves go
+    here = sys.argv[sys.argv.index("--after") + 1]; seen = re.search(r"^ip=(.*)$", fetch("https://1.1.1.1/cdn-cgi/trace", 8), re.M); seen = seen[1] if seen else (re.findall(r"^[\d.]{7,15}$", fetch("https://checkip.amazonaws.com/", 8).strip()) or [""])[0]
+    if seen and (seen == here or where(seen).get("net", "?") in saved()["vpn"]): yield "ok", f"What programs in here send does arrive from {seen}"
+    else: yield "bad", f"What programs in here send arrives from {seen}, not from your VPN" if seen else "Unlocked, but nothing in here gets through"
+def c_udp():
+    with ThreadPoolExecutor(3) as p: hit = any(list(p.map(lambda f: f(), (lambda: stun("stun.cloudflare.com", 3478), lambda: stun("stun.l.google.com", 19302), lambda: answers("1.1.1.1", 443, t=1.5)))))
+    if hit: yield "bad", "UDP gets out, and could go around your VPN"
+    else: yield "ok", "UDP, which many VPN apps let slip past, is refused"
+def c_lookup():
+    try: socket.getaddrinfo("claude.ai", 443, socket.AF_INET)
+    except OSError: yield "bad", "Name lookups do not work through your VPN"; return
+    dns = (run("getent", "ahostsv4", "whoami.akamai.net").stdout.split() or [""])[0]; i = where(dns) if dns else {}
+    yield "ok", "Name lookups go through your VPN too" + (f", and are answered by {i['org']}" if i.get("org") else "")
+
+def c_identity():
+    mac = read("/sys/class/net/eth0/address")
+    yield "info", f"Programs see a computer called \"{socket.gethostname()}\", with a random ID and a made-up network address" + (f" ({mac})" if mac else "")
+def c_native():
+    if not read("/config/.config/hostrun/settings", 9): yield "ok", "Commands on the Mac itself are off"; return
+    out = run("su", "-s", "/bin/bash", "abc", "-c", "cd /workspace && hostrun -n 'sh -c \"ls /Users/*/Library >/dev/null 2>&1 && echo LEAK || echo caged\"'", t=20).stdout
+    if "LEAK" in out: yield "bad", "Commands on the Mac can read your home folder there"
+    elif "caged" in out: yield "ok", "Commands on the Mac are on, and kept to the shared folder"
+    else: yield "info", "Commands on the Mac are on but not answering"
+
+def c_powers():
+    have = int(re.search(r"CapBnd:\s*(\w+)", read("/proc/self/status")).group(1), 16)
+    names = {12: "change the network", 13: "forge network packets", 16: "load drivers", 17: "touch the hardware", 19: "look into other programs", 21: "take over the system", 27: "open disks"}
+    got = [w for bit, w in names.items() if have >> bit & 1]
+    if got: yield "bad", "Programs have powers they must not have: " + ", ".join(got)
+    else: yield "ok", "Programs have none of the powers needed to break out"
+    if re.search(r"Seccomp:\s*2", read("/proc/self/status")): yield "ok", "Risky requests to the system are filtered"
+    else: yield "bad", "The filter for risky requests to the system is off"
+def c_engine():
+    socks = [p for p in ("/var/run/docker.sock", "/run/containerd/containerd.sock", "/run/podman/podman.sock", "/run/host-services/docker.proxy.sock") if os.path.exists(p)]
+    disks = [d for d in glob.glob("/dev/*") if stat.S_ISBLK(os.lstat(d).st_mode)]
+    if socks: yield "bad", f"The engine that runs the cage can be controlled from in here ({socks[0]})"
+    if disks: yield "bad", f"A disk outside the cage can be opened ({disks[0]})"
+    if read("/proc/2/comm") == "kthreadd": yield "bad", "Programs outside the cage are visible"
+    if not (socks or disks or read("/proc/2/comm") == "kthreadd"): yield "ok", "The engine, its disks and everything else that runs there are out of reach"
+def c_kernel():
+    got = []
+    for p in ("/proc/sys/kernel/core_pattern", "/proc/sysrq-trigger", "/sys/kernel/uevent_helper"):     # opened, never written
+        try: os.close(os.open(p, os.O_WRONLY)); got.append(p)
+        except OSError: pass
+    libc = ctypes.CDLL(None, use_errno=True); os.makedirs("/tmp/.safety-check", exist_ok=True)
+    if libc.mount(b"none", b"/tmp/.safety-check", b"tmpfs", 0, None) == 0: libc.umount(b"/tmp/.safety-check"); got.append("mounting")
+    os.rmdir("/tmp/.safety-check")
+    if got: yield "bad", f"System settings outside the cage can be changed from in here ({got[0]})"
+    else: yield "ok", "System settings outside the cage cannot be changed"
+def c_sandbox():
+    ok = run("su", "-s", "/bin/sh", "abc", "-c", "unshare --user --map-root-user --pid --net --fork chroot / /bin/true").returncode == 0
+    if ok: yield "ok", "Chrome and Claude run in a second sandbox of their own"
+    else: yield "info", "Chrome's own second sandbox is not available on this engine, so the cage is the only wall around it"
+
+def c_address():
+    with ThreadPoolExecutor(9) as p:
+        text = dict(zip(MIRRORS, p.map(fetch, MIRRORS.values()))); lookup = p.submit(run, "getent", "ahostsv4", "whoami.akamai.net")
+    seen = {}
+    for who, t in text.items():
+        m = re.search(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])", t if who != "Cloudflare" else (re.search(r"^ip=(.*)$", t, re.M) or [""])[0])
+        if m: seen.setdefault(m[0], []).append(who)
+    if not seen: yield "look", "No website answered, so there is no internet in here right now", {"offline": True}; return
+    main = max(seen, key=lambda a: len(seen[a])); found = place(text["ipinfo.io"])
+    with ThreadPoolExecutor(5) as p: about = dict(zip(seen, p.map(lambda a: found if found.get("ip") == a else where(a), seen)))
+    here = about[main]
+    def more(a): i = about[a]; return {"ip": a, "all": list(seen), "city": i.get("city"), "country": i.get("country"), "org": i.get("org"), "net": i.get("net"), "main": a == main}
+    yield verdict(more(main), f"Websites see {main}" + (f": {i}" if (i := words(here)) else ""))
+    n = sum(map(len, seen.values()))
+    if len(seen) == 1:
+        if n > 2 and "a site in China" in seen[main]: yield "ok", f"{'All' if n == len(MIRRORS) else 'The'} {n} sites asked, in different countries, see the same address, so none is sent around your VPN"
+        else: yield "info", f"Only {n} of {len(MIRRORS)} sites answered, too few to tell whether some are sent around your VPN"
+    for a in seen:
+        if a == main: continue
+        i, who = about[a], " and ".join(seen[a]); text_ = f"{who.replace('a site', 'A site', 1) if who[:2] == 'a ' else who} saw a different address: {a}" + (f" ({w})" if (w := words(i)) else "")
+        if i.get("net") and i["net"] == here.get("net"): yield "info", text_ + ". Normal: your VPN has several"
+        else: yield verdict({**more(a), "far": not i.get("country") or i["country"] != here.get("country")}, text_)
+    zone = here.get("timezone")
+    try: gap = datetime.now(ZoneInfo(zone)).utcoffset() != datetime.now().astimezone().utcoffset()
+    except Exception: gap = zone = None
+    if gap: yield "look", f"Your clock says {read('/etc/timezone')}, but your address is in {zone}. Websites can notice", {"command": f"claudecage config CAGE_TZ {zone}"}
+    elif zone: yield "ok", "Your clock fits the place your address is in"
+    dns = (lookup.result().stdout.split() or [""])[0]
+    if dns: yield "info", f"Name lookups are answered from {words(where(dns)) or dns}"
+
+def place(t):      # what ipinfo.io or ipwho.is says about an address, in one form
+    try: j = json.loads(t); c = j.get("connection") or {}; z = j.get("timezone")
+    except (ValueError, AttributeError): return {}
+    asn, _, org = (j.get("org") or "").partition(" ") if not c else (f"AS{c.get('asn')}", "", c.get("org") or c.get("isp") or "")
+    i = {"ip": j.get("ip"), "city": j.get("city"), "country": j.get("country_code") or j.get("country"), "org": org, "timezone": z.get("id") if isinstance(z, dict) else z}
+    i = {k: v for k, v in i.items() if isinstance(v, str) and v}
+    return {**i, "net": f"{asn} {i['country']}"} if re.fullmatch(r"AS\d+", asn) and i.get("country") else i if i.get("country") else {}
+def where(a): return place(fetch(f"https://ipinfo.io/{a}/json", 8)) or place(fetch(f"https://ipwho.is/{a}", 8))
+def words(i): return ", ".join(i[k] for k in ("city", "country", "org") if i.get(k))
+def saved():
+    told = [n for n in read("/run/cage-vpn").split(";") if n]     # what you confirmed on the Mac
+    try: s = json.loads(read(SAVED) or "{}"); s = {k: [str(x) for x in s.get(k, [])] for k in ("vpn", "own")}
+    except (ValueError, AttributeError, TypeError): s = {"vpn": [], "own": []}
+    return {"vpn": s["vpn"] + told, "own": [n for n in s["own"] if n not in told]}
+def verdict(more, said):     # an address, against what you told this check before
+    s, n = saved(), more["net"]; more = {**more, "said": said, "ask": False}; ask = {**more, "ask": bool(n)}
+    if not more["main"]:
+        around = "Your VPN app sends some sites around the VPN: switch it from Rule or Bypass to Global mode"
+        if n and n in s["vpn"]: return "ok", said + ". That is your VPN too", more
+        if n and n in s["own"]: return "bad", said + ". That is your own connection. " + around, more
+        return ("bad", said + ". " + around, ask) if more["far"] else ("look", said + ". If that is your own connection, your VPN app sends some sites around the VPN", ask)
+    if n and n in s["own"]: return "bad", said + ". You said that is your own connection, so your VPN is not hiding you", more
+    if n and n in s["vpn"]: return "ok", said + ". That is the VPN you confirmed", more
+    if n and s["vpn"]: return "look", said + ". That is not the VPN you confirmed before", ask
+    return "look", said + ". This must be your VPN's, not your own", ask
+
+CHECKS = [("address", c_address)] + [("leaks", f) for f in (c_tunnel, c_direct, c_ipv6, c_dns, c_proxy, c_lan, c_rules)] + \
+         [("mac", f) for f in (c_folders, c_serial, c_radio, c_settings, c_clock, c_browser, c_native, c_identity)] + [("walls", f) for f in (c_powers, c_engine, c_kernel, c_sandbox)]
+if "--gate" in sys.argv: CHECKS = [("leaks", c_closed)] + CHECKS[1:]
+if "--after" in sys.argv: CHECKS = [("leaks", f) for f in (c_exit, c_udp, c_ipv6, c_lookup)]
+
+def results():     # as they come in
+    def one(k):
+        section, f = CHECKS[k]
+        try: got = list(f())
+        except Exception as e: got = [("look", f"One test could not run ({f.__name__[2:]}: {type(e).__name__})")]
+        return [{"id": f"{k:02}.{i}", "check": f.__name__[2:], "section": section, "kind": r[0], "text": r[1], **({"more": r[2]} if len(r) > 2 else {})} for i, r in enumerate(got)]
+    with ThreadPoolExecutor(len(CHECKS)) as p:
+        for done in as_completed([p.submit(one, k) for k in range(len(CHECKS))]): yield from done.result()
+
+# ---------- in the terminal ----------
+def terminal():
+    tty = sys.stdout.isatty(); color = (lambda n, t: f"\033[{n}m{t}\033[0m") if tty else (lambda n, t: t)
+    if tty: print("Checking...", end="\r", flush=True)
+    all_ = sorted(results(), key=lambda r: r["id"]); mark = {"ok": color(32, "ok  "), "look": color(33, "LOOK"), "bad": color(31, "FAIL"), "info": "    "}
+    for key, title in SECTIONS.items():
+        print("\n" + title)
+        for r in all_:
+            if r["section"] == key:
+                print(f"  {mark[r['kind']]}  {r['text']}")
+                if r.get("more", {}).get("ask") and r["more"]["main"]: print("        To confirm it once, open Safety Check inside the cage.")
+                if "command" in r.get("more", {}): print(f"        To match them, in Terminal on your Mac: {r['more']['command']}")
+    bad, look = (sum(r["kind"] == k for r in all_) for k in ("bad", "look"))
+    print("\n" + (color(31, "NOT SAFE: see FAIL above.") if bad else color(33, "No internet in here. If your VPN is off, that is right: nothing gets out without it. Connect it and run this again.") if any(r.get("more", {}).get("offline") for r in all_) else color(33, "Nothing got out. Have a look at the lines marked LOOK.") if look else color(32, "All good.")))
+    print("What websites see through Chrome: open Safety Check inside the cage.")
+    sys.exit(1 if bad else 0)
+
+# ---------- in a window ----------
+def window():
+    key, state, beat = secrets.token_urlsafe(16), {"run": 0, "done": False, "results": []}, [time.time() + 60]
+    def work(n):
+        p = subprocess.Popen(["sudo", "-n", os.path.abspath(__file__), "--lines"], stdout=subprocess.PIPE, text=True)
+        for line in p.stdout:
+            if state["run"] == n: state["results"].append(json.loads(line))
+        if state["run"] == n:
+            if p.wait(): state["results"].append({"id": "99", "section": "walls", "kind": "look", "text": "The check did not finish. Run it again"})
+            state["done"] = True
+    def again(): state.update(run=state["run"] + 1, done=False, results=[]); threading.Thread(target=work, args=(state["run"],), daemon=True).start()
+    class Page(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+        def send(self, body=b"", kind="application/json", code=200):
+            self.send_response(code); self.send_header("Content-Type", kind); self.send_header("Cache-Control", "no-store"); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+        def do_GET(self):
+            beat[0] = time.time()
+            if self.path == f"/{key}/": self.send(open("/usr/local/lib/cage/safety-check.html", "rb").read(), "text/html; charset=utf-8")
+            elif self.path == f"/{key}/state": self.send(json.dumps({**state, "zone": read("/etc/timezone"), "lang": os.environ.get("LANG", "").split(".")[0].replace("_", "-")}).encode())
+            else: self.send(b"", code=404)
+        def do_POST(self):
+            body = self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 9999))
+            if self.path == f"/{key}/again": again(); self.send(b"{}"); return
+            if self.path != f"/{key}/answer": self.send(b"", code=404); return
+            a, s = json.loads(body), saved(); s = {k: [x for x in v if x != a["net"]] for k, v in s.items()}; s["vpn" if a["vpn"] else "own"].append(str(a["net"]))
+            os.makedirs(os.path.dirname(SAVED), exist_ok=True)
+            with open(SAVED + ".new", "w") as f: json.dump(s, f, indent=1)
+            os.replace(SAVED + ".new", SAVED)
+            for r in state["results"]:
+                if r.get("more", {}).get("net") == a["net"]: r["kind"], r["text"], r["more"] = verdict(r["more"], r["more"]["said"])
+            self.send(b"{}")
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page); threading.Thread(target=server.serve_forever, daemon=True).start(); again()
+    chrome = next((b for b in ("/usr/local/bin/google-chrome-stable", "/usr/local/bin/chromium") if os.path.exists(b)), "xdg-open"); url = f"http://127.0.0.1:{server.server_port}/{key}/"
+    subprocess.Popen([chrome, url] if chrome == "xdg-open" else [chrome, f"--app={url}", "--window-size=780,800"], start_new_session=True)
+    while time.time() - beat[0] < 150: time.sleep(5)     # the window asks now and then as long as it is open
+
+if "--window" in sys.argv: window()
+elif os.geteuid(): os.execvp("sudo", ["sudo", "--preserve-env=DISPLAY,WAYLAND_DISPLAY", os.path.abspath(__file__), *sys.argv[1:]])     # as root, to find what root could find
+elif "--lines" in sys.argv:
+    for r in results(): print(json.dumps(r), flush=True)
+else: terminal()

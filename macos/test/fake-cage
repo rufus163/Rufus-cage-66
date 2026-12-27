@@ -1,0 +1,30 @@
+#!/bin/bash
+# Stands in for `claudecage` when the windows are tested: no containers, only what the apps would hear. The folder layer is real.
+#   $D/gate      what the check finds: open, ask, own, offline or leak      $D/state   what the gateway says afterwards
+#   $D/say       lines from inside the cage, for the bridge                 $D/heard   what the app told the bridge
+D="${FAKE:-/tmp/fake-cage}"; HERE="$(cd "$(dirname "$0")" && pwd)"; mkdir -p "$D/shared/Downloads"; [ -f "$D/gate" ] || echo ask > "$D/gate"; touch "$D/say" "$D/heard" "$D/calls" "$D/state"
+while :; do case "${1:-}" in -p|-d) shift 2 ;; -y) shift ;; *) break ;; esac; done
+echo "$*" >> "$D/calls"
+row() { printf '{"kind":"%s","section":"","check":"%s","text":"%s"}\n' "$1" "$2" "$3"; sleep 0.05; }
+end() { printf '{"gate":"%s","why":"%s","ip":"203.0.113.7","net":"AS20473 US","place":"Los Angeles, US","org":"Example Hosting","mac":"198.51.100.4"}\n' "$1" "$2"; }
+case "${1:-}" in
+  app-info) printf 'port=3900\npassword=x\nscale=2\nfolder=%s\nnative=off\nlogin=off\nmicrophone=false\nwayland=true\nsync=%s\n' "$D/shared" "$(ls "$D/sync" 2>/dev/null | wc -l | tr -d ' ')" ;;
+  start) echo Starting; sleep 0.5; echo Running. ;;
+  stop) sleep 0.5 ;;
+  vpn) [ "$2" = yes ] && echo open > "$D/gate" || echo own > "$D/gate" ;;
+  gate) case "${2:-}" in
+      follow) exec 3<&0; ( cat <&3 >/dev/null; kill $$ ) & last=''; while :; do read -r l < "$D/state"; [ "$l" = "$last" ] || { echo "$l"; last="$l"; }; sleep 0.3; done ;;
+      now) ;;
+      *) g="$(cat "$D/gate")"
+        for t in "Everything goes through your VPN" "Nothing gets out beside it" "IPv6 is off" "Names are looked up at the far end" "Your proxy cannot be reached directly" "Your home network is out of reach" "The firewall is complete" "Nothing was online before this check" "Only the shared folder is there" "No serial number of your Mac" "No Bluetooth, Wi-Fi or USB" "Settings that would tell on you are off" "No keys or logins of your Mac" "No special rights" "The engine is up to date" "The kernel is up to date" "Programs are locked in twice" "The clock fits the place: Los Angeles" "Chrome shows the same: time zone, language, no WebRTC"; do row ok x "$t"; done
+        case "$g" in
+          open) row info x "Four sites in three countries see the same address"; end open ''; echo "open|203.0.113.7|AS20473 US|" > "$D/state"; exit 0 ;;
+          ask) end ask vpn; echo "closed vpn|203.0.113.7|AS20473 US|" > "$D/state"; exit 2 ;;
+          leak) row bad x "The address 198.51.100.4 was reached past the VPN"; row look x "The time zone does not fit the place"; end closed leak; echo "closed leak|||" > "$D/state"; exit 1 ;;
+          *) row bad x "Websites see your own connection"; end closed "$g"; echo "closed $g|||" > "$D/state"; exit 1 ;;
+        esac ;;
+    esac ;;
+  bridge) echo "began $2" >> "$D/heard"; tail -n 0 -f "$D/say" 2>/dev/null & t=$!; echo '{"ready":"x"}'; while IFS= read -r l; do printf '%s\n' "$l" >> "$D/heard"; case "$l" in *'"open"'*claude*) echo '{"windows":[{"id":1,"app":"com.anthropic.Claude","title":"Claude","front":true},{"id":2,"app":"google-chrome","title":"Example Domain - Google Chrome","front":false}]}' ;; *'"paste"'*) echo '{"pasted":true}' ;; esac; done; kill $t; echo "ended $2" >> "$D/heard" ;;
+  sync) shift; mkdir -p "$D/sync"; exec "$HERE/bin/cage-sync" "$D/sync" "$D/shared" "$@" ;;
+  update) echo Updated. ;;
+esac
