@@ -49,10 +49,10 @@ void alert(NSWindow *w, NSString *title, NSString *info);
 @property (strong) Talk *lock, *bridge, *sync;      // what the gateway says; what the cage says; the layer for your folders
 @property (copy) NSString *front;                    // the program in front in the cage
 @property (strong) NSDictionary *last;               // what the last check that passed found
-@property BOOL live, busy, declined, checking, unlocked, shown, wanted;
+@property BOOL live, busy, declined, checking, unlocked, shown, wanted, aside;      // aside: the other app shows this cage now
 @property int misses;
 - (instancetype)initWithProfile:(NSString *)profile;
-- (void)build; - (void)open; - (void)start:(id)s; - (void)check:(id)s; - (void)load; - (void)drop; - (void)opened; - (void)closed; - (void)reveal:(BOOL)on;
+- (void)build; - (void)open; - (void)start:(id)s; - (void)check:(id)s; - (void)load; - (void)drop; - (void)opened; - (void)closed; - (void)take; - (void)reveal:(BOOL)on;
 - (void)run:(NSArray<NSString *> *)args text:(void (^)(NSString *))text done:(void (^)(int, NSString *))done;
 - (void)readInfo:(void (^)(BOOL))then;
 - (void)showOutput:(NSString *)title args:(NSArray *)args then:(void (^)(int))then; - (void)lookNow;

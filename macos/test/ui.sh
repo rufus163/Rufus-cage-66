@@ -63,6 +63,8 @@ from '{"notify":5,"app":"Claude","title":"Claude is done","text":"The report is 
 mkdir -p /tmp/up/claude-cage-9.9/app; echo 'echo "$CAGE_APP_PID" > /tmp/fake-cage/installed; echo Installing the new one' > /tmp/up/claude-cage-9.9/install.sh; touch /tmp/up/claude-cage-9.9/claudecage; sed 's/<string>1\.[0-9.]*</<string>9.9</' app/Info.plist > /tmp/up/claude-cage-9.9/app/Info.plist; (cd /tmp/up && ditto -ck --keepParent claude-cage-9.9 claude-cage-9.9.zip)
 was=$(pgrep -x ClaudeCageNative); (menu "Claude Cage Native" "Install Update…" &) ; sleep 1.5; goto /tmp/up/claude-cage-9.9.zip; shot 14-update-file 0.2; ui 'click (first button of window 1 whose name is "Install")' | grep -i error; sleep 1; shot 15-update; ui 'click (first button of window 1 whose name is "Install")' | grep -i error
 ok "an update runs its installer" "soon '[ \"\$(cat $D/installed)\" = \"$was\" ]'"; ok "and the app opens itself again" "T=60 soon 'n=\$(pgrep -x ClaudeCageNative) && [ \$n != $was ]'"; soon "shown \"Claude Cage is ready\""; shot 16-reopened
+mkdir -p /tmp/code; echo 'sleep 60; true' > /tmp/code/claudecage; bash /tmp/code/claudecage -p default claude & code=$!
+(key q "command down" &); ok "asks first when Claude Code is at work" 'soon "ui \"get value of every static text of window 1\" | grep -q \"still running in Terminal\""'; shot 17-quit 0.2; ui 'click (first button of window 1 whose name is "Cancel")' | grep -i error; kill $code; pkill -f "sleep 60"; pgrep -x ClaudeCageNative >/dev/null || echo "FAIL  Cancel"
 key q "command down"; ok "quitting ends it" 'soon "! pgrep -x ClaudeCageNative"'; ok "and stops the cage" "tail -2 $D/calls | grep -q '^stop'"; ok "and leaves nothing running" 'soon "! pgrep -f cage-sync && ! pgrep -f \"bash.*fake-cage\""'
 }
 desktop() {
@@ -70,6 +72,9 @@ P=ClaudeCage; echo open > $D/gate; : > $D/heard; open "$apps/Claude Cage.app"; o
 ok "folders are looked after here too" 'soon "pgrep -f \"cage-sync.*serve\""'
 press "Open Desktop"; shot 21-desktop 1.5; menu Desktop "Safety Page"; ok "back to the page" 'soon "shown \"Claude Cage is ready\""'; echo own > $D/gate; menu Desktop "Check Again"; ok "locked again" 'soon "shown Locked"'; shot 22-desktop-locked
 press "But That Is My VPN"; ok "a wrong no can be put right" 'soon "shown \"Claude Cage is ready\""'
+open "$apps/Claude Cage Native.app"; soon "shown \"Open in Claude Cage Native\""; P=ClaudeCageNative; ok "one app at a time: Native has it now" 'soon "shown \"Claude Cage is ready\""'; press Claude; sleep 1; P=ClaudeCage; ok "the desktop steps aside" 'soon "shown \"Open in Claude Cage Native\""'; shot 23-both
+press "Show It Here"; ok "and takes it back" 'soon "shown \"Claude Cage is ready\""'; P=ClaudeCageNative; ok "then Native steps aside" 'soon "shown \"Open in Claude Cage\""'; osascript -e 'tell application "System Events" to set frontmost of process "ClaudeCageNative" to true'
+n=$(grep -c '^stop' $D/calls); key q "command down"; ok "Native quits" 'soon "! pgrep -x ClaudeCageNative"'; ok "without stopping the cage under the other" "[ $n = \$(grep -c '^stop' $D/calls) ]"; P=ClaudeCage; osascript -e 'tell application "System Events" to set frontmost of process "ClaudeCage" to true'
 n=$(grep -c '^stop' $D/calls); key q "command down"; ok "quitting" 'soon "! pgrep -x ClaudeCage"'; ok "leaves the desktop running" "[ $n = \$(grep -c '^stop' $D/calls) ]"
 }
 native; desktop; kill $web; echo; echo "--- what the app said to the cage"; cut -c1-200 $D/heard; echo "--- commands"; uniq -c $D/calls; ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i claude && { bad=1; cat ~/Library/Logs/DiagnosticReports/ClaudeCage* | head -c 6000; }
