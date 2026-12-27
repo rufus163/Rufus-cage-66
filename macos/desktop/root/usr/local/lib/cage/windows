@@ -40,6 +40,7 @@ class Desktop:
             elif op == 1: w["app"] = text()
             elif op == 4: n = struct.unpack_from("<I", body)[0] // 4; w["state"] = {("maximized", "minimized", "active", "fullscreen")[k] for k in struct.unpack_from(f"<{n}I", body, 4) if k < 4}
             elif op == 6: del self.windows[obj]
+            elif op == 7: w["parent"] = struct.unpack("<I", body)[0]
         elif op == 0 and obj < 0xff000000 and len(body) == 4: self.synced.add(obj)
     def do(self, action, i):
         op, body = {"maximize": (0, b""), "minimize": (2, b""), "activate": (4, struct.pack("<I", self.seat)), "close": (5, b""), "fullscreen": (8, struct.pack("<I", 0)), "window": (9, b"")}[action]

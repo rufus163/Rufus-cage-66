@@ -20,11 +20,18 @@ cp /etc/opt/chrome/policies/managed/cage.json /etc/chromium/policies/managed/cag
 panel="$(readlink -f "$(command -v selkies-desktop)")"
 if [ ! -e "$panel.bin" ]; then
   mv "$panel" "$panel.bin"
-  printf '#!/bin/bash\n. /usr/local/lib/cage/clean-env\nexec %s "$@"\n' "$panel.bin" > "$panel"
+  # With only Claude on show (see bridge) it is not started at all, and something idle takes its place
+  printf '#!/bin/bash\n[ $# = 0 ] && [ -e /config/.XDG/cage-app ] && exec sleep 2147483\n. /usr/local/lib/cage/clean-env\nexec %s "$@"\n' "$panel.bin" > "$panel"
   chmod 755 "$panel"
 fi
 
 /usr/local/lib/cage/make-launchers
+
+# File dialogs of apps go to the bridge, which hands them to the Mac, or shows them in here
+printf '[portal]\nDBusName=org.freedesktop.impl.portal.desktop.cage\nInterfaces=org.freedesktop.impl.portal.FileChooser\nUseIn=selkies\n' > /usr/share/xdg-desktop-portal/portals/cage.portal
+mkdir -p /etc/xdg/xdg-desktop-portal
+printf '[preferred]\ndefault=gtk\norg.freedesktop.impl.portal.FileChooser=cage\norg.freedesktop.impl.portal.Secret=gnome-keyring\n' | tee /etc/xdg/xdg-desktop-portal/portals.conf > /etc/xdg/xdg-desktop-portal/selkies-portals.conf
+printf '[D-BUS Service]\nName=org.freedesktop.impl.portal.desktop.cage\nExec=/usr/local/lib/cage/bridge dialogs\n' > /usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.cage.service
 
 # From here on, apps that get installed are yours: remember them (see lib/cage/apps). A hook that fails must never stop apt
 /usr/local/lib/cage/apps base

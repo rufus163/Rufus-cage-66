@@ -1,0 +1,137 @@
+#!/usr/bin/python3 -I
+"""Between the cage and the window on the Mac, which starts this with `docker exec -i` and talks to it in lines of JSON.
+
+  bridge app       for Claude Cage Native: no panel, Claude fills the picture, notifications go to the Mac
+  bridge desktop   for Claude Cage: only says which window is in front
+  bridge dialogs   started by the desktop itself when no window on the Mac is there to answer file dialogs: shows them in here
+
+It asks for nothing the Mac would do by itself. A file dialog is answered by you, in the Mac's own dialog; "show in folder"
+only opens Finder; a notification only shows text.
+"""
+import importlib.machinery, importlib.util, json, os, re, signal, subprocess, sys, time, urllib.parse
+import gi
+gi.require_version("Gio", "2.0"); from gi.repository import Gio, GLib
+
+LIB, RUN = "/usr/local/lib/cage/", "/config/.XDG"
+os.environ.setdefault("XDG_RUNTIME_DIR", RUN); os.environ.setdefault("DBUS_SESSION_BUS_ADDRESS", f"unix:path={RUN}/bus"); os.environ.setdefault("WAYLAND_DISPLAY", "wayland-0")
+MODE = f"{RUN}/cage-app"          # while this is there, the panel stays away (see finish-image)
+CHOOSER, NAME, GTK, WHERE = "org.freedesktop.impl.portal.FileChooser", "org.freedesktop.impl.portal.desktop.cage", "org.freedesktop.impl.portal.desktop.gtk", "/org/freedesktop/portal/desktop"
+call = lambda n: f'<method name="{n}"><arg type="o" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="a{{sv}}" direction="in"/><arg type="u" direction="out"/><arg type="a{{sv}}" direction="out"/></method>'
+XML = f'''<node><interface name="{CHOOSER}">{call("OpenFile")}{call("SaveFile")}{call("SaveFiles")}</interface>
+<interface name="org.freedesktop.Notifications">
+<method name="GetCapabilities"><arg type="as" direction="out"/></method><method name="GetServerInformation"><arg type="s" direction="out"/><arg type="s" direction="out"/><arg type="s" direction="out"/><arg type="s" direction="out"/></method>
+<method name="Notify"><arg type="s" direction="in"/><arg type="u" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="as" direction="in"/><arg type="a{{sv}}" direction="in"/><arg type="i" direction="in"/><arg type="u" direction="out"/></method>
+<method name="CloseNotification"><arg type="u" direction="in"/></method>
+<signal name="NotificationClosed"><arg type="u"/><arg type="u"/></signal><signal name="ActionInvoked"><arg type="u"/><arg type="s"/></signal></interface>
+<interface name="org.freedesktop.FileManager1">
+<method name="ShowItems"><arg type="as" direction="in"/><arg type="s" direction="in"/></method><method name="ShowFolders"><arg type="as" direction="in"/><arg type="s" direction="in"/></method><method name="ShowItemProperties"><arg type="as" direction="in"/><arg type="s" direction="in"/></method></interface></node>'''
+info, loop, bus = Gio.DBusNodeInfo.new_for_xml(XML), GLib.MainLoop(), None
+mode = sys.argv[1] if len(sys.argv) > 1 else "desktop"
+
+def tell(**what):
+    try: sys.stdout.write(json.dumps(what) + "\n"); sys.stdout.flush()
+    except OSError: loop.quit()
+def own(name): bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName", GLib.Variant("(su)", (name, 7)), None, 0, -1, None)     # take it over, and let the next one do the same
+def path_of(uri): return urllib.parse.unquote(urllib.parse.urlparse(uri).path) if uri.startswith("file:") else uri
+
+# ---------- file dialogs ----------
+asked, count = {}, 0
+def chooser(conn, sender, path, iface, method, args, inv):
+    global count
+    if mode == "dialogs": pass_on(method, args, inv); return
+    handle, _, _, title, opt = args.unpack(); count += 1; asked[count] = inv; text = lambda b: bytes(b).rstrip(b"\0").decode(errors="replace")
+    kinds = [{"name": n, "match": [m for k, m in rules]} for n, rules in opt.get("filters", [])]
+    names = [text(f) for f in opt["files"]] if "files" in opt else [opt["current_name"]] if opt.get("current_name") else [os.path.basename(text(opt["current_file"]))] if opt.get("current_file") else []
+    tell(dialog=count, kind={"OpenFile": "open", "SaveFile": "save", "SaveFiles": "save-all"}[method], title=title, folder=bool(opt.get("directory")), many=bool(opt.get("multiple")), kinds=kinds, names=names, at=text(opt["current_folder"]) if opt.get("current_folder") else "")
+def answered(n, paths):
+    inv = asked.pop(n, None)
+    if not inv: return
+    ok = [p for p in paths or [] if isinstance(p, str) and p.startswith("/workspace/")]
+    inv.return_value(GLib.Variant("(ua{sv})", (0, {"uris": GLib.Variant("as", ["file://" + urllib.parse.quote(p) for p in ok])}) if ok else (1, {})))
+def pass_on(method, args, inv):       # to the ordinary Linux dialog
+    def done(b, r):
+        try: inv.return_value(b.call_finish(r))
+        except GLib.Error: inv.return_value(GLib.Variant("(ua{sv})", (2, {})))
+    bus.call(GTK, WHERE, CHOOSER, method, args, None, 0, GLib.MAXINT32, None, done)
+
+# ---------- notifications, and "show in folder" ----------
+note = 0
+def notifications(conn, sender, path, iface, method, args, inv):
+    global note
+    if method == "Notify":
+        app, replaces, icon, title, body, actions, hints, wait = args.unpack(); note = replaces or note + 1; n = replaces or note
+        tell(notify=n, app=app, title=title[:200], text=re.sub(r"<[^>]+>", "", body)[:600]); inv.return_value(GLib.Variant("(u)", (n,)))
+    elif method == "GetCapabilities": inv.return_value(GLib.Variant("(as)", (["body", "actions"],)))
+    elif method == "GetServerInformation": inv.return_value(GLib.Variant("(ssss)", ("Claude Cage", "", "1", "1.2")))
+    else: tell(unnotify=args.unpack()[0]); inv.return_value(None)
+def clicked(n):
+    for signal_, v in (("ActionInvoked", GLib.Variant("(us)", (n, "default"))), ("NotificationClosed", GLib.Variant("(uu)", (n, 2)))): bus.emit_signal(None, "/org/freedesktop/Notifications", "org.freedesktop.Notifications", signal_, v)
+def files(conn, sender, path, iface, method, args, inv): tell(reveal=[p for u in args.unpack()[0][:20] if (p := os.path.realpath(path_of(u))).startswith("/workspace/")]); inv.return_value(None)
+
+# ---------- windows ----------
+desk, said, tidied = None, None, {}
+MAIN = "com.anthropic.claude"
+def windows():
+    global desk
+    try:
+        loader = importlib.machinery.SourceFileLoader("windows", LIB + "windows"); m = importlib.util.module_from_spec(importlib.util.spec_from_loader("windows", loader)); loader.exec_module(m); desk = m.Desktop()
+    except (OSError, SystemExit, KeyError): GLib.timeout_add(1000, lambda: windows() and False); return
+    GLib.io_add_watch(desk.s.fileno(), GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP, changed); changed(None, 0)
+def changed(fd, why):
+    global desk
+    try:
+        if fd is not None: desk.read()
+        while len(desk.buf) >= 8 and len(desk.buf) >= int.from_bytes(desk.buf[6:8], "little"): desk.read()
+    except (OSError, SystemExit): desk = None; tell(windows=[]); GLib.timeout_add(1000, lambda: windows() and False); return False
+    GLib.idle_add(report); return True
+def report():
+    global said
+    if not desk: return False
+    now = [{"id": i, "app": w["app"], "title": w["title"], "front": "active" in w["state"]} for i, w in desk.windows.items() if w["app"] or w["title"]]
+    if mode == "app": arrange()
+    if now != said: said = now; tell(windows=now)
+    return False
+def arrange():     # Claude has no frame of its own, everything else fills the picture with one
+    main = next((i for i, w in desk.windows.items() if MAIN in w["app"].lower() and not w.get("parent")), None)
+    for i, w in desk.windows.items():
+        if w.get("parent") or not w["app"]: continue
+        want = "fullscreen" if i == main else "maximized"; tries = tidied.get(i, 0)
+        if want in w["state"] or "minimized" in w["state"]: tidied[i] = 0; continue
+        if MAIN in w["app"].lower() and i != main or tries > 5: continue
+        tidied[i] = tries + 1; desk.do("fullscreen" if i == main else "maximize", i)
+
+# ---------- from the Mac ----------
+def heard(fd, why):
+    global rest
+    more = os.read(0, 65536)
+    if not more: loop.quit(); return False
+    *lines, rest = (rest + more).split(b"\n")
+    for l in lines:
+        try: m = json.loads(l)
+        except ValueError: continue
+        if "open" in m: subprocess.Popen([LIB + "launch", *[str(x) for x in (m["open"] if isinstance(m["open"], list) else [m["open"]])]], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if "activate" in m and desk and m["activate"] in desk.windows: desk.do("activate", m["activate"])
+        if "close" in m and desk and m["close"] in desk.windows: desk.do("close", m["close"])
+        if "dialog" in m: answered(m["dialog"], m.get("paths"))
+        if "clicked" in m: clicked(int(m["clicked"]))
+    return True
+rest = b""
+
+def panel(away):
+    if away: open(MODE, "w").close(); subprocess.run(["selkies-desktop", "--quit"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env={**os.environ, "PATH": "/usr/bin:/bin:/opt/selkies/bin"})
+    elif os.path.exists(MODE): os.unlink(MODE); subprocess.run(["pkill", "-xf", "sleep 2147483"])      # the panel comes back
+
+def main():
+    global bus
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION); bus.register_object(WHERE, info.interfaces[0], chooser)
+    for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP): GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, s, loop.quit)
+    if mode == "dialogs": own(NAME); loop.run(); return
+    GLib.io_add_watch(0, GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP, heard); windows()
+    if mode == "app":
+        panel(True); own(NAME)
+        bus.register_object("/org/freedesktop/Notifications", info.interfaces[1], notifications); bus.register_object("/org/freedesktop/FileManager1", info.interfaces[2], files)
+        own("org.freedesktop.Notifications"); own("org.freedesktop.FileManager1")
+    tell(ready=mode); loop.run()
+    for n in list(asked): answered(n, None)
+    if mode == "app": panel(False)
+main()
