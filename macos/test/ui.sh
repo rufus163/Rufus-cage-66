@@ -53,14 +53,17 @@ ui 'set b to every button of UI element 1 of (first row of table 1 of scroll are
 click item 1 of b' | grep -i error; ok "undo" "soon 'grep -q one $mine/src/main.py && grep -q one $c/src/main.py'"
 side Claude; sleep 0.5; from '{"dialog":3,"kind":"save","title":"Save","folder":false,"many":false,"kinds":[],"names":["report.pdf"],"at":""}'; soon sheet; shot 09-save; press Save "sheet 1 of window 1"; soon "heard report.pdf"
 r="$(grep -o '/workspace[^"]*report.pdf' $D/heard | sed 's/\\//g' | tail -1)"; mkdir -p "$(dirname "$D/shared/${r#/workspace/}")"; echo pdf > "$D/shared/${r#/workspace/}"
-ok "saving puts it where you said" "soon '[ -f ~/Downloads/report.pdf ]'"; ok "marked as downloaded" "xattr -p com.apple.quarantine ~/Downloads/report.pdf | grep -q 'Claude Cage'"
+ok "saving puts it where you said" "soon '[ -f ~/Downloads/report.pdf ]'"; ok "marked as downloaded" "xattr -p com.apple.quarantine ~/Downloads/report.pdf | tee /dev/stderr | grep -q 'Claude.*Cage'"; xattr -p com.apple.quarantine ~/Downloads/report.pdf
 echo zip > $D/shared/Downloads/from-chrome.zip.crdownload; sleep 0.5; mv $D/shared/Downloads/from-chrome.zip.crdownload $D/shared/Downloads/from-chrome.zip; ok "a download lands in your Downloads" "soon '[ -f ~/Downloads/from-chrome.zip ]'"
 : > $D/sent; osascript -e 'set the clipboard to (POSIX file "/tmp/holiday.jpg")'; key v "command down"; ok "Cmd-V with a file from Finder" 'soon "heard paste && grep -q 65507 $D/sent"'
 osascript -e 'set the clipboard to "plain"'
 echo "closed offline||||" > $D/state; ok "covered at once when the VPN goes" 'soon "shown Paused"'; shot 10-paused 0.3; echo "open|203.0.113.7|AS20473 US|" > $D/state; ok "goes on by itself" 'soon "! shown Paused"'; shot 11-back 0.5
 echo leak > $D/gate; echo "closed changed||||" > $D/state; ok "another place: checked again, and locked" 'soon "shown Locked"'; shot 12-locked; echo open > $D/gate; press "Check Again"; soon "! shown Locked && ! shown Checking"; shot 13-again 1
 from '{"notify":5,"app":"Claude","title":"Claude is done","text":"The report is ready."}'; sleep 0.5
-key q "command down"; ok "quitting ends it" 'soon "! pgrep -x ClaudeCageNative"'; ok "and stops the cage" "tail -2 $D/calls | grep -q '^stop'"; ok "and leaves nothing running" 'soon "! pgrep -f cage-sync && ! pgrep -f \"tail -n\""'
+mkdir -p /tmp/up/claude-cage-9.9/app; echo 'echo "$CAGE_APP_PID" > /tmp/fake-cage/installed; echo Installing the new one' > /tmp/up/claude-cage-9.9/install.sh; touch /tmp/up/claude-cage-9.9/claudecage; sed 's/<string>1\.[0-9.]*</<string>9.9</' app/Info.plist > /tmp/up/claude-cage-9.9/app/Info.plist; (cd /tmp/up && ditto -ck --keepParent claude-cage-9.9 claude-cage-9.9.zip)
+was=$(pgrep -x ClaudeCageNative); (menu "Claude Cage Native" "Install Update…" &) ; sleep 1.5; goto /tmp/up/claude-cage-9.9.zip; shot 14-update-file 0.2; ui 'click (first button of window 1 whose name is "Install")' | grep -i error; sleep 1; shot 15-update; ui 'click (first button of window 1 whose name is "Install")' | grep -i error
+ok "an update runs its installer" "soon '[ \"\$(cat $D/installed)\" = \"$was\" ]'"; ok "and the app opens itself again" "T=60 soon 'n=\$(pgrep -x ClaudeCageNative) && [ \$n != $was ]'"; soon "shown \"Claude Cage is ready\""; shot 16-reopened
+key q "command down"; ok "quitting ends it" 'soon "! pgrep -x ClaudeCageNative"'; ok "and stops the cage" "tail -2 $D/calls | grep -q '^stop'"; ok "and leaves nothing running" 'soon "! pgrep -f cage-sync && ! pgrep -f fake-cage"'; ps ax | grep "[f]ake-cage"
 }
 desktop() {
 P=ClaudeCage; echo open > $D/gate; : > $D/heard; open "$apps/Claude Cage.app"; ok "Claude Cage: ready page" 'soon "shown \"Claude Cage is ready\""'; shot 20-desktop-ready

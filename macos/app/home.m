@@ -74,11 +74,12 @@ NSArray<NSURL *> *withoutPlaces(NSArray<NSURL *> *files) {
 @implementation Tile { NSTrackingArea *area; BOOL over; }
 - (instancetype)initWith:(NSArray<NSString *> *)t main:(BOOL)main {
   if (!(self = [super initWithFrame:NSZeroRect])) return nil;
-  self.name = t[0]; self.title = t[1]; self.image = symbol(t[2], 26, NSFontWeightRegular); self.imagePosition = NSImageAbove; self.bordered = NO; self.font = [NSFont systemFontOfSize:13 weight:NSFontWeightMedium]; self.wantsLayer = YES; self.imageHugsTitle = YES;
-  self.contentTintColor = main ? NSColor.whiteColor : NSColor.labelColor; self.tag = main; if (main) self.keyEquivalent = @"\r";
-  if (main) self.attributedTitle = [[NSAttributedString alloc] initWithString:t[1] attributes:@{ NSForegroundColorAttributeName : NSColor.whiteColor, NSFontAttributeName : self.font }];
-  [NSLayoutConstraint activateConstraints:@[ [self.widthAnchor constraintEqualToConstant:118], [self.heightAnchor constraintEqualToConstant:92] ]]; return self;
+  self.name = t[0]; self.title = @""; self.bordered = NO; self.wantsLayer = YES; self.tag = main; if (main) self.keyEquivalent = @"\r"; self.accessibilityTitle = t[1];
+  NSColor *c = main ? NSColor.whiteColor : NSColor.labelColor; NSImageView *i = [NSImageView imageViewWithImage:symbol(t[2], 26, NSFontWeightRegular)]; i.contentTintColor = c; NSTextField *l = [NSTextField labelWithString:t[1]]; l.font = [NSFont systemFontOfSize:13 weight:NSFontWeightMedium]; l.textColor = c; i.accessibilityElement = l.accessibilityElement = NO;
+  [i.heightAnchor constraintEqualToConstant:32].active = YES; NSStackView *s = [NSStackView stackViewWithViews:@[ i, l ]]; s.orientation = NSUserInterfaceLayoutOrientationVertical; s.spacing = 7; s.translatesAutoresizingMaskIntoConstraints = NO; [self addSubview:s];
+  [NSLayoutConstraint activateConstraints:@[ [self.widthAnchor constraintEqualToConstant:118], [self.heightAnchor constraintEqualToConstant:96], [s.centerXAnchor constraintEqualToAnchor:self.centerXAnchor], [s.centerYAnchor constraintEqualToAnchor:self.centerYAnchor] ]]; return self;
 }
+- (NSView *)hitTest:(NSPoint)p { return [super hitTest:p] ? self : nil; }      // the picture and the words are part of the button
 - (BOOL)wantsUpdateLayer { return YES; }
 - (void)updateLayer {
   BOOL lit = over || self.highlighted; NSColor *c = self.tag ? NSColor.controlAccentColor : [NSColor.labelColor colorWithAlphaComponent:lit ? 0.12 : 0.07]; if (self.tag && lit) c = [c blendedColorWithFraction:0.15 ofColor:NSColor.blackColor] ?: c;
@@ -107,7 +108,7 @@ NSArray<NSURL *> *withoutPlaces(NSArray<NSURL *> *files) {
   buttons = [NSStackView stackViewWithViews:@[ second, first ]]; buttons.spacing = 10; grid = [NSStackView stackViewWithViews:@[]]; grid.spacing = 12;
   more = [NSButton buttonWithTitle:@"" target:self action:@selector(toggle:)]; more.bordered = NO; more.contentTintColor = NSColor.secondaryLabelColor; more.imagePosition = NSImageTrailing; more.font = [NSFont systemFontOfSize:12];
   rows = [NSStackView stackViewWithViews:@[]]; rows.orientation = NSUserInterfaceLayoutOrientationVertical; rows.alignment = NSLayoutAttributeLeading; rows.spacing = 7; rows.translatesAutoresizingMaskIntoConstraints = NO;
-  Flipped *paper = [Flipped new]; paper.translatesAutoresizingMaskIntoConstraints = NO; [paper addSubview:rows]; scroll = [NSScrollView new]; scroll.documentView = paper; scroll.drawsBackground = NO; scroll.hasVerticalScroller = YES; scroll.autohidesScrollers = YES;
+  Flipped *paper = [Flipped new]; paper.translatesAutoresizingMaskIntoConstraints = NO; [paper addSubview:rows]; scroll = [NSScrollView new]; scroll.documentView = paper; scroll.drawsBackground = NO; scroll.hasVerticalScroller = YES; scroll.autohidesScrollers = YES; scroll.scrollerStyle = NSScrollerStyleOverlay;
   column = [NSStackView stackViewWithViews:@[ shield, title, info, spin, buttons, grid, more, scroll ]]; column.orientation = NSUserInterfaceLayoutOrientationVertical; column.spacing = 12; column.detachesHiddenViews = YES; column.translatesAutoresizingMaskIntoConstraints = NO;
   [column setCustomSpacing:6 afterView:title]; [column setCustomSpacing:22 afterView:info]; [column setCustomSpacing:24 afterView:grid]; [column setCustomSpacing:18 afterView:buttons]; [self addSubview:column];
   NSLayoutConstraint *tall = [scroll.heightAnchor constraintEqualToConstant:250]; tall.priority = NSLayoutPriorityDefaultHigh;

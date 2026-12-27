@@ -48,6 +48,7 @@ void alert(NSWindow *w, NSString *title, NSString *info);
 @property (strong) NSMapTable<WKDownload *, NSURL *> *saving;
 @property (strong) Talk *lock, *bridge, *sync;      // what the gateway says; what the cage says; the layer for your folders
 @property (copy) NSString *front;                    // the program in front in the cage
+@property (strong) NSDictionary *last;               // what the last check that passed found
 @property BOOL live, busy, declined, checking, unlocked, shown, wanted;
 @property int misses;
 - (instancetype)initWithProfile:(NSString *)profile;

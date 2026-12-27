@@ -23,7 +23,7 @@ static NSToolbarItemIdentifier const kState = @"state";
   which = [NSSegmentedControl segmentedControlWithLabels:@[ @"What Claude Changed", @"Kept From Claude" ] trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(reload)]; which.selectedSegment = 0;
   undoAll = [self button:@"Undo\u2026" act:@"undo-menu"]; NSView *space = [NSView new]; [space setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationHorizontal]; NSStackView *middle = [NSStackView stackViewWithViews:@[ which, space, undoAll ]];
   table = [NSTableView new]; table.style = NSTableViewStyleInset; table.rowHeight = 40; table.usesAlternatingRowBackgroundColors = NO; table.headerView = nil; table.selectionHighlightStyle = NSTableViewSelectionHighlightStyleNone; table.dataSource = self; table.delegate = self; NSTableColumn *c = [[NSTableColumn alloc] initWithIdentifier:@"c"]; c.resizingMask = NSTableColumnAutoresizingMask; [table addTableColumn:c]; table.columnAutoresizingStyle = NSTableViewUniformColumnAutoresizingStyle;
-  NSScrollView *s = [NSScrollView new]; s.documentView = table; s.hasVerticalScroller = YES; s.borderType = NSNoBorder; s.wantsLayer = YES; s.layer.cornerRadius = 10; s.layer.masksToBounds = YES; [s setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationVertical]; empty = label(@"", [NSFont systemFontOfSize:13], NSColor.tertiaryLabelColor); empty.alignment = NSTextAlignmentCenter; empty.translatesAutoresizingMaskIntoConstraints = NO;
+  NSScrollView *s = [NSScrollView new]; s.documentView = table; s.hasVerticalScroller = YES; s.scrollerStyle = NSScrollerStyleOverlay; s.borderType = NSNoBorder; s.wantsLayer = YES; s.layer.cornerRadius = 10; s.layer.masksToBounds = YES; [s setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationVertical]; empty = label(@"", [NSFont systemFontOfSize:13], NSColor.tertiaryLabelColor); empty.alignment = NSTextAlignmentCenter; empty.translatesAutoresizingMaskIntoConstraints = NO;
   NSStackView *all = [NSStackView stackViewWithViews:@[ name, path, state, question, bar, middle, s ]]; all.orientation = NSUserInterfaceLayoutOrientationVertical; all.alignment = NSLayoutAttributeLeading; all.spacing = 10; all.translatesAutoresizingMaskIntoConstraints = NO; [all setCustomSpacing:2 afterView:name]; [all setCustomSpacing:16 afterView:bar]; [self addSubview:all]; [self addSubview:empty];
   [NSLayoutConstraint activateConstraints:@[ [all.topAnchor constraintEqualToAnchor:self.topAnchor constant:20], [all.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:24], [all.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-24], [all.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-20], [s.widthAnchor constraintEqualToAnchor:all.widthAnchor], [middle.widthAnchor constraintEqualToAnchor:all.widthAnchor], [empty.centerXAnchor constraintEqualToAnchor:s.centerXAnchor], [empty.centerYAnchor constraintEqualToAnchor:s.centerYAnchor], [empty.widthAnchor constraintLessThanOrEqualToConstant:420] ]];
   return self;
@@ -46,7 +46,7 @@ static NSToolbarItemIdentifier const kState = @"state";
   NSDictionary *r = rows[i]; BOOL log = which.selectedSegment == 0; NSString *what = text(r[@"what"]), *file = text(r[@"file"]), *sub, *sym; NSColor *tint = NSColor.secondaryLabelColor; NSMutableArray *b = [NSMutableArray array];
   if (log) {
     sym = @{ @"changed" : @"pencil.circle", @"created" : @"plus.circle", @"deleted" : @"minus.circle" }[what] ?: @"circle"; tint = [what isEqual:@"deleted"] ? NSColor.systemRedColor : [what isEqual:@"created"] ? NSColor.systemGreenColor : NSColor.systemBlueColor; static NSRelativeDateTimeFormatter *ago; if (!ago) ago = [NSRelativeDateTimeFormatter new];
-    sub = [NSString stringWithFormat:@"%@ %@", what.capitalizedString, [ago localizedStringForDate:[NSDate dateWithTimeIntervalSince1970:[r[@"id"] doubleValue] / 1000] relativeToDate:NSDate.date]]; if ([r[@"undo"] isEqual:@YES]) [b addObject:@[ @"Undo", @"undo" ]];
+    NSDate *when = [NSDate dateWithTimeIntervalSince1970:[r[@"id"] doubleValue] / 1000]; sub = [NSString stringWithFormat:@"%@ %@", what.capitalizedString, -when.timeIntervalSinceNow < 10 ? @"just now" : [ago localizedStringForDate:when relativeToDate:NSDate.date]]; if ([r[@"undo"] isEqual:@YES]) [b addObject:@[ @"Undo", @"undo" ]];
   } else if (r[@"shared"]) { sym = @"lock.open"; tint = NSColor.systemOrangeColor; sub = @"Shared with Claude, because you said so"; [b addObject:@[ @"Stop Sharing", @"unshare" ]]; }
   else { sym = @"lock.fill"; sub = text(r[@"why"]); if ([r[@"claude"] isEqual:@YES]) [b addObject:@[ @"Use Claude\u2019s Version", @"apply" ]]; if (![file isEqual:@".git"] && ![file hasSuffix:@"/.git"]) [b addObject:@[ @"Share Anyway", @"share" ]]; }
   NSImageView *im = [NSImageView imageViewWithImage:symbol(sym, 15, NSFontWeightRegular)]; im.contentTintColor = tint; NSTextField *a = [NSTextField labelWithString:file], *d = [NSTextField labelWithString:sub]; a.lineBreakMode = NSLineBreakByTruncatingMiddle; a.font = [NSFont systemFontOfSize:13]; d.font = [NSFont systemFontOfSize:11]; d.textColor = NSColor.secondaryLabelColor; d.lineBreakMode = NSLineBreakByTruncatingTail; a.toolTip = file;
@@ -78,7 +78,7 @@ static NSToolbarItemIdentifier const kState = @"state";
 @property (strong) NSMutableSet<NSString *> *known;
 @property (strong) dispatch_source_t downloads;
 @property (strong) NSToolbarItem *status;
-@property BOOL allowed, setting;
+@property BOOL setting, opening;                      // Claude or the browser was asked for, and has no window yet
 @end
 
 @implementation Native
@@ -93,7 +93,7 @@ static NSToolbarItemIdentifier const kState = @"state";
   for (NSView *v in @[ self.stage, self.folderPage ]) { v.translatesAutoresizingMaskIntoConstraints = NO; [self.body addSubview:v]; NSLayoutGuide *g = self.body.safeAreaLayoutGuide; [NSLayoutConstraint activateConstraints:@[ [v.topAnchor constraintEqualToAnchor:g.topAnchor], [v.leadingAnchor constraintEqualToAnchor:self.body.leadingAnchor], [v.trailingAnchor constraintEqualToAnchor:self.body.trailingAnchor], [v.bottomAnchor constraintEqualToAnchor:self.body.bottomAnchor] ]]; }
   NSSplitViewController *split = [NSSplitViewController new]; NSSplitViewItem *l = [NSSplitViewItem sidebarWithViewController:left], *r = [NSSplitViewItem splitViewItemWithViewController:right]; l.minimumThickness = 190; l.maximumThickness = 320; r.minimumThickness = 620; split.splitViewItems = @[ l, r ];
   NSRect screen = NSScreen.mainScreen.visibleFrame; self.window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, MIN(1320, screen.size.width), MIN(860, screen.size.height)) styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable | NSWindowStyleMaskFullSizeContentView backing:NSBackingStoreBuffered defer:NO];
-  self.window.contentViewController = split; [self.window setContentSize:NSMakeSize(MIN(1320, screen.size.width), MIN(860, screen.size.height - 60))]; self.window.title = @"Claude"; self.window.minSize = NSMakeSize(860, 560);
+  self.window.contentViewController = split; [self.window setContentSize:NSMakeSize(MIN(1320, screen.size.width), MIN(860, screen.size.height - 60))]; self.window.title = @"Claude Cage"; self.window.minSize = NSMakeSize(860, 560);
   NSToolbar *t = [[NSToolbar alloc] initWithIdentifier:@"native"]; t.delegate = self; t.displayMode = NSToolbarDisplayModeIconOnly; self.window.toolbar = t; self.window.toolbarStyle = NSWindowToolbarStyleUnifiedCompact; self.window.titlebarSeparatorStyle = NSTitlebarSeparatorStyleAutomatic;
   [self.window center]; split.splitView.autosaveName = @"native-split"; [self.window setFrameAutosaveName:[@"native-" stringByAppendingString:self.profile]];
   self.sync = [[Talk alloc] initWithProfile:self.profile args:@[ @"sync", @"serve" ]]; self.sync.heard = ^(NSDictionary *d) { [me synced:d]; };
@@ -102,7 +102,7 @@ static NSToolbarItemIdentifier const kState = @"state";
 - (NSArray *)toolbarDefaultItemIdentifiers:(NSToolbar *)t { return @[ NSToolbarFlexibleSpaceItemIdentifier, NSToolbarToggleSidebarItemIdentifier, NSToolbarSidebarTrackingSeparatorItemIdentifier, NSToolbarFlexibleSpaceItemIdentifier, kState ]; }
 - (NSArray *)toolbarAllowedItemIdentifiers:(NSToolbar *)t { return [self toolbarDefaultItemIdentifiers:t]; }
 - (NSToolbarItem *)toolbar:(NSToolbar *)t itemForItemIdentifier:(NSToolbarItemIdentifier)i willBeInsertedIntoToolbar:(BOOL)f { if (![i isEqual:kState]) return nil; self.status = [[NSToolbarItem alloc] initWithItemIdentifier:i]; self.status.label = @"Safety"; self.status.target = self; self.status.action = @selector(shield:); self.status.bordered = YES; [self state]; return self.status; }
-- (void)state { NSImage *i = [symbol(self.unlocked ? @"checkmark.shield.fill" : @"lock.shield.fill", 14, NSFontWeightMedium) imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPaletteColors:@[ self.unlocked ? NSColor.systemGreenColor : NSColor.systemOrangeColor ]]]; self.status.image = i; self.status.toolTip = self.unlocked ? @"Every check passed. Click for details." : @"Locked. Claude is offline."; }
+- (void)state { NSImage *i = [symbol(self.unlocked ? @"checkmark.shield.fill" : @"lock.shield.fill", 14, NSFontWeightMedium) imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPaletteColors:@[ NSColor.whiteColor, self.unlocked ? NSColor.systemGreenColor : NSColor.systemOrangeColor ]]]; self.status.image = i; self.status.toolTip = self.unlocked ? @"Every check passed. Click for details." : @"Locked. Claude is offline."; }
 
 - (void)list {
   NSMutableArray *a = [NSMutableArray arrayWithArray:@[ @{ @"key" : @"home", @"title" : @"Home", @"symbol" : @"house" }, @{ @"key" : @"claude", @"title" : @"Claude", @"symbol" : @"sparkle" }, @{ @"key" : @"!code", @"title" : @"Claude Code", @"symbol" : @"terminal" }, @{ @"key" : @"!browser", @"title" : @"Browser", @"symbol" : @"globe" }, @{ @"group" : @YES, @"title" : @"Folders" } ]];
@@ -112,7 +112,10 @@ static NSToolbarItemIdentifier const kState = @"state";
   if (w.count) { [a addObject:@{ @"group" : @YES, @"title" : @"Open" }]; [a addObjectsFromArray:w]; }
   if (![a isEqual:self.items]) { self.items = a; [self.side reloadData]; } [self mark];
 }
-- (void)mark { NSUInteger i = [self.items indexOfObjectPassingTest:^BOOL(NSDictionary *d, NSUInteger x, BOOL *stop) { return [d[@"key"] isEqual:self.key]; }]; self.setting = YES; if (i == NSNotFound) [self.side deselectAll:nil]; else [self.side selectRowIndexes:[NSIndexSet indexSetWithIndex:i] byExtendingSelection:NO]; self.setting = NO; }
+- (NSDictionary *)frontWindow { for (NSDictionary *w in self.windows) if ([w[@"front"] isEqual:@YES]) return w; return nil; }
+- (void)mark {      // the page shown, or the browser's row while that is in front
+  NSString *k = self.key; NSDictionary *f = self.frontWindow; if ([k isEqual:@"claude"] && f && ![text(f[@"app"]).lowercaseString containsString:@"anthropic.claude"]) { NSString *w = [@"!w:" stringByAppendingFormat:@"%@", f[@"id"]]; for (NSDictionary *d in self.items) if ([d[@"key"] isEqual:w]) { k = w; self.window.title = d[@"title"]; } } else if ([k isEqual:@"claude"]) self.window.title = @"Claude";
+  NSUInteger i = [self.items indexOfObjectPassingTest:^BOOL(NSDictionary *d, NSUInteger x, BOOL *stop) { return [d[@"key"] isEqual:k]; }]; self.setting = YES; if (i == NSNotFound) [self.side deselectAll:nil]; else [self.side selectRowIndexes:[NSIndexSet indexSetWithIndex:i] byExtendingSelection:NO]; self.setting = NO; }
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)t { return self.items.count; }
 - (BOOL)tableView:(NSTableView *)t isGroupRow:(NSInteger)i { return self.items[i][@"group"] != nil; }
 - (BOOL)tableView:(NSTableView *)t shouldSelectRow:(NSInteger)i { NSDictionary *d = self.items[i]; return !d[@"group"] && ![d[@"key"] hasPrefix:@"!"]; }
@@ -125,7 +128,7 @@ static NSToolbarItemIdentifier const kState = @"state";
   NSImageView *im = [NSImageView imageViewWithImage:symbol(d[@"symbol"], 13, NSFontWeightRegular)]; im.translatesAutoresizingMaskIntoConstraints = NO; [v addSubview:im]; v.imageView = im;
   [NSLayoutConstraint activateConstraints:@[ [im.leadingAnchor constraintEqualToAnchor:v.leadingAnchor constant:2], [im.widthAnchor constraintEqualToConstant:20], [im.centerYAnchor constraintEqualToAnchor:v.centerYAnchor], [f.leadingAnchor constraintEqualToAnchor:im.trailingAnchor constant:6] ]]; return v;
 }
-- (void)tableViewSelectionDidChange:(NSNotification *)n { if (self.setting) return; NSInteger i = self.side.selectedRow; if (i >= 0) [self go:self.items[i][@"key"]]; }
+- (void)tableViewSelectionDidChange:(NSNotification *)n { if (self.setting) return; NSInteger i = self.side.selectedRow; if (i < 0) return; NSString *k = self.items[i][@"key"]; if ([k isEqual:@"claude"]) [self act:k]; else [self go:k]; }
 - (void)clicked:(id)s {
   NSInteger i = self.side.clickedRow; if (i < 0) return; NSString *k = self.items[i][@"key"]; if (![k hasPrefix:@"!"]) return;
   if ([k isEqual:@"!add"]) [self addFolder:nil]; else if (!self.unlocked) [self go:@"home"]; else if ([k isEqual:@"!code"]) [self terminal:nil]; else if ([k isEqual:@"!browser"]) [self act:@"browser"];
@@ -137,7 +140,7 @@ static NSToolbarItemIdentifier const kState = @"state";
 - (void)go:(NSString *)key {
   self.key = key; BOOL p = [key hasPrefix:@"p:"]; self.folderPage.hidden = !p; self.stage.hidden = p; self.wanted = [key isEqual:@"claude"];
   if (p) { NSString *n = [key substringFromIndex:2]; [self.folderPage show:self.projects[n] ?: @{} changes:self.changes[n]]; [self.sync say:[@"log\t" stringByAppendingString:n]]; }
-  else { [self reveal:self.wanted]; if (self.wanted && self.unlocked && !self.web) [self load]; if (self.wanted && self.unlocked && ![self main]) [self launch:@[ @"claude" ]]; }
+  else { if (!self.wanted && self.unlocked && !self.home.ready) [self.home open:self.last ?: @{}]; [self reveal:self.wanted]; if (self.wanted && self.unlocked && !self.web) [self load]; }
   self.window.title = p ? [key substringFromIndex:2] : self.wanted ? @"Claude" : @"Claude Cage"; [self mark];
 }
 - (NSDictionary *)main { for (NSDictionary *w in self.windows) if ([text(w[@"app"]).lowercaseString containsString:@"anthropic.claude"]) return w; return nil; }
@@ -146,10 +149,13 @@ static NSToolbarItemIdentifier const kState = @"state";
 - (void)browser:(id)s { [self act:@"browser"]; }
 - (void)act:(NSString *)what {
   if ([what isEqual:@"add"]) { [self addFolder:nil]; return; }
-  if ([what isEqual:@"claude"] || [what isEqual:@"browser"]) { if (!self.unlocked) { [self go:@"home"]; return; } [self launch:@[ what ]]; self.wanted = YES; self.key = @"claude"; [self go:@"claude"]; return; }
+  if ([what isEqual:@"claude"] || [what isEqual:@"browser"]) { if (!self.unlocked) { [self go:@"home"]; return; } if (!self.windows.count) { self.opening = YES; dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 25 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ if (self.opening) { self.opening = NO; [self reveal:self.wanted]; } }); } [self launch:@[ what ]]; [self go:@"claude"]; return; }
   [super act:what];
 }
-- (void)opened { [self state]; [self.sync start]; [self watchDownloads]; if (self.wanted && ![self main]) [self launch:@[ @"claude" ]]; }
+- (void)reveal:(BOOL)on {      // nothing to see until the first window is there
+  if (on && self.unlocked && self.opening && !self.windows.count) { [super reveal:NO]; [self.home working:@"Opening\u2026"]; } else [super reveal:on];
+}
+- (void)opened { [self state]; [self.sync start]; [self watchDownloads]; }
 - (void)closed { [self state]; }      // your folders go on being looked after: that has nothing to do with the internet
 
 // ---------- your folders ----------
@@ -198,7 +204,9 @@ static NSString *word(NSString *s) { return [[[s stringByReplacingOccurrencesOfS
 // ---------- from inside the cage ----------
 - (void)heard:(NSDictionary *)d {
   [super heard:d];
-  if (d[@"windows"]) { NSMutableArray *a = [NSMutableArray array]; for (id w in list(d[@"windows"])) if ([w isKindOfClass:NSDictionary.class] && a.count < 30) [a addObject:w]; self.windows = a; [self list]; }
+  if (d[@"windows"]) { NSMutableArray *a = [NSMutableArray array]; for (id w in list(d[@"windows"])) if ([w isKindOfClass:NSDictionary.class] && a.count < 30) [a addObject:w]; BOOL had = self.windows.count > 0; self.windows = a; [self list];
+    if (a.count && self.opening) { self.opening = NO; dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 400 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ [self reveal:self.wanted]; }); }      // it has drawn itself by then
+    else if (had && !a.count && [self.key isEqual:@"claude"] && self.unlocked) [self go:@"home"]; }      // the last one was closed
   else if ([d[@"dialog"] isKindOfClass:NSNumber.class]) [self dialog:d];
   else if ([d[@"notify"] isKindOfClass:NSNumber.class]) [self notify:d];
   else if ([d[@"unnotify"] isKindOfClass:NSNumber.class]) [UNUserNotificationCenter.currentNotificationCenter removeDeliveredNotificationsWithIdentifiers:@[ [d[@"unnotify"] stringValue] ]];

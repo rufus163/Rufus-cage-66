@@ -28,7 +28,6 @@ static BOOL answering(int port) {
 
 @interface Cage ()
 @property (copy) NSString *asked;                    // the network waiting for your answer
-@property (strong) NSDictionary *last;
 @property BOOL offline, resting, leaving;            // no VPN at the start; no VPN for a moment; closing for an update
 @end
 
@@ -374,7 +373,7 @@ static BOOL answering(int port) {
   if (!dir || ![t launchAndReturnError:nil]) return; [t waitUntilExit];
   NSURL *root = nil; for (NSURL *u in [NSFileManager.defaultManager contentsOfDirectoryAtURL:dir includingPropertiesForKeys:nil options:NSDirectoryEnumerationSkipsHiddenFiles error:nil]) if ([[u URLByAppendingPathComponent:@"install.sh"] checkResourceIsReachableAndReturnError:nil] && [[u URLByAppendingPathComponent:@"claudecage"] checkResourceIsReachableAndReturnError:nil]) root = u;
   NSString *version = root ? [NSDictionary dictionaryWithContentsOfURL:[root URLByAppendingPathComponent:@"app/Info.plist"]][@"CFBundleShortVersionString"] : nil; if (!version) { alert(self.window, @"That is not a Claude Cage zip file", nil); return; }
-  NSDictionary *q = nil; [zip getResourceValue:&q forKey:NSURLQuarantinePropertiesKey error:nil]; NSString *by = [q isKindOfClass:NSDictionary.class] ? text(q[(__bridge NSString *)kLSQuarantineAgentNameKey]) : @"";
+  NSDictionary *q = nil; [zip getResourceValue:&q forKey:NSURLQuarantinePropertiesKey error:nil]; NSString *by = [q isKindOfClass:NSDictionary.class] ? [text(q[(__bridge NSString *)kLSQuarantineAgentNameKey]) stringByReplacingOccurrencesOfString:@"\\x20" withString:@" "] : @"";
   BOOL inside = [by hasPrefix:@"Claude Cage"] || (self.shared && [zip.URLByResolvingSymlinksInPath.path hasPrefix:[self.shared stringByAppendingString:@"/"]]);
   NSAlert *a = [NSAlert new]; a.messageText = [NSString stringWithFormat:@"Install Claude Cage %@?", version]; a.alertStyle = inside ? NSAlertStyleCritical : NSAlertStyleInformational;
   a.informativeText = inside ? @"This file came out of the cage, so any program in there could have changed it, and its installer runs on your Mac with full access. Install it only if you downloaded it yourself, just now, from someone you trust." : @"Keep your VPN connected. The app closes when it is done and opens again. Your files and logins stay.";
