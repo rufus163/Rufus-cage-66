@@ -185,27 +185,31 @@ static class Net {
     public static string Opener(string site, Uri proxy) {
         string by = null;
         Page(site, "/cdn-cgi/trace", proxy, chain => {
-            if (chain.ChainElements.Count < 2) return; var top = chain.ChainElements[chain.ChainElements.Count - 1].Certificate;
-            if (!InProgram(top)) by = top.GetNameInfo(X509NameType.SimpleName, false);
+            if (chain.ChainElements.Count == 0) return; var top = chain.ChainElements[chain.ChainElements.Count - 1].Certificate;
+            by = Known().Contains(top.Thumbprint) ? "" : Called(top);
         });
         return by;
     }
-    /// Whether Microsoft itself put this certificate on its list of trusted ones
-    static bool InProgram(X509Certificate2 c) {
-        if (c.Subject.Contains("Microsoft Corporation")) return true;
-        foreach (var where in new[] { StoreLocation.LocalMachine, StoreLocation.CurrentUser }) { var s = new X509Store(StoreName.AuthRoot, where); s.Open(OpenFlags.ReadOnly); try { if (s.Certificates.Find(X509FindType.FindByThumbprint, c.Thumbprint, false).Count > 0) return true; } finally { s.Close(); } }
-        return false;
+    /// Fingerprints of the certificates that come from Microsoft: its own list of trusted ones, which every Windows keeps, those already taken from it, and those built into Windows. A name would not do, as anybody can use it
+    static HashSet<string> Known() {
+        var all = new HashSet<string>(Answers.Fingerprints(Pc.Value(@"HKLM\SOFTWARE\Microsoft\SystemCertificates\AuthRoot\AutoUpdate", "EncodedCtl") as byte[]), StringComparer.OrdinalIgnoreCase); all.UnionWith(BuiltIn);
+        foreach (var where in new[] { StoreLocation.LocalMachine, StoreLocation.CurrentUser }) Pc.Try(() => { var s = new X509Store(StoreName.AuthRoot, where); s.Open(OpenFlags.ReadOnly); try { foreach (var c in s.Certificates) all.Add(c.Thumbprint); } finally { s.Close(); } return 0; });
+        return all;
     }
+    static readonly string[] BuiltIn = {
+        "CDD4EEAE6000AC7F40C3802C171E30148030C072", "3B1EFD3A66EA28B16697394703A72CA340A05BD5", "8F43288AD272F3103B6FB1428485EA3014C0BCFE", "A43489159A520F0D93D032CCAF37E7FE20A8B419", "7F88CD7223F3C813818C994614A89C99FA3B5247", "245C97DF7514E7CF2DF8BE72AE957B9E04741E85",
+        "0119E81BE9A14CD8E22F40AC118C687ECBA3F4D8", "06F1AA330B927B753A40E68CDF22E34BCBEF3352", "31F9FC8BA3805986B721EA7295C65B3A44534274", "92B46C76E13054E104F230517E6E504D43AB10B5", "BE36A4562FB2EE05DBB3D32323ADF445084ED656", "18F7C1FCC3090203FD5BAA2F861A754976C8DD25" };
     /// Certificates that somebody added to those Windows trusts. Their maker could open encrypted connections
     public static List<string> ExtraRoots() {
-        var all = new List<string>();
-        foreach (var hive in new[] { Registry.LocalMachine, Registry.CurrentUser }) foreach (string folder in new[] { @"SOFTWARE\Microsoft\SystemCertificates\ROOT\Certificates", @"SOFTWARE\Policies\Microsoft\SystemCertificates\Root\Certificates", @"SOFTWARE\Microsoft\EnterpriseCertificates\Root\Certificates" })
-            using (var k = hive.OpenSubKey(folder)) if (k != null) foreach (string print in k.GetSubKeyNames()) {
-                var s = new X509Store(StoreName.Root, hive == Registry.LocalMachine ? StoreLocation.LocalMachine : StoreLocation.CurrentUser); s.Open(OpenFlags.ReadOnly);
-                try { foreach (var c in s.Certificates.Find(X509FindType.FindByThumbprint, print, false)) if (c.NotAfter > DateTime.Now && !InProgram(c)) all.Add(c.GetNameInfo(X509NameType.SimpleName, false)); } finally { s.Close(); }
-            }
-        return all.Where(n => !string.IsNullOrWhiteSpace(n)).Distinct().ToList();
+        var all = new List<string>(); var known = Known();
+        foreach (var hive in new[] { Registry.LocalMachine, Registry.CurrentUser }) {
+            var added = new List<string>(); foreach (string folder in new[] { @"SOFTWARE\Microsoft\SystemCertificates\ROOT\Certificates", @"SOFTWARE\Policies\Microsoft\SystemCertificates\Root\Certificates", @"SOFTWARE\Microsoft\EnterpriseCertificates\Root\Certificates" }) using (var k = hive.OpenSubKey(folder)) if (k != null) added.AddRange(k.GetSubKeyNames().Where(n => !known.Contains(n)));
+            if (added.Count == 0) continue; var s = new X509Store(StoreName.Root, hive == Registry.LocalMachine ? StoreLocation.LocalMachine : StoreLocation.CurrentUser); s.Open(OpenFlags.ReadOnly);
+            try { foreach (var c in s.Certificates) if (c.NotAfter > DateTime.Now && added.Contains(c.Thumbprint, StringComparer.OrdinalIgnoreCase)) all.Add(Called(c)); } finally { s.Close(); }
+        }
+        return all.Distinct().ToList();
     }
+    static string Called(X509Certificate2 c) { return new[] { c.GetNameInfo(X509NameType.SimpleName, false), c.Subject, c.Thumbprint }.First(n => !string.IsNullOrWhiteSpace(n)); }
 
     // ---------- who is connected to what ----------
     public static List<Link> Links(HashSet<int> programs) {

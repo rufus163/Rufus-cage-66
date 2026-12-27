@@ -139,4 +139,11 @@ static class Answers {
     }
     /// Makers leave such words where a serial number should be
     public static bool RealSerial(string s) { return !string.IsNullOrWhiteSpace(s) && s.Trim().Length > 3 && !Regex.IsMatch(s, @"^(0+|default string|to be filled.*|system serial.*|none|n/?a|not (applicable|specified|available)|unknown|o\.?e\.?m\.?|x+|123456789|\.+)$", RegexOptions.IgnoreCase); }
+
+    /// The fingerprints in Microsoft's list of trusted certificates (a CTL): each is a DER string of 20 bytes
+    public static List<string> Fingerprints(byte[] list) {
+        var all = new List<string>(); if (list == null) return all;
+        for (int i = 0; i + 22 <= list.Length; i++) if (list[i] == 4 && list[i + 1] == 20) all.Add(BitConverter.ToString(list, i + 2, 20).Replace("-", ""));
+        return all;
+    }
 }

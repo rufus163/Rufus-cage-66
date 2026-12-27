@@ -18,7 +18,7 @@ Ok 'the name in Git, and text in the clipboard' ($r -match 'Name and e-mail in G
 
 Step 'As it is'
 $r = Look -full; Write-Host $r; Ok "it took $script:took seconds" ($script:took -lt 45)
-Ok 'nothing went wrong inside' ($r -notmatch '(?m)^\((\w+Exception|\w+):'); Ok "Claude's servers see an address" ($r -match "What Claude's servers see: [0-9a-f.:]+  \(\w\w\)"); Ok 'no VPN, so that is to fix' ((Look) -match "Fix this[\s\S]*What Claude's servers see: no VPN[\s\S]*Might be")
+Ok 'nothing went wrong inside' ($r -notmatch '(?m)^\((\w+Exception|\w+):'); Ok 'nobody reads along, and that was looked at' ($r -match 'Something reads along: no\r?\n' -and $r -notmatch 'Not complete'); Ok "Claude's servers see an address" ($r -match "What Claude's servers see: [0-9a-f.:]+  \(\w\w\)"); Ok 'no VPN, so that is to fix' ((Look) -match "Fix this[\s\S]*What Claude's servers see: no VPN[\s\S]*Might be")
 Ok 'names, numbers, apps and windows are found' ($r -match "Your name on this PC: .*\($env:USERNAME\)" -and $r -match 'Serial numbers: ' -and $r -match 'Apps you have: .*Google Chrome' -and $r -match 'Time zone: ')
 $computer = $env:COMPUTERNAME; $short = Look; $ip = [regex]::Match($r, "servers see: ([0-9.]+)").Groups[1].Value; $disk = Get-CimInstance Win32_DiskDrive | ForEach-Object { "$($_.DeviceID) '$($_.SerialNumber)'" }; Write-Host "disks as Windows says: $disk"; Ok 'the name of the network' ($r -match 'Name of this network: \S'); Ok 'the short report has no address or name in it' ($ip -and -not $short.Contains($ip) -and -not $short.Contains($computer) -and -not ($short -match "\b$env:USERNAME\b"))
 

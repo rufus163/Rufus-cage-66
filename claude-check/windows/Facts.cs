@@ -42,7 +42,7 @@ class ClaudeFacts {
 class Facts {
     // network. Done says that the slower answers from outside are in, Missed which groups are not complete. Before is what this PC was seen as while no VPN was on
     public bool Done; public List<Group> Missed = new List<Group>(); public List<Card> Cards = new List<Card>(); public Card Own, Way; public string Proxy, ProxyScript, CodeProxy;
-    public List<Seen> ClaudeSees = new List<Seen>(), CodeSees = new List<Seen>(), OthersSee = new List<Seen>(); public List<string> Around = new List<string>(), Calls = new List<string>(), Before = new List<string>(); public string Six, RouterSays, RouterHardware, NameServer, Opener;
+    public List<Seen> ClaudeSees = new List<Seen>(), CodeSees = new List<Seen>(), OthersSee = new List<Seen>(); public List<string> Around = new List<string>(), Calls = new List<string>(), Before = new List<string>(); public string Six, RouterSays, RouterHardware, NameServer, Opener;      // Opener: "" is nobody, null is not known
     public bool AsksAllCards, HasWifi; public string NetworkName; public List<string> Networks = new List<string>(), Passwords = new List<string>(), VpnApps = new List<string>(), Roots = new List<string>(), Hosts = new List<string>(); public int Neighbours;
     // person and place
     public string FullName = "", UserName = "", Computer = "", Owner, Git, Work; public bool Picture; public List<string> Accounts = new List<string>(), Games = new List<string>();
