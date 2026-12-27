@@ -130,7 +130,7 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
             case "update": NeedSetup(); if (!Running) Start(); return InBox("box-update");
             case "apps": NeedSetup(); if (!Running) Start(); return InBox(new[] { "/usr/local/lib/cage/apps" }.Concat(a.Length > 0 ? a : new[] { "show" }).ToArray());
             case "rebuild": NeedSetup(); Engine.Up(p, true); Build("--pull", "--no-cache"); QuitApps(); Start(); return 0;
-            case "upgrade": NeedSetup(); Engine.Renew(p); BuildWindow(); Engine.Up(p, true); Build(); QuitApps(); if (p.Native) { Ui.Yes = true; NativeOn(); } else Start(); return 0;
+            case "upgrade": NeedSetup(); Engine.Renew(p); BuildWindow(); Engine.Up(p, true); Build(); QuitApps(); if (p.Native) { Ui.Yes = true; NativeOn(); } else Start(); Ready(); return 0;
             case "native": return NativeCommands(a);
             case "native-host": return Native.Host(p);
             case "native-test": Session.Names(Native.Drive, p["WORKSPACE"]); return NativeTries(Console.In.ReadToEnd().Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries).ToList()) ? 0 : 1;
@@ -312,9 +312,10 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
         if (!ImagesReady()) Build();
         Start();
         Check();
-        Ui.Say(); Ui.Step("Ready. Open Claude Cage from the Start menu, or with: " + p.Prefix + " open");
+        Ready();
         Ui.Say("Files in " + p["WORKSPACE"] + " are shared with the cage. Nothing else on this PC is.");
     }
+    static void Ready() { Ui.Say(); Ui.Step("Ready. Open Claude Cage from the Start menu, or with: " + p.Prefix + " open"); }
     static void CheckWorkspace() {
         string w = p["WORKSPACE"].Trim().TrimEnd('\\', '/'); if (w.Length == 2 && w[1] == ':') w += "\\";
         if (!Regex.IsMatch(w, @"^[A-Za-z]:\\") || w.IndexOfAny("\"'$`&;|<>*?,%=".ToCharArray()) >= 0) throw new Problem("The shared folder must be a full path on a drive of this PC, without quotes or symbols: " + w);
@@ -363,7 +364,12 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
         if (taken.Contains(port)) {
             p["DESKTOP_PORT"] = FreePort(port + 1).ToString(); Ui.Say("Another program uses port " + port + ", so the window now uses " + p["DESKTOP_PORT"] + "."); Engine.Up(p);
         }
-        if (!Engine.Docker("volume", "inspect", p["DATA_VOLUME"]).Ok) throw new Problem("Your data volume " + p["DATA_VOLUME"] + " is missing. Restore a backup (goldcage restore FILE), or start over with: goldcage docker volume create " + p["DATA_VOLUME"]);
+        if (!Engine.Docker("volume", "inspect", p["DATA_VOLUME"]).Ok) {
+            // Setup may have stopped before there was one. Once a desktop has run it can only have been lost, and an empty one should not pass for it
+            if (p["HAD_DATA"] == "yes") throw new Problem("Your data volume " + p["DATA_VOLUME"] + " is missing. Restore a backup (goldcage restore FILE), or start over with: goldcage docker volume create " + p["DATA_VOLUME"]);
+            if (!Engine.Docker("volume", "create", p["DATA_VOLUME"]).Ok) throw new Problem("Could not create the data volume.");
+        }
+        if (p["HAD_DATA"] != "yes") p["HAD_DATA"] = "yes";
         if (!ImagesReady()) Build();
         if (!ProxyWorks(p.ProxyFromHere, 5)) Ui.Warn("Your proxy (" + p.ProxyFromHere + ") is not answering. The desktop will start, but stays offline until it does.");
         string box = Box; if (box != "") {        // it may be about to be replaced: keep your files outside the home folder

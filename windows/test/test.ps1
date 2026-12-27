@@ -122,6 +122,10 @@ $t = Cage config HOST_PORTS 8123; $web = Start-Process python -ArgumentList '-m 
 $t = In 'curl -s -m 5 -o /dev/null -w "%{http_code} " http://host.docker.internal:8123/; curl -s -m 5 -o /dev/null -w "%{http_code}" http://host.docker.internal:445/'; Ok 'HOST_PORTS opens that port and no other' ($t -match '^200 000$') $t
 $t = Cage -y profile new second --proxy $Proxy; Ok 'a second profile' ($rc -eq 0) $t
 $t = Cage -p second shell bash -c 'ls ~/marker /workspace/from-windows.txt 2>&1 | grep -c "No such"'; Ok 'which has none of the first one''s files' ($t -match '2$') $t
+$c = "$home_\profiles\second\config"; $vol = ((Get-Content $c) -match '^DATA_VOLUME=') -replace '^DATA_VOLUME=', ''
+$null = Cage -p second stop; $ids = -split (Cage docker ps -aq --filter label=com.docker.compose.project=goldcage-second); $null = Cage docker rm -f @ids; $t = Cage docker volume rm "$vol"; Ok 'its data is lost' ($rc -eq 0) $t
+$t = Cage -p second start; Ok 'which it says, rather than start an empty one' ($rc -ne 0 -and $t -match 'is missing') $t
+(Get-Content $c) -notmatch '^HAD_DATA=' | Set-Content $c; $t = Cage -p second start; Ok 'but a setup that stopped before there was any goes on' ($rc -eq 0) $t
 $null = Cage -y profile rm second; Ok 'is removed again' ((Cage profiles) -notmatch 'second') ''
 Remove-Item "$share\*" -Recurse -Force -ErrorAction SilentlyContinue
 $t = Cage stop; Ok 'stop' ($rc -eq 0 -and $t -match 'Stopped') $t
