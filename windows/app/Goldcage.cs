@@ -172,7 +172,7 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
         Replace(Assembly.GetExecutingAssembly().Location, Place.Command);
         BuildInside(); OnPath(true);
         // from here on it is the installed one that works
-        bool upgrade = a.Length == 1 && new Profile("default").Exists;
+        bool upgrade = a.Length == 1 && new Profile("default").Exists && Engine.Complete;       // else setup goes on where it stopped
         if (upgrade) Ui.Say("Upgraded. Rebuilding the desktop with your data kept...");
         return Run.Here(Run.Info(Place.Command, (Ui.Yes ? new[] { "-y" } : new string[0]).Concat(upgrade ? new[] { "upgrade" } : new[] { "setup" }.Concat(a.Skip(1))).ToArray()));
     }
@@ -293,7 +293,11 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
         if (proxy == "" && first) throw new Problem("Claude Cage has no way out without a proxy, on purpose. Set one up, then run: " + p.Prefix + " setup --proxy PORT");
         if (first) p["RELAY_PORT"] = FreePort(17890).ToString();
         if (proxy != "") SetProxy(proxy);
-        if (!ProxyWorks(p.ProxyFromHere)) throw new Problem("No answer through " + p.ProxyFromHere + ". Check that the proxy is running, then run setup again.");
+        while (!ProxyWorks(p.ProxyFromHere)) {
+            if (Ui.Yes || !Ui.Interactive) throw new Problem("No answer through " + p.ProxyFromHere + ". Check that the proxy is running, then run: " + p.Prefix + " setup");
+            string other = Ui.Read("No answer through " + p.ProxyFromHere + ". Turn on your VPN or proxy app and press Enter to try again, or type another address: ");
+            if (other != "") SetProxy(other);
+        }
         if (p["DATA_VOLUME"] == "") {
             p["DESKTOP_PORT"] = FreePort(3000).ToString(); p["WINDOW_PASSWORD"] = Files.Random(16); p["BOX_HOSTNAME"] = "debian"; p["SCALE"] = MonitorScale();
             p["CAGE_TZ"] = "America/Los_Angeles"; p["CAGE_LANG"] = "en_US.UTF-8"; p["MEM_LIMIT"] = "auto"; p["MICROPHONE"] = "false"; p["HOST_PORTS"] = "";
@@ -303,7 +307,7 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
         if (folder != "" || p["WORKSPACE"] == "") p["WORKSPACE"] = folder != "" ? folder : Path.Combine(Environment.GetEnvironmentVariable("PUBLIC") ?? @"C:\Users\Public", "cage" + (p.Default ? "" : "-" + p.Name));
         CheckWorkspace();
         if (!File.Exists(Place.Window)) BuildWindow();
-        Engine.Up(p, !ImagesReady());
+        Engine.Renew(p); Engine.Up(p, !ImagesReady());
         if (!Engine.Docker("volume", "create", p["DATA_VOLUME"]).Ok) throw new Problem("Could not create the data volume.");
         if (!ImagesReady()) Build();
         Start();
@@ -353,7 +357,8 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
             throw new Problem("The build failed. The lines above say why; a slow proxy is the usual reason, and running it again continues where it stopped. What you had before still works.");
     }
     static void Start() {
-        NeedSetup(); CheckWorkspace();
+        NeedSetup(); if (!Engine.Complete) throw new Problem("Setup has not finished yet. Open Terminal and run: " + p.Prefix + " setup");
+        CheckWorkspace();
         var taken = Engine.Up(p); int port = p.Number("DESKTOP_PORT");
         if (taken.Contains(port)) {
             p["DESKTOP_PORT"] = FreePort(port + 1).ToString(); Ui.Say("Another program uses port " + port + ", so the window now uses " + p["DESKTOP_PORT"] + "."); Engine.Up(p);

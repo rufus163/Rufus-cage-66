@@ -19,7 +19,7 @@ Download this repository (**Code > Download ZIP**), unpack it, and connect your 
 windows\install.cmd
 ```
 
-It asks you to confirm your VPN's port. If your PC has no WSL 2 yet, which is Windows' own support for Linux, it asks to install that; Windows then wants your permission and one restart. Everything else it fetches itself, through your VPN, and checks: a small Linux system with Docker, Claude, Claude Code and Chrome. Then it tests the desktop for leaks and puts **Claude Cage** in the Start menu.
+It asks you to confirm your VPN's port. If your PC has no WSL 2 yet, which is Windows' own support for Linux, it asks to install that; Windows then wants your permission and one restart (choose Restart, not Shut down), and setup goes on after it. Everything else it fetches itself, through your VPN, and checks: a small Linux system with Docker, Claude, Claude Code and Chrome. Then it tests the desktop for leaks and puts **Claude Cage** in the Start menu.
 
 Nothing else needs an administrator, except the [native commands](#native-commands-off-until-you-turn-them-on) if you turn them on. Everything is in `%LOCALAPPDATA%\ClaudeCage`. The window and the command are compiled on your PC from the source in [`app`](app), by the C# compiler that is part of Windows. Running a newer version's `install.cmd` upgrades and keeps your files, logins and apps.
 
@@ -92,6 +92,7 @@ The desktop already uses the real processor, so for speed you do not need these.
 
 - **No internet inside:** `goldcage status` says whether the proxy answers. Changed ports? `goldcage config PROXY 7890`.
 - **Does not start:** `goldcage logs`. If the engine itself will not start, its log is `%LOCALAPPDATA%\ClaudeCage\engine.log`.
+- **"Windows has to restart":** choose Restart. Shut down often only hibernates Windows, which is not enough. Then turn on your VPN and run `goldcage setup`, if it has not started by itself.
 - **"Not allowed to run virtual machines":** turn on virtualization (Intel VT-x, or AMD-V / SVM) in the PC's BIOS or UEFI settings.
 - **A web app in the desktop needs something on your PC**, such as a local model on port 11434: `goldcage config HOST_PORTS 11434`. That opens only this port.
 - **Too big, too small or blurry:** `goldcage config SCALE 1.5`, the same as the display scale in Windows' settings (1, 1.25, 1.5, 1.75 or 2).

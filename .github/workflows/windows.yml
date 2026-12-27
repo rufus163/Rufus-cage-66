@@ -21,8 +21,17 @@ jobs:
           Get-PSDrive -PSProvider FileSystem | Format-Table Name, Used, Free; exit 0
       - name: A proxy, standing in for a VPN app
         run: Start-Process python -ArgumentList "windows\test\proxy.py 1080 $env:RUNNER_TEMP\proxy.log" -WindowStyle Hidden
-      - name: Install
-        run: .\windows\install.cmd -y --proxy 1080
+      - name: Install before Windows has restarted
+        run: |
+          # Without this service WSL fails just as it does between its installation and the restart
+          Set-Service vmcompute -StartupType Disabled; Stop-Service vmcompute -Force; wsl.exe --shutdown
+          $out = .\windows\install.cmd -y --proxy 1080 2>&1 | ForEach-Object { "$_" | Out-Host; "$_" }; $rc = $LASTEXITCODE
+          Set-Service vmcompute -StartupType Manual
+          $once = (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce).ClaudeCage; "After the restart: $once"
+          if ($rc -eq 0 -or "$out" -notmatch 'Choose Restart' -or $once -notmatch 'setup') { throw 'It did not ask for a restart' }
+          exit 0
+      - name: Install, going on where that stopped
+        run: .\windows\install.cmd -y
       - name: Test
         run: .\windows\test\test.ps1 -Out "$env:RUNNER_TEMP\out" -ProxyLog "$env:RUNNER_TEMP\proxy.log"
       - name: Logs

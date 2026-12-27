@@ -9,6 +9,7 @@ using System.IO;
 using System.IO.Compression;
 using System.IO.Pipes;
 using System.Linq;
+using System.Management;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Security.AccessControl;
@@ -52,22 +53,58 @@ static class Engine {
         var r = Run.Get(Run.Info(Wsl, "--version")); var m = Regex.Match(r.Text, @"\d+(\.\d+){2,3}");
         return r.Ok && m.Success ? new Version(m.Value) : null;
     }
+    /// WSL 2 runs its Linux in a virtual machine. That takes a part of Windows, Virtual Machine Platform, which WSL's setup turns on
+    /// and which is there only after a restart. WSL itself looks for this service too.
+    static bool Machines { get { using (var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\vmcompute")) return k != null; } }
+    static bool prepared;
+
     /// WSL itself is part of Windows, and the only thing here that needs an administrator, once.
-    static void NeedWsl() {
+    static void NeedWsl(Profile p) {
         var least = new Version(2, 3, 11); Version have = WslVersion();
-        if (have != null && have >= least) return;
-        bool update = have != null;
-        Ui.Say(update ? "Windows' Linux support (WSL " + have + ") is too old for this." : "Windows' own Linux support (WSL 2) is not installed yet.");
+        if (have != null && have >= least && Machines) return;
+        if (Waiting) Restart(p);
+        bool update = have != null && have < least;
+        Prepare(update ? "Windows' Linux support (WSL " + have + ") is too old for this." : have == null ? "Windows' own Linux support (WSL 2) is not installed yet." : "Windows' own Linux support (WSL 2) is not complete yet: Virtual Machine Platform, the part of Windows it runs on, is missing.", update);
+        have = WslVersion();
+        if (have == null || have < least || !Machines) Restart(p);
+    }
+    /// Installs what is missing of WSL and turns on what it runs on. Does no harm when all of it is there.
+    static void Prepare(string why, bool update = false) {
+        Ui.Say(why);
         Ui.Say("Windows downloads it from Microsoft, over its normal connection, and asks for your permission.");
         if (!Ui.Ask(update ? "Update it now?" : "Install it now?")) throw new Problem("Claude Cage needs WSL 2. You can also install it yourself: open Terminal as administrator, run  wsl --install --no-distribution , restart, and start setup again.");
-        var i = new ProcessStartInfo(Wsl, update ? "--update" : "--install --no-distribution") { UseShellExecute = true, Verb = "runas" };
-        try { using (var p = Process.Start(i)) p.WaitForExit(); } catch (System.ComponentModel.Win32Exception) { throw new Problem("Windows was not allowed to install it. Start setup again when you are ready."); }
-        have = WslVersion();
-        if (have == null || have < least) Restart();
+        var i = new ProcessStartInfo(Wsl, update ? "--update" : "--install --no-distribution") { UseShellExecute = true, Verb = "runas" }; int rc;
+        try { using (var p = Process.Start(i)) { p.WaitForExit(); rc = p.ExitCode; } } catch (System.ComponentModel.Win32Exception) { throw new Problem("Windows was not allowed to install it. Start setup again when you are ready."); }
+        if (rc != 0 && rc != 3010 && rc != 1641 && WslVersion() == null)       // the two mean: restart
+            throw new Problem("Windows could not install WSL (code " + rc + "). To see why, open Terminal as administrator and run  wsl --install --no-distribution . When that has worked, restart Windows and start setup again.");
+        prepared = true;
     }
-    static void Restart() {
-        using (var k = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\RunOnce")) k.SetValue("ClaudeCage", "cmd.exe /k \"\"" + Place.Command + "\" setup\"");
-        throw new Problem("Windows has to restart to finish installing WSL. Setup goes on by itself after you sign in again.");
+
+    // Since when Windows has to restart. Its "Shut down" does not count: with fast startup, which is normal, it only hibernates.
+    static string Asked { get { return Path.Combine(Place.Home, "restart"); } }
+    static bool Waiting { get { return File.Exists(Asked) && File.GetLastWriteTimeUtc(Asked) > DateTime.UtcNow - TimeSpan.FromMilliseconds(NativeMethods.GetTickCount64()); } }
+    const string Once = @"Software\Microsoft\Windows\CurrentVersion\RunOnce";
+    static void Restart(Profile p) {
+        if (!Waiting) File.WriteAllText(Asked, "");
+        using (var k = Registry.CurrentUser.CreateSubKey(Once)) k.SetValue("ClaudeCage", "cmd.exe /k \"\"" + Place.Command + "\"" + (p.Default ? "" : " -p " + p.Name) + " setup\"");
+        throw new Problem("Windows has to restart before it can run Linux. Choose Restart, not Shut down, which often does not fully restart it.\nSetup goes on by itself after you sign in again. If it does not, open Terminal and run: " + p.Prefix + " setup");
+    }
+    static bool Hypervisor {
+        get {
+            try { using (var s = new ManagementObjectSearcher("SELECT HypervisorPresent FROM Win32_ComputerSystem")) foreach (ManagementBaseObject o in s.Get()) return true.Equals(o["HypervisorPresent"]); } catch (ManagementException) { }
+            return false;
+        }
+    }
+    /// Windows did not start the virtual machine. Finds out what helps, one thing after the other.
+    static void NoMachine(Profile p, string why) {
+        if (!Hypervisor && !NativeMethods.IsProcessorFeaturePresent(21))       // not allowed in the firmware either
+            throw new Problem("This PC's processor is not allowed to run virtual machines. Turn on virtualization (Intel VT-x, or AMD-V / SVM) in its BIOS or UEFI settings, then start setup again.\n" + why);
+        if (File.Exists(Asked) && !Waiting) {
+            File.Delete(Asked);
+            throw new Problem("Windows has restarted, but still cannot run Linux. Something may have turned that off when Windows starts. Open Terminal as administrator and run  bcdedit /set hypervisorlaunchtype auto , restart Windows, and start setup again.\n" + why);
+        }
+        if (!prepared && !Waiting) Prepare("Virtual Machine Platform, the part of Windows that WSL 2 runs on, is not ready.");
+        Restart(p);
     }
 
     // ---------- parts, downloaded through your proxy and checked against engine.list ----------
@@ -95,7 +132,7 @@ static class Engine {
     const string Conf = "# Sealed on purpose: no Windows drives, no Windows programs, no network settings from Windows\n[automount]\nenabled=false\nmountFsTab=false\n\n[interop]\nenabled=false\nappendWindowsPath=false\n\n[network]\ngenerateHosts=false\ngenerateResolvConf=false\nhostname=cage\n\n[boot]\nsystemd=false\n\n[user]\ndefault=root\n";
 
     static void Install(Profile p) {
-        NeedWsl();
+        NeedWsl(p);
         Ui.Step("Setting up Claude Cage's own engine (about 210 MB)...");
         string system = Fetch("linux", p); foreach (string part in Unpack.Keys) Fetch(part, p);
         Directory.CreateDirectory(Folder);
@@ -108,14 +145,15 @@ static class Engine {
         File.Delete(tar);
         if (!r.Ok) {
             string why = (r.Text + r.Errors).Trim();
-            if (why.Contains("HCS_E_HYPERV_NOT_INSTALLED") || why.Contains("0x80370102") || why.Contains("0x80370114") || why.Contains("0x8004032d")) {
-                if (NativeMethods.IsProcessorFeaturePresent(21)) Restart();       // virtualization is on in the firmware, so only Windows is not ready
-                throw new Problem("This PC's processor is not allowed to run virtual machines. Turn on virtualization (Intel VT-x, or AMD-V / SVM) in its BIOS or UEFI settings, then start setup again.\n" + why);
-            }
+            // WSL prints the name of an error if it knows one, and its number if not
+            if (Regex.IsMatch(why, "HCS_E_HYPERV_NOT_INSTALLED|HCS_E_SERVICE_NOT_AVAILABLE|WSL_E_VIRTUAL_MACHINE_PLATFORM_REQUIRED|0x80370102|0x80370114|0x8004032d", RegexOptions.IgnoreCase)) NoMachine(p, why);
             throw new Problem("Windows could not set up the engine's Linux:\n" + why);
         }
+        File.Delete(Asked); using (var k = Registry.CurrentUser.CreateSubKey(Once)) k.DeleteValue("ClaudeCage", false);
         Equip(p);
     }
+    /// Not only registered with Windows, but with everything in it: setup can be interrupted.
+    public static bool Complete { get { return Installed && File.Exists(Fitted); } }
     static string Fitted { get { return Path.Combine(Folder, "engine.list"); } }
     static void Equip(Profile p) {      // also when a newer Claude Cage brings newer parts; the disk with your data stays
         foreach (var u in Unpack) {
@@ -167,7 +205,7 @@ static class Engine {
         while ((s = Ask("sync")) == null || !s.StartsWith("ready")) {
             if (s == null && (keeper == null || keeper.HasExited)) {
                 if (keeper != null) break;
-                NeedWsl(); Ui.Say("Starting the engine...");
+                NeedWsl(p); Ui.Say("Starting the engine...");
                 keeper = Run.Apart(Place.Command, true, "keeper", p.Name);
             }
             if (clock.Elapsed.TotalSeconds > 150) break;
@@ -262,6 +300,7 @@ static class Engine {
 
 static class NativeMethods {
     [System.Runtime.InteropServices.DllImport("kernel32.dll")] public static extern bool IsProcessorFeaturePresent(int feature);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] public static extern ulong GetTickCount64();
     [System.Runtime.InteropServices.DllImport("kernel32.dll")] public static extern bool GetPhysicallyInstalledSystemMemory(out long kilobytes);
     [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
     public static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr w, string l, uint flags, uint timeout, out IntPtr result);

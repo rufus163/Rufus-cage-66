@@ -10,6 +10,7 @@ function Root([string]$script) { $b = (Cage docker ps -q --filter label=com.dock
 
 Write-Host "`nRunning"
 $t = Cage status; Ok 'status says it runs' ($rc -eq 0 -and $t -match 'running') $t
+Ok 'setup no longer waits for a restart' (-not (Test-Path "$home_\restart") -and -not (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce -ErrorAction SilentlyContinue).ClaudeCage) ''
 $listen = Get-NetTCPConnection -State Listen | Where-Object LocalPort -eq 3000
 Ok 'the window is served on 127.0.0.1 only' (($listen.LocalAddress | Sort-Object -Unique) -eq '127.0.0.1') "$($listen.LocalAddress)"
 $t = curl.exe -s -o NUL -w '%{http_code}' --noproxy '*' http://127.0.0.1:3000/; Ok 'and asks for a password' ($t -eq '401') $t
