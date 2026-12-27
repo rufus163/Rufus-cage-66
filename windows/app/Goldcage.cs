@@ -132,7 +132,7 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
             case "status": return Status() ? 0 : 1;
             case "open": Open(); return 0;
             case "files": NeedSetup(); CheckWorkspace(); Process.Start("explorer.exe", Run.Quote(new[] { p["WORKSPACE"] })); return 0;
-            case "claude": NeedSetup(); if (!Running) Start(true); NeedOpen(); return Inside(new[] { "cage-shell", "claude-code" }.Concat(a));
+            case "claude": NeedSetup(); if (!Running) Start(true); NeedOpen(); using (new System.Threading.Mutex(false, "Local\\ClaudeCage-terminal-" + p.Name)) return Inside(new[] { "cage-shell", "claude-code" }.Concat(a));
             case "shell": return Inside(new[] { "cage-shell" }.Concat(a));
             case "check": NeedSetup(); if (!Running) Start(true); return CheckGate(false);
             case "gate": NeedSetup(); return GateCommand(a);
@@ -215,34 +215,38 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
         }
         IntPtr r; NativeMethods.SendMessageTimeout((IntPtr)0xffff, 0x1A, IntPtr.Zero, "Environment", 2, 2000, out r);      // tell Explorer, so new terminals know
     }
-    static string Shortcut { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Claude Cage.lnk"); } }
+    static string Shortcut(string app) { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), Path.GetFileNameWithoutExtension(app) + ".lnk"); }
     /// The window is compiled here too. It needs Microsoft's WebView2 library, which comes from nuget.org.
     static void BuildWindow() {
         string src = Path.Combine(Place.Src, "app"), dir = Path.Combine(Place.Home, "webview2"), sum = Engine.Parts().First(x => x[2] == "webview2")[1], note = Path.Combine(dir, "sum");
-        if (!File.Exists(note) || File.ReadAllText(note) != sum) {
+        if (!File.Exists(note) || File.ReadAllText(note) != sum || !File.Exists(Path.Combine(dir, "Microsoft.Web.WebView2.Wpf.dll"))) {
             Ui.Say("Fetching what the window is made with:"); string zip = Engine.Fetch("webview2", p); Directory.CreateDirectory(dir);
             using (var z = ZipFile.OpenRead(zip)) foreach (var want in new Dictionary<string, string> {
-                { "lib/net462/Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.Core.dll" }, { "lib/net462/Microsoft.Web.WebView2.WinForms.dll", "Microsoft.Web.WebView2.WinForms.dll" },
+                { "lib/net462/Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.Core.dll" }, { "lib/net462/Microsoft.Web.WebView2.Wpf.dll", "Microsoft.Web.WebView2.Wpf.dll" },
                 { "runtimes/win-x64/native/WebView2Loader.dll", @"runtimes\win-x64\native\WebView2Loader.dll" }, { "runtimes/win-arm64/native/WebView2Loader.dll", @"runtimes\win-arm64\native\WebView2Loader.dll" } }) {
                 string to = Path.Combine(dir, want.Value); Directory.CreateDirectory(Path.GetDirectoryName(to)); z.GetEntry(want.Key).ExtractToFile(to, true);
             }
             File.WriteAllText(note, sum);
         }
-        string made = Path.Combine(Place.Home, "Claude Cage.exe");
-        var r = Run.Get(Run.Info(Path.Combine(System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory(), "csc.exe"), "/nologo", "/optimize+", "/target:winexe", "/codepage:65001", "/platform:anycpu", "/out:" + made,
-            "/win32icon:" + Path.Combine(src, "cage.ico"), "/win32manifest:" + Path.Combine(src, "window.manifest"), "/resource:" + Path.Combine(src, "page.js") + ",page.js", "/r:System.Windows.Forms.dll", "/r:System.Drawing.dll",
-            "/lib:" + Path.Combine(System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory(), "WPF"), "/r:PresentationFramework.dll", "/r:PresentationCore.dll", "/r:WindowsBase.dll", "/r:System.Xaml.dll",
-            "/r:" + Path.Combine(dir, "Microsoft.Web.WebView2.Core.dll"), "/r:" + Path.Combine(dir, "Microsoft.Web.WebView2.WinForms.dll"), Path.Combine(src, "Window.cs")));
-        if (!r.Ok) { Ui.Warn("The window could not be built, so the desktop will open in Microsoft Edge instead.\n" + r.Text.Trim()); return; }
-        Replace(made, Place.Window); File.Delete(made);
-        foreach (string f in new[] { "Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll", @"runtimes\win-x64\native\WebView2Loader.dll", @"runtimes\win-arm64\native\WebView2Loader.dll" }) {
-            string to = Path.Combine(Place.App, f); if (!File.Exists(to) || Files.Sum(to) != Files.Sum(Path.Combine(dir, f))) Replace(Path.Combine(dir, f), to);
-        }
-        File.WriteAllText(Place.Window + ".config", File.ReadAllText(Path.Combine(src, "window.config")));
+        var parts = new[] { "Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.Wpf.dll", @"runtimes\win-x64\native\WebView2Loader.dll", @"runtimes\win-arm64\native\WebView2Loader.dll" };
+        string net = System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory();
+        var jobs = new[] { Place.Window, Place.Alone }.Select(to => System.Threading.Tasks.Task.Run(() => {      // the same source twice; the second one is Claude Cage Native
+            bool alone = to == Place.Alone; string made = Path.Combine(Place.Home, Path.GetFileName(to));
+            var r = Run.Get(Run.Info(Path.Combine(net, "csc.exe"), new[] { "/nologo", "/optimize+", "/target:winexe", "/codepage:65001", "/platform:anycpu", "/out:" + made, "/define:" + (alone ? "NATIVE" : "DESKTOP"),
+                "/win32icon:" + Path.Combine(src, alone ? "native.ico" : "cage.ico"), "/win32manifest:" + Path.Combine(src, "window.manifest"), "/resource:" + Path.Combine(src, "page.js") + ",page.js", "/lib:" + Path.Combine(net, "WPF") }
+                .Concat("System.Windows.Forms System.Drawing System.Web.Extensions System.IO.Compression System.IO.Compression.FileSystem Microsoft.VisualBasic PresentationFramework PresentationCore WindowsBase System.Xaml".Split(' ').Select(x => "/r:" + x + ".dll"))
+                .Concat(parts.Take(2).Select(x => "/r:" + Path.Combine(dir, x))).Concat("Window.cs Home.cs Look.cs Alone.cs Rules.cs Disk.cs".Split(' ').Select(x => Path.Combine(src, x))).ToArray()));
+            if (r.Ok) { Replace(made, to); File.Delete(made); File.WriteAllText(to + ".config", File.ReadAllText(Path.Combine(src, "window.config"))); }
+            return r;
+        })).ToArray();
+        var bad = jobs.Select(j => j.Result).FirstOrDefault(r => !r.Ok); if (bad != null) { Ui.Warn("The window could not be built, so the desktop will open in Microsoft Edge instead.\n" + bad.Text.Trim()); return; }
+        foreach (string f in parts) { string to = Path.Combine(Place.App, f); if (!File.Exists(to) || Files.Sum(to) != Files.Sum(Path.Combine(dir, f))) Replace(Path.Combine(dir, f), to); }
         Type shell = Type.GetTypeFromProgID("WScript.Shell"); object ws = Activator.CreateInstance(shell);
-        object link = shell.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, ws, new object[] { Shortcut }); Type t = link.GetType();
-        t.InvokeMember("TargetPath", BindingFlags.SetProperty, null, link, new object[] { Place.Window }); t.InvokeMember("Description", BindingFlags.SetProperty, null, link, new object[] { "Claude in a sealed desktop" });
-        t.InvokeMember("Save", BindingFlags.InvokeMethod, null, link, null);
+        foreach (string to in new[] { Place.Window, Place.Alone }) {
+            object link = shell.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, ws, new object[] { Shortcut(to) }); Type t = link.GetType();
+            t.InvokeMember("TargetPath", BindingFlags.SetProperty, null, link, new object[] { to }); t.InvokeMember("Description", BindingFlags.SetProperty, null, link, new object[] { to == Place.Alone ? "Claude, sealed off from your PC, without a desktop" : "Claude in a sealed desktop" });
+            t.InvokeMember("Save", BindingFlags.InvokeMethod, null, link, null);
+        }
     }
 
     // ---------- proxy ----------
@@ -318,7 +322,7 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
         }
         if (folder != "" || p["WORKSPACE"] == "") p["WORKSPACE"] = folder != "" ? folder : Path.Combine(Environment.GetEnvironmentVariable("PUBLIC") ?? @"C:\Users\Public", "cage" + (p.Default ? "" : "-" + p.Name));
         CheckWorkspace();
-        if (!File.Exists(Place.Window)) BuildWindow();
+        if (!File.Exists(Place.Window) || !File.Exists(Place.Alone)) BuildWindow();
         Engine.Renew(p); Engine.Up(p, !ImagesReady());
         if (!Engine.Docker("volume", "create", p["DATA_VOLUME"]).Ok) throw new Problem("Could not create the data volume.");
         if (!ImagesReady()) Build();
@@ -326,7 +330,7 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
         Ready();
         Ui.Say("Files in " + p["WORKSPACE"] + " are shared with the cage. Nothing else on this PC is.");
     }
-    static void Ready() { Ui.Say(); Ui.Step("Ready. Open Claude Cage from the Start menu, or with: " + p.Prefix + " open"); }
+    static void Ready() { Ui.Say(); Ui.Step("Ready. In the Start menu: Claude Cage Native is just Claude, Claude Cage is the whole desktop."); }
     static void CheckWorkspace() {
         string w = p["WORKSPACE"].Trim().TrimEnd('\\', '/'); if (w.Length == 2 && w[1] == ':') w += "\\";
         if (!Regex.IsMatch(w, @"^[A-Za-z]:\\") || w.IndexOfAny("\"'$`&;|<>*?,%=".ToCharArray()) >= 0) throw new Problem("The shared folder must be a full path on a drive of this PC, without quotes or symbols: " + w);
@@ -545,7 +549,7 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
         if (!Ui.Ask("Remove Claude Cage: its containers, engine, app and start-up items? You are asked about logins separately.")) return;
         bool kept = false; if (Engine.Installed) foreach (var x in Profile.All().ToList()) { p = x; kept |= Remove(false); }
         if (kept) Engine.Down(); else Engine.Remove();
-        OnPath(false); if (File.Exists(Shortcut)) File.Delete(Shortcut);
+        OnPath(false); foreach (string x in new[] { Place.Window, Place.Alone }.Select(Shortcut)) if (File.Exists(x)) File.Delete(x);
         Ui.Say(); Ui.Say("Done. Left for you to delete: " + Place.Home + " (the program itself and old settings). Your shared folders are yours.");
         if (kept) Ui.Say("The logins you kept are on the engine's disk, in the same folder. To delete them too, first run: wsl --unregister ClaudeCage");
     }

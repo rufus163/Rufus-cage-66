@@ -25,7 +25,7 @@ using System.Threading;
 using System.Threading.Tasks;
 
 class Layer {
-    public const string Tmp = ".cage-tmp-";
+    const string Tmp = Rules.Tmp;
     const int Yours = 0, Copy = 1, KeepDays = 30, Chunk = 1 << 20;
     const long KeepBytes = 4L << 30;
 
@@ -317,7 +317,7 @@ class Layer {
     static void Each(Node n, Action<Node> act) { act(n); foreach (var k in n.Kids.Values.OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase)) Each(k, act); }
     static string About(Project p) {
         var held = new List<string>(); var allowed = new List<string>();
-        Each(p.Root, k => { if (k.Held != null) held.Add("{\"file\":" + Json(k.Rel) + ",\"why\":" + Json(k.Held) + ",\"claude\":" + (k.HeldSig[Copy].Kind == 'f' && !k.HeldSig[Copy].Same(k.Sig[Copy]) && Rules.For(k.Rel, k.Name, false) != Rule.Stays ? "true" : "false") + "}"); if (k.Allowed) allowed.Add(Json(k.Rel)); });
+        Each(p.Root, k => { if (k.Held != null) held.Add("{\"file\":" + Json(k.Rel) + ",\"why\":" + Json(k.Held) + ",\"claude\":" + (k.HeldSig[Copy].Kind == 'f' && !k.HeldSig[Copy].Same(k.Sig[Copy]) && Rules.For(k.Rel, k.Name, false) != Rule.Stays ? "true" : "false") + (Rules.For(k.Rel, k.Name, false) == Rule.Stays ? ",\"never\":true" : "") + "}"); if (k.Allowed) allowed.Add(Json(k.Rel)); });
         return "{\"project\":" + Json(p.Name) + ",\"path\":" + Json(p.Path) + ",\"files\":" + p.Root.Count + ",\"trouble\":" + Json(p.Trouble) + ",\"held\":[" + string.Join(",", held) + "],\"shared\":[" + string.Join(",", allowed) + "]}";
     }
     void Show(Project p) { p.Said = About(p); Say(p.Said); }
@@ -451,14 +451,15 @@ class Layer {
         for (int i = 1; i < 10000; i++) { string n = i == 1 ? name : name.Substring(0, dot) + " " + i + name.Substring(dot); if (Disk.Move(d, tmp, d, n, false)) return n; if (!Disk.Look(d, n).There) break; }
         Disk.Delete(d, tmp); return null;
     }
-    public static int PutSingle(string sharedPath, IEnumerable<string> files) {
+    public static int PutSingle(string sharedPath, string where, IEnumerable<string> files) {
         int rc = 0;
-        using (var root = Disk.Root(sharedPath)) using (var up = root == null ? null : Walk(root, "Uploads", true)) {
+        using (var root = Disk.Root(sharedPath)) using (var up = root == null ? null : Walk(root, where, true)) {
             if (up == null) { Console.Error.WriteLine("The shared folder cannot be written to"); return 1; }
             foreach (string f in files) {
-                string real = File.Exists(f) ? Disk.Real(System.IO.Path.GetFullPath(f)) : null, tmp, name = null;
+                Action done = () => { }; string real = File.Exists(f) ? Disk.Real(Photos.Clean(System.IO.Path.GetFullPath(f), out done)) : null, tmp, name = null;
                 using (var d = real == null ? null : Disk.Root(System.IO.Path.GetDirectoryName(real))) if (d != null && CopyInto(d, System.IO.Path.GetFileName(real), new Sig(), up, out tmp, new Facts(), false, false, false) == Done.Yes) name = Place(up, tmp, System.IO.Path.GetFileName(f));
-                if (name == null) { Console.Error.WriteLine(System.IO.Path.GetFileName(f) + " could not be copied"); rc = 1; } else Console.WriteLine("/workspace/Uploads/" + name);
+                if (name == null) { Console.Error.WriteLine(System.IO.Path.GetFileName(f) + " could not be copied"); rc = 1; } else Console.WriteLine("/workspace/" + where + "/" + name);
+                done();
             }
         }
         return rc;
@@ -539,7 +540,7 @@ class Layer {
     Layer(string stateDir, string sharedPath, TextWriter w) { state = stateDir; shared = sharedPath; to = w; sharedDir = Disk.Root(shared); }
     public static int Run(string[] a) {      // STATE SHARED COMMAND ...
         Directory.CreateDirectory(a[0]); string sharedPath = Directory.Exists(a[1]) ? Disk.Real(a[1]) : null; if (sharedPath == null) { Console.Error.WriteLine("Cannot open " + a[1]); return 1; }
-        if (a[2] == "put") return PutSingle(sharedPath, a.Skip(3));
+        if (a[2] == "put") { bool desk = a.Length > 3 && a[3] == "--desktop"; return PutSingle(sharedPath, desk ? "Desktop" : "Uploads", a.Skip(desk ? 4 : 3)); }
         if (a[2] == "take" && a.Length == 5) return TakeSingle(sharedPath, a[3], a[4]);
         FileStream only; try { only = new FileStream(System.IO.Path.Combine(a[0], ".lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
         catch (IOException) { Console.Error.WriteLine("A Claude Cage app is looking after your folders right now. Use the window of Claude Cage Native, or quit the app first."); return 4; }

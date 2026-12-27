@@ -45,9 +45,10 @@ static class Rules {
     public static bool Leaks(string name) { return stays.Any(e => Ends(name, e)) || name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase) || name.Equals("autorun.inf", StringComparison.OrdinalIgnoreCase); }
 
     public static Rule For(string rel, string name, bool dir) { string why; return For(rel, name, dir, out why); }
+    public const string Tmp = ".cage-tmp-";      // what a file is called until it is whole
     public static Rule For(string rel, string n, bool dir, out string why) {
         why = null;
-        if (litter.Contains(n) || n == "Icon\r" || Starts(n, "._") || Starts(n, "~$") || Starts(n, ".#") || Starts(n, Layer.Tmp)) return Rule.Litter;
+        if (litter.Contains(n) || n == "Icon\r" || Starts(n, "._") || Starts(n, "~$") || Starts(n, ".#") || Starts(n, Tmp)) return Rule.Litter;
         if (dir && apart.Contains(n)) return Rule.Apart;
         if (git.Contains(n)) { why = "Git’s own files hold your name, your address and the project’s whole past"; return Rule.Secret; }
         if (!dir && stays.Any(e => Ends(n, e))) { why = Ends(n, ".lnk") ? "shortcuts hold this PC’s name, and Windows connects to where they lead just by showing them" : "Windows connects to the address in it just by showing it"; return Rule.Stays; }

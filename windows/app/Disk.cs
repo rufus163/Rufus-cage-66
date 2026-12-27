@@ -183,6 +183,6 @@ static class Disk {
     public static void Foreign(Dir d, string name) {
         if (name.IndexOfAny(new[] { '\\', '/', ':', '\0' }) >= 0) return;
         var h = Raw(d, name + ":Zone.Identifier", WRITE, 5, AS_FILE | AS_ITSELF); if (h == null) return;
-        using (var f = new FileStream(h, FileAccess.Write, 1)) { var b = Encoding.ASCII.GetBytes("[ZoneTransfer]\r\nZoneId=3\r\n"); f.Write(b, 0, b.Length); }
+        using (var f = new FileStream(h, FileAccess.Write, 1)) { var b = Encoding.ASCII.GetBytes("[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=about:claude-cage\r\n"); f.Write(b, 0, b.Length); }
     }
 }
