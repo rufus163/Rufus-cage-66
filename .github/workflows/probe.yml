@@ -3,13 +3,13 @@ on: { push: { branches: [ 'claude/friendly-volta-11f4xq' ], paths: [ '.github/wo
 concurrency: { group: 'probe-${{ github.ref }}', cancel-in-progress: true }
 permissions: { contents: read }
 jobs:
-  # 5990
+  # 8242
   ui:
     runs-on: windows-2025
     timeout-minutes: 15
     defaults: { run: { shell: powershell } }
     steps:
       - uses: actions/checkout@v5
-      - run: Set-DisplayResolution -Width 1920 -Height 1080 -Force; .\.github\probe.ps1 -Out "$env:RUNNER_TEMP\out"
+      - run: Set-DisplayResolution -Width 1920 -Height 1080 -Force; .\windows\test\ui.ps1 -Out "$env:RUNNER_TEMP\out"
       - if: always()
         run: Get-ChildItem "$env:RUNNER_TEMP\out\*.jpg" -ErrorAction SilentlyContinue | ForEach-Object { "PICTURE $($_.Name) " + [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)) }; exit 0

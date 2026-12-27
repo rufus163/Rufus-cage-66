@@ -186,8 +186,19 @@ class Cage : Window {
     // ---------- opening, watching ----------
     protected virtual void Reveal(bool on) {      // the cage itself, or the page with the shield
         on = on && unlocked && live; shown = on; home.Visibility = on ? Visibility.Hidden : Visibility.Visible; if (web == null) return;
-        web.Visibility = on ? Visibility.Visible : Visibility.Hidden; if (on) { var w = web; Dispatcher.BeginInvoke(DispatcherPriority.Input, (Action)(() => { if (w == web && shown && Environment.GetEnvironmentVariable("CAGE_TRY") != "3") w.Focus(); })); }
+        web.Visibility = on ? Visibility.Visible : Visibility.Hidden; if (on) { var w = web; Dispatcher.BeginInvoke(DispatcherPriority.Input, (Action)(() => { if (w == web && shown) w.Focus(); })); Settle(w); }
     }
+    [StructLayout(LayoutKind.Sequential)] struct Box { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr window, out Box box);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr window, uint which);
+    /// Microsoft's control tells the page its size when that changes, and a page that was ready later than the window around it never
+    /// hears of it: 0 by 0, so it takes keys but shows nothing. A change by one pixel and back puts it right.
+    void Fit() {
+        if (!shown || web == null || !web.IsVisible || web.Handle == IntPtr.Zero) return; Box place, page; IntPtr inner = GetWindow(web.Handle, 5);
+        if (inner == IntPtr.Zero || !GetClientRect(web.Handle, out place) || !GetClientRect(inner, out page) || Math.Abs(place.Right - page.Right) < 2 && Math.Abs(place.Bottom - page.Bottom) < 2) return;
+        foreach (int gap in new[] { 1, 0 }) { web.Margin = new Thickness(0, 0, 0, gap); web.UpdateLayout(); }
+    }
+    async void Settle(WebView2 w) { foreach (int ms in new[] { 0, 50, 100, 200, 400, 800, 1600 }) { await Task.Delay(ms); if (w != web || !shown) return; Fit(); } }
     void Tell(string title, string text) { Reveal(false); home.Say(title, text.Length > 1500 ? text.Substring(text.Length - 1500) : text, "Try Again", "start"); }
     void State() { state.Content = Look.Stack(true, 7, Look.Shield(unlocked ? "ok" : "lock", unlocked ? "Green" : "Orange", 18), Look.Text(unlocked ? "Protected" : "Locked", 12.5, "Dim")); state.ToolTip = unlocked ? "Every check passed. Click for details." : "Claude is offline."; System.Windows.Automation.AutomationProperties.SetName(state, unlocked ? "Protected" : "Locked"); }
     protected async Task<bool> ReadInfo() {
@@ -218,7 +229,7 @@ class Cage : Window {
         });
     }
     async void Watching() {      // every few seconds while the window can be seen
-        if (busy || looking) return; looking = true; var now = web;
+        Fit(); if (busy || looking) return; looking = true; var now = web;
         try {
             bool up = await Answering(); if (now != web || busy) return;
             if (up) { bool back = misses > 1; misses = 0; if (back) Start(); return; }      // it started again, and so it is locked again
@@ -280,7 +291,7 @@ class Cage : Window {
             var options = new CoreWebView2EnvironmentOptions("--proxy-server=http://127.0.0.1:9 --proxy-bypass-list=<-loopback>;127.0.0.1:" + Port + " --force-webrtc-ip-handling-policy=disable_non_proxied_udp --disable-background-networking --disable-component-update --disable-domain-reliability --no-pings --autoplay-policy=no-user-gesture-required");
             var environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Path.GetFullPath(folder), (Program.Native ? "webview-native-" : "webview-") + Port), options);
             var control = environment.CreateCoreWebView2ControllerOptions(); control.IsInPrivateModeEnabled = true; if (web != null) return;
-            var w = new WebView2 { DefaultBackgroundColor = System.Drawing.Color.FromArgb(31, 34, 38), Visibility = Environment.GetEnvironmentVariable("CAGE_TRY") == "6" ? Visibility.Visible : Visibility.Hidden }; web = w; stage.Children.Insert(0, w);
+            var w = new WebView2 { DefaultBackgroundColor = System.Drawing.Color.FromArgb(31, 34, 38), Visibility = Visibility.Hidden }; web = w; stage.Children.Insert(0, w);
             await w.EnsureCoreWebView2Async(environment, control); if (w != web) return; var c = w.CoreWebView2; var set = c.Settings;
             set.AreBrowserAcceleratorKeysEnabled = set.AreDefaultContextMenusEnabled = set.AreDevToolsEnabled = set.AreHostObjectsAllowed = set.IsBuiltInErrorPageEnabled = set.IsGeneralAutofillEnabled = false;
             set.IsPasswordAutosaveEnabled = set.IsPinchZoomEnabled = set.IsReputationCheckingRequired = set.IsStatusBarEnabled = set.IsSwipeNavigationEnabled = set.IsZoomControlEnabled = false;
@@ -293,9 +304,7 @@ class Cage : Window {
             c.ProcessFailed += (s, e) => { if (w == web && e.ProcessFailedKind != CoreWebView2ProcessFailedKind.UtilityProcessExited && e.ProcessFailedKind != CoreWebView2ProcessFailedKind.GpuProcessExited) Dispatcher.BeginInvoke((Action)Open); };
             c.NavigationCompleted += (s, e) => {
                 if (w != web) return; if (!e.IsSuccess) { Tell("The window could not open", "The cage does not answer (" + e.WebErrorStatus + ")."); return; }
-                live = true; misses = 0; TerminalInFront(); Listen(); watch.Start(); string mode = Environment.GetEnvironmentVariable("CAGE_TRY") ?? "0";
-                if (mode == "1") Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, (Action)(() => Reveal(wanted))); else if (mode == "2") Task.Delay(500).ContinueWith(t => Dispatcher.BeginInvoke((Action)(() => Reveal(wanted)))); else Reveal(wanted);
-                if (mode == "4") Task.Delay(500).ContinueWith(t => Dispatcher.BeginInvoke((Action)(() => { w.Visibility = Visibility.Hidden; w.Visibility = Visibility.Visible; }))); if (mode == "5") Task.Delay(500).ContinueWith(t => Dispatcher.BeginInvoke((Action)(() => { w.Margin = new Thickness(0, 0, 0, 1); })));
+                live = true; misses = 0; TerminalInFront(); Reveal(wanted); Listen(); watch.Start();
             };
             using (var r = new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("page.js"))) await c.AddScriptToExecuteOnDocumentCreatedAsync(r.ReadToEnd().Replace("SCALE", Info("scale") == "1" ? "1" : "2").Replace("WAYLAND", Info("wayland") == "false" ? "false" : "true").Replace("ALONE", Program.Native ? "true" : "false"));
             c.Navigate(ours);
