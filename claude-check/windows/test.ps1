@@ -1,10 +1,14 @@
 # Tries Claude Check on a real Windows: networks that leak in different ways, the real Claude, and clicks through the window.
-# It changes the network and installs Claude, so only for a PC that is thrown away afterwards.  test.ps1 -Exe FILE -Out FOLDER
-param([string]$Exe, [string]$Out)
+# It changes the network and installs Claude, so only for a PC that is thrown away afterwards.  test.ps1 -Exe FILE -Out FOLDER -Part network|claude|window
+param([string]$Exe, [string]$Out, [string]$Part)
 $ErrorActionPreference = 'Stop'; $script:bad = 0; New-Item -ItemType Directory -Force $Out | Out-Null
 function Ok($what, $good) { if ($good) { Write-Host "  ok    $what" } else { Write-Host "  FAIL  $what" -ForegroundColor Red; $script:bad++ } }
 function Look([switch]$full) { $t = [Diagnostics.Stopwatch]::StartNew(); $a = @('--text'); if ($full) { $a += '--full' }; $e = $ErrorActionPreference; $ErrorActionPreference = 'Continue'; $r = (& $Exe $a 2>&1 | ForEach-Object { "$_" }) -join "`n"; $ErrorActionPreference = $e; $script:took = [int]$t.Elapsed.TotalSeconds; $r }
 function Step($name) { Write-Host "`n$name" }
+function Done { if ($script:bad) { Write-Host "`n$script:bad went wrong."; exit 1 }; Write-Host "`nAll right."; exit 0 }
+$card = (Get-NetRoute -DestinationPrefix 0.0.0.0/0 | Sort-Object RouteMetric | Select-Object -First 1).InterfaceAlias
+if ($Part -eq 'claude') { . "$PSScriptRoot\test-claude.ps1"; Done }
+if ($Part -eq 'window') { . "$PSScriptRoot\test-window.ps1"; Done }
 
 Step 'As it is'
 $r = Look -full; Write-Host $r; Ok "it took $script:took seconds" ($script:took -lt 45)
@@ -18,7 +22,7 @@ runas /trustlevel:0x20000 'cmd /c C:\out\plain.cmd' | Out-Null; foreach ($i in 1
 Ok 'it works without administrator rights' ($p -match 'Administrator rights: (Windows asks first|not yours)' -and $p -match 'Serial numbers: ' -and $p -match "servers see: [0-9.]+"); Ok 'and nothing went wrong inside' ($p -notmatch '(?m)^\((\w+Exception|\w+):')
 
 Step 'A network card that is not the way out'
-$card = (Get-NetRoute -DestinationPrefix 0.0.0.0/0 | Sort-Object RouteMetric | Select-Object -First 1).InterfaceAlias; $other = Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.InterfaceAlias -ne $card -and $_.IPAddress -notmatch '^(127|169)\.' } | Select-Object -First 1
+$other = Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.InterfaceAlias -ne $card -and $_.IPAddress -notmatch '^(127|169)\.' } | Select-Object -First 1
 Get-NetAdapter -IncludeHidden | Where-Object Status -eq Up | Format-Table Name, InterfaceDescription, HardwareInterface, Virtual, ConnectorPresent | Out-Host; Write-Host "way out: $card, other: $($other.InterfaceAlias) $($other.IPAddress)"
 if ($other) {
   # as if a VPN had taken over the way to 1.1.1.1 and to Claude: only a connection tied to the real card gets there
@@ -61,13 +65,7 @@ Ok 'with the rule for the firewall, nothing gets around it' ($r -match 'Your add
 Remove-NetFirewallRule -DisplayName 'Claude only through the VPN'; Set-ItemProperty $inet ProxyServer 'socks=127.0.0.1:1080'; $r = Look; Ok 'without the rule, it does' ($r -match "What Claude's servers see: own address"); Ok 'a SOCKS proxy is used too' ((Get-Content C:\out\proxy.log) -contains 'claude.ai socks')
 if ($null -eq $old) { $old = 0 }; Set-ItemProperty $inet ProxyEnable $old; Remove-ItemProperty $inet ProxyServer; Stop-Process $proxy
 
-Step 'The real Claude'
-. "$PSScriptRoot\test-claude.ps1"
-
 Step 'IPv6'
 New-NetIPAddress -InterfaceAlias $card -IPAddress 2001:db8:10:20::5 -PrefixLength 64 -PolicyStore ActiveStore | Out-Null; Start-Sleep 3; Ok 'a public IPv6 address is found' ((Look) -match 'Public IPv6 address: 1 address on Ethernet')
 Disable-NetAdapterBinding -Name $card -ComponentID ms_tcpip6; Start-Sleep 5; Ok 'the command that the app offers takes it away' ((Look) -match 'Public IPv6 address: none'); Enable-NetAdapterBinding -Name $card -ComponentID ms_tcpip6
-
-Step 'The window'
-. "$PSScriptRoot\test-window.ps1"
-if ($script:bad) { Write-Host "`n$script:bad went wrong."; exit 1 }; Write-Host "`nAll right."
+Done

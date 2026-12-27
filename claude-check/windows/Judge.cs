@@ -44,8 +44,8 @@ static class Judge {
         };
         sees("What Claude's servers see", f.ClaudeSees, "", "Set your VPN app to its global mode, or make sure that its rules send claude.ai, claude.com and anthropic.com through the VPN.", true);
         // Claude Code goes by its own proxy setting and not by that of Windows
-        if (code && (f.Proxy != null || f.CodeProxy != null) && (f.CodeSees.Count > 0 || f.Done)) sees("What they see of Claude Code", f.CodeSees, "Claude Code and its tools do not use the proxy that is set in Windows.",
-            "Switch your VPN app to its TUN mode (also called virtual network card, or enhanced mode), which takes every program along. Or give Claude Code the proxy: put \"HTTPS_PROXY\" under \"env\" in the file settings.json in the folder .claude.", false);
+        if (code && (f.Proxy != null || f.CodeProxy != null) && (f.CodeSees.Count > 0 || f.Done)) sees("What they see of Claude Code", f.CodeSees, "Claude Code in a terminal does not use the proxy that is set in Windows, and nor do most of its tools.",
+            "Switch your VPN app to its TUN mode (also called virtual network card, or enhanced mode), which takes every program along. Or give Claude Code your VPN app's HTTP port (SOCKS does not work): put \"HTTPS_PROXY\": \"http://127.0.0.1:PORT\" under \"env\" in settings.json in the folder .claude.", false);
         if (f.OthersSee.Count > 0 && vpn) {
             var own = f.OthersSee.Where(s => mine(s.Address)).ToList(); string value = Lines(f.OthersSee.Select(s => s.Address + "  " + s.Site));
             if (own.Count > 0) add(Level.Hint, "What other websites see", value, "Your VPN app sends " + string.Join(" and ", own.Select(s => s.Site)) + " past the VPN, so your own address is known there. Claude's tools and web links can reach such sites too.", "own address at " + string.Join(", ", own.Select(s => s.Site))).Fix = "Set your VPN app to its global mode if you do not want exceptions.";
