@@ -590,7 +590,7 @@ static void watch(void) {
   stream = FSEventStreamCreate(0, on_change, 0, a, kFSEventStreamEventIdSinceNow, 0.1, kFSEventStreamCreateFlagNoDefer | kFSEventStreamCreateFlagWatchRoot); CFRelease(a);
   if (stream) { FSEventStreamSetDispatchQueue(stream, queue); FSEventStreamStart(stream); }
 }
-#define EVERY 600000
+#define EVERY 30000       // everything is compared again now and then, should macOS ever leave something out
 #else
 static void watch(void) {}
 #define EVERY 200        // no FSEvents here: this is for the tests
@@ -608,7 +608,7 @@ static int serve(void) {
   while (!stop) {
     clock_gettime(CLOCK_MONOTONIC, &t); int64_t now = ns(t) / 1000000; bool dirty = false; for (int i = 0; i < nprojects; i++) dirty |= projects[i]->dirty; int wait = next > now ? next - now : 0; if (dirty && wait > 1500) wait = 1500;
     int r = poll(f, 2, wait); if (r < 0 && errno != EINTR) break;
-    if (r == 0) { clock_gettime(CLOCK_MONOTONIC, &t); if (ns(t) / 1000000 >= next) { for (int i = 0; i < nprojects; i++) sync_dir(projects[i], "", true); next = ns(t) / 1000000 + EVERY; } for (int i = 0; i < nprojects; i++) save(projects[i]); }
+    if (r == 0) { clock_gettime(CLOCK_MONOTONIC, &t); if (ns(t) / 1000000 >= next) { int64_t from = ns(t) / 1000000; for (int i = 0; i < nprojects; i++) sync_dir(projects[i], "", true); clock_gettime(CLOCK_MONOTONIC, &t); now = ns(t) / 1000000; next = now + (EVERY > 1000 && (now - from) * 300 > EVERY ? (now - from) * 300 : EVERY); } for (int i = 0; i < nprojects; i++) save(projects[i]); }
     for (int s = 0; r > 0 && s < 2; s++) {
       if (!(f[s].revents & (POLLIN | POLLHUP))) continue;
       char b[65536]; ssize_t got = read(f[s].fd, b, sizeof b); if (got <= 0) { if (s == 0) stop = 1; continue; }

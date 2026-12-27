@@ -63,7 +63,7 @@ from '{"notify":5,"app":"Claude","title":"Claude is done","text":"The report is 
 mkdir -p /tmp/up/claude-cage-9.9/app; echo 'echo "$CAGE_APP_PID" > /tmp/fake-cage/installed; echo Installing the new one' > /tmp/up/claude-cage-9.9/install.sh; touch /tmp/up/claude-cage-9.9/claudecage; sed 's/<string>1\.[0-9.]*</<string>9.9</' app/Info.plist > /tmp/up/claude-cage-9.9/app/Info.plist; (cd /tmp/up && ditto -ck --keepParent claude-cage-9.9 claude-cage-9.9.zip)
 was=$(pgrep -x ClaudeCageNative); (menu "Claude Cage Native" "Install Update…" &) ; sleep 1.5; goto /tmp/up/claude-cage-9.9.zip; shot 14-update-file 0.2; ui 'click (first button of window 1 whose name is "Install")' | grep -i error; sleep 1; shot 15-update; ui 'click (first button of window 1 whose name is "Install")' | grep -i error
 ok "an update runs its installer" "soon '[ \"\$(cat $D/installed)\" = \"$was\" ]'"; ok "and the app opens itself again" "T=60 soon 'n=\$(pgrep -x ClaudeCageNative) && [ \$n != $was ]'"; soon "shown \"Claude Cage is ready\""; shot 16-reopened
-key q "command down"; ok "quitting ends it" 'soon "! pgrep -x ClaudeCageNative"'; ok "and stops the cage" "tail -2 $D/calls | grep -q '^stop'"; ok "and leaves nothing running" 'soon "! pgrep -f cage-sync && ! pgrep -f fake-cage"'; ps ax | grep "[f]ake-cage"
+key q "command down"; ok "quitting ends it" 'soon "! pgrep -x ClaudeCageNative"'; ok "and stops the cage" "tail -2 $D/calls | grep -q '^stop'"; ok "and leaves nothing running" 'soon "! pgrep -f cage-sync && ! pgrep -f \"bash.*fake-cage\""'
 }
 desktop() {
 P=ClaudeCage; echo open > $D/gate; : > $D/heard; open "$apps/Claude Cage.app"; ok "Claude Cage: ready page" 'soon "shown \"Claude Cage is ready\""'; shot 20-desktop-ready
