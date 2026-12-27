@@ -52,7 +52,15 @@
   } });
 
   // Chrome's engine cuts an emoji typed as a single key in half. Type it the way Linux programs share instead: Ctrl+Shift+U, its number, Space.
-  let line;
+  // In a terminal Ctrl+V is no paste but a key for the program in there. Claude Code fetches pictures with it, and so it
+  // stays for those. Text is pasted with Ctrl+Shift+V. `cageTerminal` is set by the app: is a terminal in front?
+  let line, ctrl = false, text = false, shifted = false;
+  window.addEventListener('paste', (e) => { text = [...(e.clipboardData?.types ?? [])].includes('text/plain'); }, true);
+  for (const how of ['read', 'readText']) {      // the page's other way to the clipboard
+    const real = window.Clipboard?.prototype[how];
+    if (real) window.Clipboard.prototype[how] = async function () { const got = await real.call(this); text = typeof got === 'string' ? got !== '' : got.some((i) => i.types.includes('text/plain')); return got; };
+  }
+  window.cagePress = (...keys) => { for (const k of keys) line?.send(`kd,${k}`); for (const k of keys.reverse()) line?.send(`ku,${k}`); };
   if (WAYLAND) Object.defineProperty(window, 'selkiesTransport', { configurable: true, get: () => line, set: (to) => {
     line = to; const send = to?.send; if (!send) return;
     const press = (sym) => { send.call(to, `kd,${sym}`); send.call(to, `ku,${sym}`); };
@@ -63,7 +71,12 @@
       press(32);
     };
     to.send = (m, ...more) => {
-      const key = typeof m === 'string' && /^k([du]),(\d+)$/.exec(m);
+      const key = typeof m === 'string' && /^k([du]),(\d+)$/.exec(m), down = key?.[1] === 'd';
+      if (key && (key[2] === '65507' || key[2] === '65508')) ctrl = down;
+      if (key && key[2] === '118') {
+        if (down && ctrl && text && window.cageTerminal && !shifted) { shifted = true; send.call(to, 'kd,65505'); }
+        if (!down && shifted) { shifted = false; send.call(to, m); send.call(to, 'ku,65505'); return; }
+      }
       if (key && key[2] > 0x100ffff) { if (key[1] === 'd') type(key[2] - 0x1000000); return; }
       if (typeof m === 'string' && m.startsWith('co,end,') && /[\u{10000}-\u{10ffff}]/u.test(m)) { for (const c of m.slice(7)) type(c.codePointAt(0)); return; }
       return send.call(to, m, ...more);
