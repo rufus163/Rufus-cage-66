@@ -1,0 +1,22 @@
+name: Mac
+# Builds the apps and tests the layer for your folders on a real Mac. Only by hand or from the branch for it: Mac minutes cost ten times as much.
+on:
+  workflow_dispatch:
+  push: { branches: [ 'claude/mac-test' ] }
+concurrency: { group: 'mac-${{ github.ref }}', cancel-in-progress: true }
+permissions: { contents: read }
+
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: What this machine has
+        run: sw_vers; uname -m; xcrun clang --version | head -1; df -h / | tail -1; diskutil info / | grep -i "personality"
+      - name: The layer between your folders and the cage
+        run: |
+          cd macos && xcrun clang -std=gnu11 -O1 -g -fsanitize=address,undefined -Wall -Wextra -Wno-misleading-indentation -framework CoreServices -o /tmp/cage-sync app/sync.c
+          python3 test/sync_test.py /tmp/cage-sync cases; for i in 1 2 3; do python3 test/sync_test.py /tmp/cage-sync fuzz 25 $i & done; wait
+      - name: The app
+        run: cd macos && app/build.sh "$PWD/claudecage" "/tmp/out/Claude Cage.app" && ls -la "/tmp/out/Claude Cage.app/Contents/MacOS"
