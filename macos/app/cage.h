@@ -17,7 +17,8 @@ void alert(NSWindow *w, NSString *title, NSString *info);
 @property (copy) void (^heard)(NSDictionary *);      // a line of JSON, or { line: ... }
 @property (copy) void (^began)(void);
 - (instancetype)initWithProfile:(NSString *)p args:(NSArray<NSString *> *)a;
-- (void)start; - (void)stop; - (void)say:(NSString *)line; - (void)json:(NSDictionary *)d;
+- (void)start; - (void)stop; - (void)leave; - (void)say:(NSString *)line;      // leave: this app ends, the command is to go on for as long as the cage does
+  - (void)json:(NSDictionary *)d;
 @end
 
 // The page with the shield: starting, checking, a question, locked, or ready.
@@ -46,7 +47,7 @@ void alert(NSWindow *w, NSString *title, NSString *info);
 @property (strong) NSDictionary<NSString *, NSString *> *info;
 @property (strong) NSTimer *watch;
 @property (strong) NSMapTable<WKDownload *, NSURL *> *saving;
-@property (strong) Talk *lock, *bridge, *sync;      // what the gateway says; what the cage says; the layer for your folders
+@property (strong) Talk *lock, *bridge, *files, *sync;      // what the gateway says; what the cage says; the filter for your files; the layer for connected folders
 @property (copy) NSString *front;                    // the program in front in the cage
 @property (strong) NSDictionary *last;               // what the last check that passed found
 @property BOOL live, busy, declined, checking, unlocked, shown, wanted, aside;      // aside: the other app shows this cage now
@@ -58,6 +59,9 @@ void alert(NSWindow *w, NSString *title, NSString *info);
 - (void)showOutput:(NSString *)title args:(NSArray *)args then:(void (^)(int))then; - (void)lookNow;
 - (void)act:(NSString *)what; - (void)heard:(NSDictionary *)d; - (void)launch:(NSArray *)what; - (void)sendFiles:(NSArray<NSURL *> *)files; - (void)terminalIn:(NSString *)folder;
 - (NSString *)shared;                                // the shared folder on this Mac
+@property BOOL direct;                               // your files are in the cage right now, by way of files.c
+- (void)filed:(NSDictionary *)d;                     // what files.c says
+- (void)where:(NSArray<NSURL *> *)files then:(void (^)(NSArray *))then;      // what the cage calls them; NSNull for one it does not get to see
 @end
 
 @interface Native : Cage <NSToolbarDelegate, NSTableViewDataSource, NSTableViewDelegate>

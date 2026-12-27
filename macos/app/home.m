@@ -62,6 +62,7 @@ NSArray<NSURL *> *withoutPlaces(NSArray<NSURL *> *files) {
   });
 }
 - (void)stop { off = YES; [to closeAndReturnError:nil]; NSTask *t = task; task = nil; to = nil; if (t) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ if (t.running) [t terminate]; }); }
+- (void)leave { off = YES; if (to && task.running) [to writeData:[@"stay\n" dataUsingEncoding:NSUTF8StringEncoding] error:nil]; }
 - (void)say:(NSString *)line { NSFileHandle *h = to; NSData *d = [[line stringByAppendingString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding]; if (h) dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ [h writeData:d error:nil]; }); }
 - (void)json:(NSDictionary *)d { NSData *j = [NSJSONSerialization dataWithJSONObject:d options:0 error:nil]; if (j) [self say:[[NSString alloc] initWithData:j encoding:NSUTF8StringEncoding]]; }
 - (void)dealloc { [to closeAndReturnError:nil]; }

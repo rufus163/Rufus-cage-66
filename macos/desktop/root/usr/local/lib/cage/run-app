@@ -21,4 +21,5 @@ case "$name" in
   claude-desktop) flags+=(--password-store=gnome-libsecret) ;;          # keeps you signed in
   *) flags+=(--password-store=basic --no-first-run --no-default-browser-check) ;;
 esac
+export BASH_ENV=/usr/local/lib/cage/calm      # the commands it runs come after the windows
 exec "$app" "${flags[@]}" "$@"

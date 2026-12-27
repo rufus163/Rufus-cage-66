@@ -1,6 +1,6 @@
 #!/bin/bash
-# Claude Code with the Chrome extension connected, in the shared folder. Falls back to a shell when it exits.
-cd /workspace 2>/dev/null || cd ~
+# Claude Code with the Chrome extension connected, in the folder it is started in, or else among your files. Falls back to a shell when it exits.
+case "$PWD/" in /workspace/*|/home/me/*) ;; *) if mountpoint -q /home/me 2>/dev/null; then cd /home/me; else cd /workspace 2>/dev/null || cd ~; fi ;; esac
 if [ ! -x ~/.local/bin/claude ]; then
   echo "Installing Claude Code (first time only)..."; /usr/local/lib/cage/install-claude-code
 fi

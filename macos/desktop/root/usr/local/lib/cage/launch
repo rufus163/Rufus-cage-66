@@ -4,13 +4,13 @@
 e=/config/.XDG/selkies-session-env.json; [ -r "$e" ] && eval "$(jq -r 'to_entries[] | select(.key | test("^[A-Za-z_][A-Za-z0-9_]*$")) | "export \(.key)=\(.value | tostring | @sh)"' "$e")"
 export XDG_SESSION_TYPE="$([ -S "${XDG_RUNTIME_DIR:=/config/.XDG}/wayland-0" ] && echo wayland || echo x11)"; [ "$XDG_SESSION_TYPE" = wayland ] && export WAYLAND_DISPLAY=wayland-0
 . /usr/local/lib/cage/clean-env
-what="$1"; shift
+what="$1"; shift; here=/workspace; mountpoint -q /home/me 2>/dev/null && here=/home/me
 chrome=/usr/local/bin/google-chrome-stable; [ -x "$chrome" ] || chrome=/usr/local/bin/chromium
 case "$what" in
   claude) /usr/local/lib/cage/windows activate com.anthropic.claude 2>/dev/null || set -- /usr/local/bin/claude-desktop ;;
   browser) [ $# = 0 ] && /usr/local/lib/cage/windows activate chrom 2>/dev/null || set -- "$chrome" "$@" ;;
-  terminal) cd "${1:-/workspace}" 2>/dev/null; set -- xfce4-terminal ;;
-  code) cd "${1:-/workspace}" 2>/dev/null; set -- xfce4-terminal --title "Claude Code" -x cage-shell claude-code ;;
+  terminal) cd "${1:-$here}" 2>/dev/null; set -- xfce4-terminal ;;
+  code) export CAGE_DIR="${1:-$here}"; set -- xfce4-terminal --title "Claude Code" -x cage-shell claude-code ;;
   *) set -- "$what" "$@" ;;
 esac
 [ $# = 0 ] || setsid -f "$@" >/dev/null 2>&1 </dev/null

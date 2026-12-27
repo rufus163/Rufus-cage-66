@@ -66,6 +66,7 @@ static bool dummy(const char *s, size_t n) {      // "your-password", "changeme"
   for (size_t i = 0; i + 1 < n; i++) if (s[i] == '$' && s[i + 1] == '{') return true;
   return false;
 }
+__attribute__((unused)) static bool certain;        // only what is a key beyond doubt, not what looks like one
 static const char *secret_in(const char *b, size_t n) {
   static const struct { const char *p; unsigned least; const char *extra, *what; } t[] = {
     { "AKIA", 16, "", "an Amazon key" }, { "ASIA", 16, "", "an Amazon key" }, { "ghp_", 36, "", "a GitHub key" }, { "gho_", 36, "", "a GitHub key" }, { "ghu_", 36, "", "a GitHub key" }, { "ghs_", 36, "", "a GitHub key" }, { "ghr_", 36, "", "a GitHub key" },
@@ -80,6 +81,7 @@ static const char *secret_in(const char *b, size_t n) {
     size_t left = end - s;
     if (*s == '-') { if (left >= 27 && !memcmp(s, "-----BEGIN ", 11)) { const char *e = s + 11; for (int i = 0; i < 30 && e < end && *e != '\n'; i++, e++) if (left - (e - s) >= 16 && !memcmp(e, "PRIVATE KEY-----", 16) ) return "a private key"; if (left > 60 && !memcmp(s, "-----BEGIN PGP PRIVATE KEY BLOCK", 32)) return "a private key"; } continue; }
     if (*s == ':' || *s == '=') {
+      if (certain) continue;
       if (*s == ':' && left > 12 && s[1] == '/' && s[2] == '/' && s > b && isalpha((unsigned char)s[-1])) {      // scheme://name:password@host
         const char *u = s + 3, *c = u; while (c < end && c - u < 200 && !isspace((unsigned char)*c) && !strchr(":/@\"'`<>", *c)) c++;
         if (c < end && *c == ':') { const char *w = c + 1, *e = w; while (e < end && e - w < 200 && !isspace((unsigned char)*e) && !strchr("/@\"'`", *e)) e++; if (e < end && *e == '@' && !dummy(w, e - w)) return "an address with a password in it"; }

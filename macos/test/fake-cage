@@ -1,14 +1,15 @@
 #!/bin/bash
-# Stands in for `claudecage` when the windows are tested: no containers, only what the apps would hear. The folder layer is real.
+# Stands in for `claudecage` when the windows are tested: no containers, only what the apps would hear. The two layers for your files are real.
 #   $D/gate      what the check finds: open, ask, own, offline or leak      $D/state   what the gateway says afterwards
+#   $D/linux    what a program in the cage does in your files (see files_test.py); how it went is in linux.out
 #   $D/say       lines from inside the cage, for the bridge                 $D/heard   what the app told the bridge
-D="${FAKE:-/tmp/fake-cage}"; HERE="$(cd "$(dirname "$0")" && pwd)"; mkdir -p "$D/shared/Downloads"; [ -f "$D/gate" ] || echo ask > "$D/gate"; touch "$D/say" "$D/heard" "$D/calls" "$D/state"
+D="${FAKE:-/tmp/fake-cage}"; HERE="$(cd "$(dirname "$0")" && pwd)"; mkdir -p "$D/shared/Downloads"; [ -f "$D/gate" ] || echo ask > "$D/gate"; touch "$D/say" "$D/heard" "$D/calls" "$D/state" "$D/linux"; [ -f "$D/files" ] || echo off > "$D/files"
 while :; do case "${1:-}" in -p|-d) shift 2 ;; -y) shift ;; *) break ;; esac; done
 echo "$*" >> "$D/calls"
 row() { printf '{"kind":"%s","section":"","check":"%s","text":"%s"}\n' "$1" "$2" "$3"; sleep 0.05; }
 end() { printf '{"gate":"%s","why":"%s","ip":"203.0.113.7","net":"AS20473 US","place":"Los Angeles, US","org":"Example Hosting","mac":"198.51.100.4"}\n' "$1" "$2"; }
 case "${1:-}" in
-  app-info) printf 'port=3900\npassword=x\nscale=2\nfolder=%s\nnative=off\nlogin=off\nmicrophone=false\nwayland=true\nsync=%s\n' "$D/shared" "$(ls "$D/sync" 2>/dev/null | wc -l | tr -d ' ')" ;;
+  app-info) printf 'port=3900\npassword=x\nscale=2\nfolder=%s\nnative=off\nlogin=off\nmicrophone=false\nwayland=true\nfiles=%s\nsync=%s\n' "$D/shared" "$(cat "$D/files")" "$(ls "$D/sync" 2>/dev/null | wc -l | tr -d ' ')" ;;
   start) echo Starting; sleep 0.5; echo Running. ;;
   stop) sleep 0.5 ;;
   vpn) [ "$2" = yes ] && echo open > "$D/gate" || echo own > "$D/gate" ;;
@@ -25,6 +26,7 @@ case "${1:-}" in
         esac ;;
     esac ;;
   bridge) echo "began $2" >> "$D/heard"; tail -n 0 -f "$D/say" 2>/dev/null & t=$!; echo '{"ready":"x"}'; while IFS= read -r l; do printf '%s\n' "$l" >> "$D/heard"; case "$l" in *'"open"'*claude*) echo '{"windows":[{"id":1,"app":"com.anthropic.Claude","title":"Claude","front":true},{"id":2,"app":"google-chrome","title":"Example Domain - Google Chrome","front":false}]}' ;; *'"paste"'*) echo '{"pasted":true}' ;; esac; done; kill $t; echo "ended $2" >> "$D/heard" ;;
+  mac) if [ "$2" = serve ]; then exec "$HERE/bin/cage-files" "$D/mac" 501 1000 /usr/bin/python3 "$HERE/test/files_test.py" --cage "$D/linux"; else echo "$2" > "$D/files"; fi ;;
   sync) shift; mkdir -p "$D/sync"; exec "$HERE/bin/cage-sync" "$D/sync" "$D/shared" "$@" ;;
   update) echo Updated. ;;
 esac
