@@ -393,6 +393,7 @@ class Cage : Window {
         bool inside = Shared != null && (Path.GetFullPath(o.FileName) + "\\").StartsWith(Shared + "\\", StringComparison.OrdinalIgnoreCase) || Known.FromCage(o.FileName);
         if (inside ? Look.Ask(this, "Install this version?", "This file came out of the cage, so any program in there could have changed it, and its installer runs on your PC with full access. Install it only if you downloaded it yourself, just now, from someone you trust.", "Cancel", "Install Anyway") != 1
             : !Sure("Install this version?", "Keep your VPN connected. This app closes, and a black window shows the progress. Your files and logins stay.", "Install")) return;
+        Environment.SetEnvironmentVariable("CLAUDECAGE_REOPEN", Program.Native ? "native" : "desktop");      // see CloseWindows in Goldcage.cs
         Process.Start(new ProcessStartInfo(Path.Combine(root, "install.cmd")) { UseShellExecute = true, WorkingDirectory = root }); Leaving = true; Close();
     }
     /// "Show My Files" when you right-click the icon in the taskbar.

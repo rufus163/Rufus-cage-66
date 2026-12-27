@@ -204,6 +204,8 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
             if (to == Place.Alone || !x.CloseMainWindow() || !x.WaitForExit(6000)) { x.Kill(); x.WaitForExit(6000); }       // the second one would stop the cage or ask you, and that restarts anyway
             if (!were.Contains(to)) were.Add(to);
         } catch (InvalidOperationException) { } catch (System.ComponentModel.Win32Exception) { }       // it closed by itself, or belongs to somebody else
+        string asked = Environment.GetEnvironmentVariable("CLAUDECAGE_REOPEN"), by = asked == "native" ? Place.Alone : asked == "desktop" ? Place.Window : null;      // the one you chose Install Update in has closed itself
+        if (by != null && !were.Contains(by)) were.Add(by);
         return were;
     }
     /// The programs that run within the sandbox around native commands.
