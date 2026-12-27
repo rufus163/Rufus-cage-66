@@ -1,0 +1,12 @@
+#!/bin/bash
+# Part of finish-image where the cage can also be a whole Linux desktop, for the app Claude Cage. Claude Cage Native shows only Claude.
+set -euo pipefail
+
+# The panel starts every program, so it is the place to hand them a clean environment (see lib/cage/clean-env).
+panel="$(readlink -f "$(command -v selkies-desktop)")"
+if [ ! -e "$panel.bin" ]; then
+  mv "$panel" "$panel.bin"
+  # With only Claude on show (see bridge) it is not started at all, and something idle takes its place
+  printf '#!/bin/bash\n[ $# = 0 ] && [ -e /config/.XDG/cage-app ] && exec sleep 2147483\n. /usr/local/lib/cage/clean-env\nexec %s "$@"\n' "$panel.bin" > "$panel"
+  chmod 755 "$panel"
+fi

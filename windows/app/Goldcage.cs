@@ -176,7 +176,7 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
         Files.CopyTree(Path.Combine(mac, "gateway"), Path.Combine(payload, "gateway")); Files.CopyTree(Path.Combine(mac, "desktop"), Path.Combine(payload, "desktop"));
         foreach (string f in new[] { "compose.yaml", "compose.nodmi.yaml", "compose.native.yaml" }) File.Copy(Path.Combine(mac, f), Path.Combine(payload, f));
         File.Copy(Path.Combine(from, "compose.wsl.yaml"), Path.Combine(payload, "compose.wsl.yaml"));
-        File.Copy(Path.Combine(from, "desktop", "hostrun"), Path.Combine(payload, "desktop", "root", "usr", "local", "bin", "hostrun"), true);     // the one that speaks to Windows
+        Files.CopyTree(Path.Combine(from, "desktop"), Path.Combine(payload, "desktop"));      // on top of it: the hostrun that speaks to Windows, and what a whole Linux desktop needs
         Files.CopyTree(Path.Combine(from, "app"), Path.Combine(fresh, "app"));
         File.Copy(Path.Combine(from, "engine.list"), Path.Combine(fresh, "engine.list")); File.Copy(Path.Combine(from, "..", "LICENSE"), Path.Combine(fresh, "LICENSE.txt"));
         if (Directory.Exists(Place.Src)) Directory.Delete(Place.Src, true);

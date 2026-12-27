@@ -1,10 +1,9 @@
-// What the parts of the app know of each other. main.m: the window onto the cage. home.m: the page with the shield.
-// native.m: Claude Cage Native, the same without a Linux desktop.
+// What the parts of the app know of each other. main.m: the way into the cage, and the menus. home.m: the page with the
+// shield. native.m: the window.
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
 
 static inline NSString *command(void) { return [NSBundle.mainBundle objectForInfoDictionaryKey:@"GoldCageCommand"]; }
-static inline BOOL native(void) { return [[NSBundle.mainBundle objectForInfoDictionaryKey:@"GoldCageStyle"] isEqual:@"native"]; }
 static inline NSString *text(id v) { return [v isKindOfClass:NSString.class] ? v : @""; }      // what comes out of the cage can be anything
 static inline NSArray *list(id v) { return [v isKindOfClass:NSArray.class] ? v : @[]; }
 static inline NSImage *symbol(NSString *name, CGFloat size, NSFontWeight w) { return [[NSImage imageWithSystemSymbolName:name accessibilityDescription:nil] imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:size weight:w]]; }
@@ -36,7 +35,7 @@ void alert(NSWindow *w, NSString *title, NSString *info);
 @property (copy) void (^drop)(NSArray<NSURL *> *);
 @end
 
-@interface Cage : NSObject <NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandlerWithReply>
+@interface Cage : NSObject <NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply>
 @property (copy) NSString *profile;
 @property (strong) NSWindow *window;
 @property (strong) NSView *stage;                    // where the web view and the home page are shown
@@ -46,14 +45,13 @@ void alert(NSWindow *w, NSString *title, NSString *info);
 @property (strong) NSTextView *outputText;
 @property (strong) NSDictionary<NSString *, NSString *> *info;
 @property (strong) NSTimer *watch;
-@property (strong) NSMapTable<WKDownload *, NSURL *> *saving;
 @property (strong) Talk *lock, *bridge, *files, *sync;      // what the gateway says; what the cage says; the filter for your files; the layer for connected folders
 @property (copy) NSString *front;                    // the program in front in the cage
 @property (strong) NSDictionary *last;               // what the last check that passed found
-@property BOOL live, busy, declined, checking, unlocked, shown, wanted, aside;      // aside: the other app shows this cage now
+@property BOOL live, busy, declined, checking, unlocked, shown, wanted;
 @property int misses;
 - (instancetype)initWithProfile:(NSString *)profile;
-- (void)build; - (void)open; - (void)start:(id)s; - (void)check:(id)s; - (void)load; - (void)drop; - (void)opened; - (void)closed; - (void)take; - (void)reveal:(BOOL)on;
+- (void)build; - (void)open; - (void)start:(id)s; - (void)check:(id)s; - (void)load; - (void)drop; - (void)opened; - (void)closed; - (void)reveal:(BOOL)on;
 - (void)run:(NSArray<NSString *> *)args text:(void (^)(NSString *))text done:(void (^)(int, NSString *))done;
 - (void)readInfo:(void (^)(BOOL))then;
 - (void)showOutput:(NSString *)title args:(NSArray *)args then:(void (^)(int))then; - (void)lookNow;

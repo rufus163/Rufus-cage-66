@@ -1,6 +1,5 @@
-// Claude Cage Native: only Claude, in a Mac window. The Linux desktop still runs underneath, because that is what keeps
-// Claude from seeing your Mac, but none of it shows: Claude fills the window, and dialogs, notifications, downloads and your
-// folders are the Mac's own. See desktop/root/usr/local/lib/cage/bridge for the other end, and sync.c for the folders.
+// The window: only Claude. Linux runs underneath, because that is what keeps Claude from seeing your Mac, but none of it
+// shows: Claude fills the window, and dialogs, notifications, downloads and your folders are the Mac's own. See desktop/root/usr/local/lib/cage/bridge for the other end, and sync.c for the folders.
 #import "cage.h"
 #import <CoreServices/CoreServices.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
@@ -149,7 +148,7 @@ static NSString *const kMac = @"My Mac";              // the page for your files
 - (void)go:(NSString *)key {
   self.key = key; BOOL p = [key hasPrefix:@"p:"]; self.folderPage.hidden = !p; self.stage.hidden = p; self.wanted = [key isEqual:@"claude"];
   if (p) { NSString *n = [key substringFromIndex:2]; [self.folderPage show:[self page:n] changes:self.changes[n]]; [self askLog:n]; }
-  else { if (!self.wanted && self.unlocked && !self.aside && !self.home.ready) [self.home open:self.last ?: @{}]; [self reveal:self.wanted]; if (self.wanted && self.unlocked && !self.web) [self load]; }
+  else { if (!self.wanted && self.unlocked && !self.home.ready) [self.home open:self.last ?: @{}]; [self reveal:self.wanted]; if (self.wanted && self.unlocked && !self.web) [self load]; }
   self.window.title = p ? [key substringFromIndex:2] : self.wanted ? @"Claude" : @"Claude Cage"; [self mark];
 }
 - (void)shield:(id)s { [self go:@"home"]; }
@@ -157,7 +156,7 @@ static NSString *const kMac = @"My Mac";              // the page for your files
 - (void)browser:(id)s { [self act:@"browser"]; }
 - (void)act:(NSString *)what {
   if ([what isEqual:@"add"]) { [self addFolder:nil]; return; }
-  if ([what isEqual:@"claude"] || [what isEqual:@"browser"]) { if (!self.unlocked) { [self go:@"home"]; return; } if (self.aside) [self take]; if (!self.windows.count) { self.opening = YES; dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 25 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ if (self.opening) { self.opening = NO; [self reveal:self.wanted]; } }); } [self launch:@[ what ]]; [self go:@"claude"]; return; }
+  if ([what isEqual:@"claude"] || [what isEqual:@"browser"]) { if (!self.unlocked) { [self go:@"home"]; return; } if (!self.windows.count) { self.opening = YES; dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 25 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ if (self.opening) { self.opening = NO; [self reveal:self.wanted]; } }); } [self launch:@[ what ]]; [self go:@"claude"]; return; }
   [super act:what];
 }
 - (void)reveal:(BOOL)on {      // nothing to see until the first window is there

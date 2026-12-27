@@ -1,4 +1,4 @@
-// The page with the shield, and small things both apps use.
+// The page with the shield, and small things for the rest.
 #import "cage.h"
 #import <ImageIO/ImageIO.h>
 

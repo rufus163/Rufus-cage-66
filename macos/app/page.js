@@ -1,4 +1,4 @@
-// Runs in the desktop's page before its own code. SCALE, WAYLAND and ALONE (Claude Cage Native) are filled in by the app.
+// Runs in the cage's page before its own code. SCALE and WAYLAND are filled in by the app.
 (() => {
   // The desktop draws at a fixed scale, so keep it when the window moves to a monitor with another one.
   Object.defineProperty(window, 'devicePixelRatio', { get: () => SCALE, configurable: true });
@@ -96,21 +96,9 @@
     const f = file.call(this);
     return pasting && f && /^image\/(?!png$)/.test(f.type) ? { type: 'image/png', name: f.name, arrayBuffer: async () => (await png(f)).arrayBuffer() } : f;
   };
-  // "Upload Image" in the panel. The picture goes on the Mac's clipboard too: Cmd-V hands that one over, and would
-  // otherwise put back whatever you had copied there before.
-  window.addEventListener('message', async (e) => {
-    const m = e.data; if (e.origin !== location.origin || m?.type !== 'clipboardImageUpdate' || !m.imageBlob || m.ready) return;
-    e.stopImmediatePropagation();
-    const imageBlob = await png(m.imageBlob).catch(() => m.imageBlob);
-    if (imageBlob.type === 'image/png') for (let i = 0; i < 20; i++) {     // the app takes it once its window is in front again after the file dialog
-      try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': imageBlob })]); break; } catch { await new Promise((ok) => setTimeout(ok, 150)); }
-    }
-    window.postMessage({ ...m, imageBlob, ready: true }, location.origin);
-  });
-
   // A copy made in the cage reaches the Mac without needing a click first. The other way stays Cmd-V only.
-  // Claude Cage Native has no panel at the side. Its Microphone menu does what the button in there would.
-  if (ALONE) document.addEventListener('DOMContentLoaded', () => { document.head.append(Object.assign(document.createElement('style'), { textContent: '.toggle-handle, aside.sidebar { display: none !important }' })); });
+  // The page has a panel at the side; the app's menus do what is in there.
+  document.addEventListener('DOMContentLoaded', () => { document.head.append(Object.assign(document.createElement('style'), { textContent: '.toggle-handle, aside.sidebar { display: none !important }' })); });
   window.cageMicrophone = (enabled) => window.postMessage({ type: 'pipelineControl', pipeline: 'microphone', enabled }, location.origin);
   const clip = navigator.clipboard, port = window.webkit?.messageHandlers?.clipboard;
   if (!clip || !port) return;

@@ -38,7 +38,7 @@ footer { color: var(--soft); font-size: 13.5px; margin: 18px 4px 0; } footer p {
 <p>No check can see what you give away yourself: what you type, the accounts you sign in to, or what your VPN company records.</p><button id="copy">Copy results</button></footer>
 </main>
 <script>
-const SECTIONS = { address: 'Your internet address', web: 'What can websites learn through Chrome?', leaks: 'Can anything get around your VPN?', mac: 'What can programs learn about your Mac?', walls: 'Can anything break out?' };
+const SECTIONS = { address: 'Your internet address', web: 'What can websites learn through Chrome?', leaks: 'Can anything get around your VPN?', mac: 'What can programs learn about your PC?', walls: 'Can anything break out?' };
 const $ = (id) => document.getElementById(id), sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 let run = 0, state = { done: false, results: [] }, web = [], webDone = false, facts = null;
 const country = (c) => { try { return new Intl.DisplayNames('en', { type: 'region' }).of(c); } catch { return c; } };
@@ -66,8 +66,8 @@ async function browser(n) {
   const add = (kind, text) => { if (n === run) { web.push({ id: String(web.length), section: 'web', kind, text }); draw(); } };
   const calls = callAddresses().catch(() => null), mine = seenAs();
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone, langs = [...navigator.languages], gpu = graphics(), hints = await navigator.userAgentData?.getHighEntropyValues(['architecture', 'model', 'platformVersion']).catch(() => ({})) ?? {};
-  const tells = [navigator.platform, navigator.userAgent.replace(/AppleWebKit\/\S+/, ''), navigator.userAgentData?.platform, hints.model, gpu].filter((x) => /mac|apple|iphone|metal/i.test(x || ''));
-  if (tells.length) add('bad', `Websites can tell that this is a Mac: ${tells[0]}`); else add('ok', 'Nothing Chrome tells websites mentions a Mac');
+  const tells = [navigator.platform, navigator.userAgent.replace(/AppleWebKit\/\S+/, ''), navigator.userAgentData?.platform, hints.model, gpu].filter((x) => /windows|win32|win64|direct3d|microsoft/i.test(x || ''));
+  if (tells.length) add('bad', `Websites can tell that this is a Windows PC: ${tells[0]}`); else add('ok', 'Nothing Chrome tells websites mentions Windows');
   while (n === run && !state.done) await sleep(200);
   if (n !== run) return;
   const cage = state.results.find((r) => r.more?.ip)?.more, address = await mine;
@@ -93,7 +93,7 @@ function draw() {
   $('list').replaceChildren(...Object.entries(SECTIONS).flatMap(([key, title]) => {
     const rows = all.filter((r) => r.section === key); if (!rows.length) return [];
     const s = el('section'), u = el('ul'); s.append(el('h2', title), u);
-    for (const r of rows) { const l = el('li', null, r.kind), d = el('div', r.text); if (r.more?.command) d.append(el('br'), 'To match them, run this in Terminal on your Mac: ', el('br'), el('code', r.more.command)); l.append(d); u.append(l); }
+    for (const r of rows) { const l = el('li', null, r.kind), d = el('div', r.text); if (r.more?.command) d.append(el('br'), 'To match them, run this in Terminal on your PC: ', el('br'), el('code', r.more.command)); l.append(d); u.append(l); }
     if (key === 'web' && facts) { const d = el('dl'); for (const [k, v] of Object.entries(facts)) if (v) d.append(el('dt', k), el('dd', v)); u.append(el('li', 'This is what every website gets to see:', 'info'), d); }
     return [s];
   }));

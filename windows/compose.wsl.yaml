@@ -5,4 +5,9 @@ services:
   gateway: { security_opt: !override [ "no-new-privileges:true", "seccomp:./seccomp-wsl.json" ] }
   desktop:
     security_opt: !override [ "seccomp:./seccomp-wsl.json" ]
-    environment: { SELKIES_FRAMERATE: "60,8-240" }      # screens on a PC show 144, 165 or 240 pictures a second; the window asks for as many as yours does
+    environment:
+      SELKIES_FRAMERATE: "60,8-240"      # screens on a PC show 144, 165 or 240 pictures a second; the window asks for as many as yours does
+      SELKIES_MICROPHONE_ENABLED: "${MIC:-false}"
+      SELKIES_DESKTOP: "true"            # Claude Cage shows a whole Linux desktop; for Claude Cage Native its panel stays away
+      SELKIES_WM_KEYBINDS: "true"
+      SELKIES_FILE_TRANSFERS: upload     # what you drop or choose goes through the app; what is made in here is in Explorer anyway

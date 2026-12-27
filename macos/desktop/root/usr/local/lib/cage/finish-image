@@ -16,18 +16,10 @@ fi
 mkdir -p /etc/chromium/policies/managed
 cp /etc/opt/chrome/policies/managed/cage.json /etc/chromium/policies/managed/cage.json
 
-# The panel starts every program, so it is the place to hand them a clean environment (see lib/cage/panel).
-panel="$(readlink -f "$(command -v selkies-desktop)")"
-if [ ! -e "$panel.bin" ]; then
-  mv "$panel" "$panel.bin"
-  # With only Claude on show (see bridge) it is not started at all, and something idle takes its place
-  printf '#!/bin/bash\n[ $# = 0 ] && [ -e /config/.XDG/cage-app ] && exec sleep 2147483\n. /usr/local/lib/cage/clean-env\nexec %s "$@"\n' "$panel.bin" > "$panel"
-  chmod 755 "$panel"
-fi
-
+[ ! -e /usr/local/lib/cage/finish-desktop ] || /usr/local/lib/cage/finish-desktop      # a PC can also show a Linux desktop
 /usr/local/lib/cage/make-launchers
 
-# File dialogs of apps go to the bridge, which hands them to the Mac, or shows them in here
+# File dialogs of apps go to the bridge, which hands them to the Mac
 printf '[portal]\nDBusName=org.freedesktop.impl.portal.desktop.cage\nInterfaces=org.freedesktop.impl.portal.FileChooser\nUseIn=selkies\n' > /usr/share/xdg-desktop-portal/portals/cage.portal
 mkdir -p /etc/xdg/xdg-desktop-portal
 printf '[preferred]\ndefault=gtk\norg.freedesktop.impl.portal.FileChooser=cage\norg.freedesktop.impl.portal.Secret=gnome-keyring\n' | tee /etc/xdg/xdg-desktop-portal/portals.conf > /etc/xdg/xdg-desktop-portal/selkies-portals.conf
