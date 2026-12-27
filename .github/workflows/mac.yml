@@ -10,20 +10,33 @@ jobs:
   claude-check:
     if: inputs.only == 'claude-check'
     runs-on: macos-15
-    timeout-minutes: 5
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@v5
+      - name: The real Claude app, to look at
+        run: (HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet --cask claude > /tmp/claude.log 2>&1; echo "$?" > /tmp/claude.done) &
       - run: bash claude-check/build.sh /tmp/out
       - name: Judge made-up Macs, then this one
-        run: cd "/tmp/out/Claude Check.app/Contents/MacOS" && lipo -archs ClaudeCheck && ./ClaudeCheck --test && ./ClaudeCheck --text
-      - name: Pictures, from the app as it is on the disk image
         run: |
-          hdiutil attach -quiet -nobrowse "/tmp/out/Claude Check.dmg" && ls -la "/Volumes/Claude Check" && ditto "/Volumes/Claude Check/Claude Check.app" "/Applications/Claude Check.app"
+          cd "/tmp/out/Claude Check.app/Contents/MacOS" && lipo -archs ClaudeCheck && ./ClaudeCheck --test
+          for i in $(seq 60); do [ -e /tmp/claude.done ] && break; sleep 1; done; tail -2 /tmp/claude.log; open -a Claude || true; sleep 8
+          time ./ClaudeCheck --text --full; lsof -nP -iTCP -sTCP:ESTABLISHED -iUDP -a -c Claude -F cn | head -12 || true
+      - name: IPv6 off with the command that the app gives
+        run: |
+          cd "/tmp/out/Claude Check.app/Contents/MacOS"; ./ClaudeCheck --commands | tee /tmp/commands; grep setv6off /tmp/commands | bash
+          ./ClaudeCheck --text | tee /tmp/after | grep IPv6; grep -q 'IPv6 is switched off: everywhere' /tmp/after
+      - name: Pictures, from the app as it is on the disk image
+        if: success() || failure()
+        run: |
+          pkill -x Claude || true; hdiutil attach -quiet -nobrowse "/tmp/out/Claude Check.dmg" && ditto "/Volumes/Claude Check/Claude Check.app" "/Applications/Claude Check.app"
           shot() { open "/Applications/Claude Check.app" --args "${@:2}"; sleep "${WAIT:-3}"; screencapture -x /tmp/s.png; pkill -x ClaudeCheck; sleep 1
             sips -Z 1500 -s format jpeg -s formatOptions 60 /tmp/s.png --out /tmp/s.jpg >/dev/null; echo "PICTURE $1 $(base64 -i /tmp/s.jpg | tr -d '\n')"; }
-          WAIT=9 shot real; shot demo --demo; shot connection --demo --page=connection; shot network --demo --page=network
-          osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true'; shot dark --demo --page=apps
-          for i in "/Applications/Claude Check.app/Contents/Resources/AppIcon.icns"; do sips -s format jpeg -Z 256 "$i" --out /tmp/i.jpg >/dev/null; echo "PICTURE icon $(base64 -i /tmp/i.jpg | tr -d '\n')"; done
+          WAIT=12 shot real; for page in connection cards claude files; do shot $page --demo --page=$page; done
+          osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true'; shot dark --demo
+      - name: Removing it
+        if: success() || failure()
+        run: |
+          zsh claude-check/uninstall.sh; ls -d "/Applications/Claude Check.app" "/Volumes/Claude Check" ~/Library/*/local.claudecheck* 2>/dev/null && exit 1; ls -d /Applications/Claude.app
       - name: The disk image itself, for downloading
         run: cd /tmp/out && shasum -a 256 *.dmg && base64 -i "Claude Check.dmg" | tr -d '\n' | fold -w 8000 | sed 's/^/DMGPART /'
   mac:

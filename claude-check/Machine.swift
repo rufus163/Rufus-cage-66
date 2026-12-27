@@ -1,0 +1,123 @@
+// Asks this Mac about its owner, its keys and Claude. Private files are only looked at to count things: what is in them is
+// never shown, kept or sent.
+import AppKit
+import Carbon
+import CoreWLAN
+import IOKit
+import Security
+import SystemConfiguration
+
+let home = NSHomeDirectory()
+func text(_ path: String, most: Int = 4 << 20) -> String? {
+    guard let file = FileHandle(forReadingAtPath: path.hasPrefix("/") ? path : home + "/" + path) else { return nil }
+    defer { try? file.close() }; return (try? file.read(upToCount: most)).map { String(decoding: $0, as: UTF8.self) }
+}
+func json(_ path: String) -> [String: Any]? { text(path, most: 64 << 20).flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] } }
+func run(_ program: String, _ arguments: String...) -> String {
+    let p = Process(), out = Pipe(); p.executableURL = URL(fileURLWithPath: program); p.arguments = arguments; p.standardOutput = out; p.standardError = out
+    guard (try? p.run()) != nil else { return "" }
+    DispatchQueue.global().asyncAfter(deadline: .now() + 5) { if p.isRunning { p.terminate() } }
+    let said = out.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit(); return String(decoding: said, as: UTF8.self)
+}
+func filesIn(_ folder: String) -> [String] { (try? FileManager.default.contentsOfDirectory(atPath: folder.hasPrefix("/") ? folder : home + "/" + folder)) ?? [] }
+func sysctl(_ name: String) -> String? {
+    var size = 0; guard sysctlbyname(name, nil, &size, nil, 0) == 0, size > 0 else { return nil }
+    var text = [CChar](repeating: 0, count: size); return sysctlbyname(name, &text, &size, nil, 0) == 0 ? String(cString: text) : nil
+}
+func platform(_ key: String) -> String? {
+    let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPlatformExpertDevice")); guard service != 0 else { return nil }
+    defer { IOObjectRelease(service) }
+    return IORegistryEntryCreateCFProperty(service, key as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? String
+}
+func keyboardNames() -> [String] {
+    let want = [kTISPropertyInputSourceCategory as String: kTISCategoryKeyboardInputSource as Any] as CFDictionary
+    let list = TISCreateInputSourceList(want, false)?.takeRetainedValue() as? [TISInputSource] ?? []
+    return unique(list.compactMap { TISGetInputSourceProperty($0, kTISPropertyLocalizedName).map { Unmanaged<CFString>.fromOpaque($0).takeUnretainedValue() as String } })
+}
+func appleAccount() -> String? {
+    let file = NSDictionary(contentsOfFile: home + "/Library/Preferences/MobileMeAccounts.plist")
+    let accounts = (file?["Accounts"] as? [[String: Any]] ?? []).compactMap { a -> String? in
+        let parts = [a["DisplayName"] as? String, a["AccountID"] as? String].compactMap { $0 }; return parts.isEmpty ? nil : parts.joined(separator: ", ")
+    }
+    return accounts.isEmpty ? nil : accounts.joined(separator: "; ")
+}
+// ---------- Claude ----------
+func claudeHere() -> Claude? {
+    var c = Claude(); let id = "com.anthropic.claudefordesktop"
+    if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) {
+        c.app = true; var code: SecStaticCode?, info: CFDictionary?, rule: SecRequirement?
+        if SecStaticCodeCreateWithPath(url as CFURL, [], &code) == 0, let code {
+            SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation | kSecCSRequirementInformation), &info)
+            let said = info as? [String: Any] ?? [:], signer = (said[kSecCodeInfoCertificates as String] as? [SecCertificate])?.first.flatMap { SecCertificateCopySubjectSummary($0) as String? }
+            SecRequirementCreateWithString("anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13]" as CFString, [], &rule)      // a developer that Apple knows
+            c.genuine = rule != nil && SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSDoNotValidateResources), rule) == 0 && signer?.contains("Anthropic") == true
+            c.sandboxed = (said[kSecCodeInfoEntitlementsDict as String] as? [String: Any])?["com.apple.security.app-sandbox"] as? Bool ?? false
+        }
+        let about = Bundle(url: url)?.infoDictionary ?? [:]; c.version = about["CFBundleShortVersionString"] as? String ?? "?"
+        c.mayAsk = about.keys.filter { $0.hasPrefix("NS") && $0.hasSuffix("UsageDescription") }.map { key in      // NSMicrophoneUsageDescription: Microphone
+            key.dropFirst(2).dropLast(16).replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression)
+        }.sorted()
+        c.running = !NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty
+        if c.running { c.links = openConnections() }
+    }
+    let desktop = json("Library/Application Support/Claude/claude_desktop_config.json"), code = json(".claude.json"), settings = json(".claude/settings.json")
+    let projects = (code?["projects"] as? [String: Any] ?? [:]).values.compactMap { $0 as? [String: Any] }
+    for servers in ([desktop, code].compactMap { $0 } + projects).compactMap({ $0["mcpServers"] as? [String: Any] }) {
+        for (name, server) in servers {
+            let server = server as? [String: Any] ?? [:], kept = (server["env"] as? [String: Any] ?? [:]).merging(server["headers"] as? [String: Any] ?? [:]) { a, _ in a }; c.tools.append(name)
+            if kept.contains(where: { $0.key.range(of: "KEY|TOKEN|SECRET|PASS|AUTH", options: [.regularExpression, .caseInsensitive]) != nil && !"\($0.value)".contains("${") }) { c.toolsWithKeys.append(name) }
+        }
+    }
+    c.tools = unique(c.tools + filesIn("Library/Application Support/Claude/Claude Extensions").filter { !$0.hasPrefix(".") }).sorted(); c.toolsWithKeys = unique(c.toolsWithKeys).sorted()
+    c.code = code != nil || settings != nil; let rules = settings?["permissions"] as? [String: Any]
+    c.noQuestions = rules?["defaultMode"] as? String == "bypassPermissions"; c.projectTools = settings?["enableAllProjectMcpServers"] as? Bool == true
+    c.free = (rules?["allow"] as? [String] ?? []).filter { ["Bash", "Bash(*)", "Bash(:*)", "Read", "Read(*)", "Read(/**)", "Read(//**)", "WebFetch", "*"].contains($0) }
+    if let all = FileManager.default.enumerator(atPath: home + "/.claude/projects") { c.chats = all.reduce(0) { $0 + (($1 as? String)?.hasSuffix(".jsonl") == true ? 1 : 0) } }
+    for (name, folder) in [("Chrome", "Google/Chrome"), ("Edge", "Microsoft Edge"), ("Brave", "BraveSoftware/Brave-Browser"), ("Arc", "Arc/User Data")]
+        where filesIn("Library/Application Support/\(folder)/NativeMessagingHosts").contains(where: { $0.contains("anthropic") || $0.contains("claude") }) { c.browsers.append(name) }
+    return c.app || c.code ? c : nil
+}
+/// Where the Claude app is connected to right now. macOS tells any program of the same user
+func openConnections() -> [Link] { linksIn(run("/usr/sbin/lsof", "-nP", "-iTCP", "-sTCP:ESTABLISHED", "-iUDP", "-a", "-c", "Claude", "-F", "cn")) }
+
+// ---------- everything at once ----------
+func vpnIsOn() -> Bool { var f = Facts(); f.cards = cardAddresses(); (f.tunnels, f.proxy) = vpnSigns(); return hasVPN(f) }
+extension Facts {
+    @MainActor static func gather() async -> Facts {
+        var first = Facts(); first.keyboards = keyboardNames(); let start = first      // macOS wants this one asked in the app's main part
+        async let mac = Task.detached { start.withMac() }.value
+        async let claude = seen(by: "claude.ai"), claude2 = seen(by: "claude.com"), api = seen(by: "api.anthropic.com")
+        async let one = seen(by: "1.1.1.1"), amazon = seen(by: "checkip.amazonaws.com", path: "/"), china = seen(by: "myip.ipip.net", path: "/")
+        async let six = fetch("2606:4700:4700::1111", name: "one.one.one.one", path: "/cdn-cgi/trace", over: nil), call1 = callAddress("stun.cloudflare.com", 3478), call2 = callAddress("stun.l.google.com", 19302)
+        var around: [Seen] = [], router: String?; let card = await realCard()
+        if let card { async let a = seenOver(card), r = askRouter(card.name); (around, router) = await (a, r) }
+        var f = await mac; f.card = card?.name; f.around = around; f.routerSays = router
+        f.claudeSees = await [claude, claude2, api].compactMap { $0 }; f.othersSee = await [one, amazon, china].compactMap { $0 }
+        f.six = field("ip", of: await six); f.calls = unique(await [call1, call2].compactMap { $0 })
+        return f
+    }
+    func withMac() -> Facts {
+        var f = self; let vpn = vpnSigns(), wifi = CWWiFiClient.shared().interface()
+        f.cards = cardAddresses(); f.names = namesOfCards(); f.services = networkServices(); f.tunnels = vpn.tunnels; f.proxy = vpn.proxy; f.vpnNames = namesOfVPNs()
+        let servers = stored("State:/Network/(Global|Service/[^/]+)/DNS").map(\.value)
+        f.dns = unique(servers.flatMap { $0["ServerAddresses"] as? [String] ?? [] }); f.domains = unique(servers.flatMap { ($0["SearchDomains"] as? [String] ?? []) + [$0["DomainName"] as? String].compactMap { $0 } })
+        if let router = stored("State:/Network/Service/[^/]+/IPv4").map(\.value).first(where: { !isTunnel($0["InterfaceName"] as? String ?? "utun") && $0["Router"] != nil })?["Router"] as? String {
+            let said = run("/usr/sbin/arp", "-n", router); f.routerHardware = said.range(of: #"([0-9a-f]{1,2}:){5}[0-9a-f]{1,2}"#, options: .regularExpression).map { String(said[$0]) }.flatMap { $0.hasPrefix("2:0:0:0:") || $0.hasPrefix("02:00:00:00:") ? nil : $0 }
+        }
+        f.hasWifi = wifi != nil; f.wifiName = wifi?.ssid(); f.wifiCountry = wifi?.countryCode()
+        f.zone = TimeZone.current.identifier; f.region = Locale.current.region?.identifier ?? "?"; f.languages = Locale.preferredLanguages
+        f.apple = appleAccount(); f.fullName = NSFullUserName(); f.userName = NSUserName(); f.git = gitIdentity(text(".gitconfig")); f.computer = SCDynamicStoreCopyComputerName(nil, nil) as String? ?? sysctl("kern.hostname") ?? "?"
+        f.openKeys = filesIn(".ssh").sorted().filter { text(".ssh/" + $0, most: 65536).flatMap(keyWithoutPassphrase) == true }
+        let histories = [".zsh_history", ".bash_history"].compactMap { text($0, most: 16 << 20) }; f.history = !histories.isEmpty
+        f.secretLines = histories.flatMap { $0.split(whereSeparator: \.isNewline) }.filter { looksSecret(String($0)) }.count
+        f.shellKeys = unique([".zshrc", ".zprofile", ".zshenv", ".bash_profile", ".bashrc", ".profile"].compactMap { text($0) }.flatMap(keyNames)).sorted()
+        func readable(_ all: [(String, String)]) -> [String] { all.filter { access(home + "/" + $0.1, R_OK) == 0 }.map(\.0) }
+        f.logins = readable([("AWS", ".aws/credentials"), ("GitHub", ".config/gh/hosts.yml"), ("Google Cloud", ".config/gcloud/credentials.db"), ("Docker", ".docker/config.json"), ("npm", ".npmrc"), ("Kubernetes", ".kube/config"), (".netrc", ".netrc")])
+        let support = "Library/Application Support/"
+        f.browsing = readable([("Chrome", support + "Google/Chrome/Default/History"), ("Edge", support + "Microsoft Edge/Default/History"), ("Brave", support + "BraveSoftware/Brave-Browser/Default/History"), ("Firefox", support + "Firefox/Profiles")])
+        f.apps = unique((filesIn("/Applications") + filesIn("Applications")).filter { $0.hasSuffix(".app") }.map { String($0.dropLast(4)) }).sorted(); f.claude = claudeHere()
+        f.serial = platform("IOPlatformSerialNumber"); f.hardware = platform("IOPlatformUUID")
+        f.model = "\(sysctl("hw.model") ?? "?"), \(sysctl("machdep.cpu.brand_string") ?? "?"), \(ProcessInfo.processInfo.physicalMemory >> 30) GB"; f.system = ProcessInfo.processInfo.operatingSystemVersionString
+        return f
+    }
+}

@@ -3,17 +3,37 @@ import AppKit
 import Network
 import SwiftUI
 
+extension Level {
+    var symbol: String { switch self { case .real: return "exclamationmark.octagon.fill"; case .hint: return "eye.fill"; case .fine: return "checkmark.circle.fill" } }
+    var color: Color { switch self { case .real: return .red; case .hint: return .orange; case .fine: return .green } }
+}
+extension Category {
+    var symbol: String {
+        switch self {
+        case .connection: return "globe"; case .cards: return "list.bullet.rectangle"; case .network: return "network"; case .claude: return "app.badge"
+        case .files: return "key"; case .person: return "person.crop.circle"; case .place: return "character.bubble"; case .mac: return "laptopcomputer"
+        }
+    }
+}
+
 @MainActor final class Model: ObservableObject {
     @Published private(set) var all: [Finding] = []
     @Published private(set) var busy = false
     @Published var page: Page? = .summary
+    private var before: [String] = []      // your own addresses, seen while no VPN was on. Only kept in memory, as Claude could read a file
     private var again = false, changes: NWPathMonitor?, soon: Task<Void, Never>?
 
     func run() async {
         if busy { again = true; return }
         busy = true
-        repeat { again = false; all = findings(await (option("--demo") == nil ? Facts.gather() : demo)) } while again
+        repeat { again = false; all = findings(await look()) } while again
         busy = false
+    }
+    private func look() async -> Facts {
+        if option("--demo") != nil { return demo }
+        let without = !vpnIsOn(); var f = await Facts.gather()
+        if without, !hasVPN(f), !vpnIsOn() { before = unique((f.claudeSees + f.othersSee + f.around).map(\.address) + [f.six].compactMap { $0 }) }
+        f.before = before; return f
     }
     /// Looks again by itself when the network changes, such as a VPN going on or off
     func follow() {
@@ -39,7 +59,7 @@ struct Root: View {
         NavigationSplitView {
             List(selection: $model.page) {
                 Section { SummaryLabel(model: model).tag(Page.summary).padding(.vertical, 4) }
-                Section("What an app can see without asking") {
+                Section("What Claude can see and do") {
                     ForEach(Category.allCases) { c in CategoryLabel(category: c, level: model.worst(c)).tag(Page.category(c)).padding(.vertical, 3) }
                 }
             }.navigationSplitViewColumnWidth(min: 270, ideal: 310, max: 420)
@@ -58,7 +78,7 @@ struct Root: View {
                 Button {
                     NSPasteboard.general.clearContents(); NSPasteboard.general.setString(report(model.all), forType: .string); copied = true
                     Task { try? await Task.sleep(nanoseconds: 1_500_000_000); copied = false }
-                } label: { Label(copied ? "Copied" : "Copy Report", systemImage: copied ? "checkmark" : "doc.on.doc") }.disabled(model.all.isEmpty).help("Copy a report without your addresses, names and serial number")
+                } label: { Label(copied ? "Copied" : "Copy Report", systemImage: copied ? "checkmark" : "doc.on.doc") }.disabled(model.all.isEmpty).help("Copy a report without your addresses, names, keys and serial number")
             }
         }
     }
@@ -113,12 +133,31 @@ struct Card: View {
                     }
                 }
                 Text(finding.why).font(.footnote).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                if let fix = finding.fix { Label(fix, systemImage: "wrench.and.screwdriver").font(.footnote).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).padding(.top, 2) }
+                if let action = finding.action { ActionButton(action: action) }
             }
             Spacer(minLength: 0)
         }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
             .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.quaternary))
             .contextMenu { Button("Copy") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(finding.tags.isEmpty ? finding.value : finding.tags.joined(separator: ", "), forType: .string) } }
+    }
+}
+struct ActionButton: View {
+    let action: Action
+    @State private var copied = false
+    var body: some View {
+        switch action {
+        case .copy(let command):
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(command).font(.system(.caption, design: .monospaced)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 8).padding(.vertical, 5).background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+                Button(copied ? "Copied" : "Copy") {
+                    NSPasteboard.general.clearContents(); NSPasteboard.general.setString(command, forType: .string); copied = true
+                    Task { try? await Task.sleep(nanoseconds: 1_500_000_000); copied = false }
+                }.controlSize(.small).help("Copy this command, then paste it in Terminal")
+            }
+        case .open(let page): Button(page.hasPrefix("http") ? "Open Website" : "Open System Settings") { if let url = URL(string: page) { NSWorkspace.shared.open(url) } }.controlSize(.small)
+        }
     }
 }
 struct Detail: View {
@@ -144,10 +183,10 @@ struct Summary: View {
                     Text(app == nil ? "The Claude app is not installed. Any ordinary Mac app can read this." : app!.level == .hint ? "The Claude app can read all of this without asking you." : "The Claude app runs in Apple's app sandbox, so it can read less than this.")
                         .foregroundColor(.secondary).padding(.bottom, 6)
                     ForEach([Level.real, .hint], id: \.rawValue) { level in
-                        let part = model.all.filter { $0.level == level && $0.category != .claude }
+                        let part = model.all.filter { $0.level == level && !$0.repeated }
                         if !part.isEmpty { Text(level.title).font(.title3.bold()).padding(.top, 10); ForEach(part) { Card(finding: $0, brief: true) } }
                     }
-                    Text("This is what an app can read, not what Claude does read. To find your address, this asks claude.ai, 1.1.1.1, Amazon and myip.ipip.net; nothing else leaves your Mac. Not made by Anthropic. Based on the source code of Loupe by Mysk.")
+                    Text("This is what Claude can read, not what it does read. To find your address, this asks Claude's servers, Cloudflare, Google, Amazon, myip.ipip.net and your router; nothing else leaves your Mac. Not made by Anthropic. Based on the source code of Loupe by Mysk.")
                         .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true).padding(.top, 12)
                 }
             }.padding(20)
@@ -201,6 +240,10 @@ func option(_ name: String) -> String? { CommandLine.arguments.first { $0 == nam
         if option("--test") != nil { exit(test() ? 0 : 1) }
         if option("--text") != nil {      // in Terminal
             Task { @MainActor in print(report(findings(await Facts.gather()), full: option("--full") != nil)); exit(0) }
+            RunLoop.main.run()
+        }
+        if option("--commands") != nil {      // all that the window would offer to copy
+            Task { @MainActor in for case .copy(let command)? in findings(await Facts.gather()).map(\.action) { print(command) }; exit(0) }
             RunLoop.main.run()
         }
         ClaudeCheckApp.main()
