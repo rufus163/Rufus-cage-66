@@ -17,11 +17,13 @@ foreach ($x in @('Claude Cage', 'DESKTOP', 'cage.ico'), @('Claude Cage Native', 
 & $csc /nologo /optimize+ /codepage:65001 "/out:$app\goldcage.exe" "$here\Fake.cs" "$src\Sync.cs" "$src\Rules.cs" "$src\Photos.cs" "$src\Disk.cs"; if ($LASTEXITCODE) { throw 'The stand-in does not compile' }
 
 $server = @'
-import http.server, os, sys
+import http.server, os, sys, time
 page = open(sys.argv[1], "rb").read()
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(s):
         if s.path.startswith("/sent"): open(os.path.join(os.environ["FAKE"], "sent"), "a").write(s.path[6:] + "\n"); s.send_response(204); s.end_headers(); return
+        slow = os.path.join(os.environ["FAKE"], "slow")
+        if s.path == "/" and s.headers.get("User-Agent") and os.path.exists(slow): time.sleep(float(open(slow).read()))      # the app itself asks without a name
         s.send_response(200); s.send_header("Content-Type", "text/html"); s.end_headers(); s.wfile.write(page)
     def log_message(s, *a): pass
 http.server.ThreadingHTTPServer(("127.0.0.1", 3900), H).serve_forever()
@@ -42,6 +44,8 @@ function Press($name) { $null = Soon { Button $name } 6; $e = Button $name; if (
 function Menu($top, $item) { $m = All $Sort::MenuItem | Where-Object { $_.Current.Name -eq $top } | Select-Object -First 1; $m.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand(); Start-Sleep -Milliseconds 500; if (-not $item) { return }; $i = All $Sort::MenuItem | Where-Object { $_.Current.Name -like "$item*" } | Select-Object -First 1; $i.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 400 }
 function Front { $script:proc.Refresh(); $null = [W]::SetForegroundWindow($script:proc.MainWindowHandle); Start-Sleep -Milliseconds 300 }
 function Keys($k) { [Windows.Forms.SendKeys]::SendWait($k); Start-Sleep -Milliseconds 600 }
+# The page of the stand-in is cream, everything of the app's own is grey
+function Painted { $script:proc.Refresh(); $r = $Any::FromHandle($script:proc.MainWindowHandle).Current.BoundingRectangle; $b = New-Object Drawing.Bitmap 1, 1; $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen([int]($r.X + $r.Width * 0.6), [int]($r.Y + $r.Height * 0.85), 0, 0, $b.Size); $c = $b.GetPixel(0, 0); $g.Dispose(); $b.Dispose(); $c.R - $c.B -gt 4 }
 function Dialog { [W]::Front() -eq '#32770' }
 function Name($path) { Keys (($path -replace '[+^%~(){}\[\]]', '{$0}') + '{ENTER}') }
 function Say($json) { [IO.File]::AppendAllText("$D\say", $json + "`n") }
@@ -59,7 +63,7 @@ function NativeApp {
   Press 'Yes, That Is My VPN'; Ok 'ready after a yes' (Soon { Shown 'Claude Cage is ready' }); Shot '02-ready'; Ok 'the yes was saved' ((Calls 'vpn yes "?AS20473 US') -eq 1)
   Press 'Show all'; Dark 0; Shot '03-dark'; Dark 1; Press 'Hide'; Ok 'Claude is not started by itself' (-not (Heard '"open"'))
   Menu 'Cage'; Shot '03-menu'; Keys '{ESC}'; Keys '{ESC}'
-  Press 'Claude'; Ok 'the tile opens Claude' (Soon { Heard '"open".*claude' }); Start-Sleep 2; Shot '04-claude'
+  Press 'Claude'; Ok 'the tile opens Claude' (Soon { Heard '"open".*claude' }); Ok 'and it can be seen' (Soon { Painted }); Shot '04-claude'
   Say '{"dialog":1,"kind":"open","title":"Open","folder":false,"many":true,"kinds":[{"name":"Images","match":["*.[jJ][pP][gG]","image/png"]}],"names":[],"at":""}'
   Ok 'a file dialog is Windows'' own' (Soon { Dialog }); Start-Sleep 1; Shot '05-dialog'; Copy-Item "$here\..\..\macos\test\photo.jpg" "$env:TEMP\holiday.jpg"; Name "$env:TEMP\holiday.jpg"
   Ok 'the file goes in as a copy' (Soon { Heard 'holiday.jpg' }); $f = Get-ChildItem "$D\shared\Uploads" -Recurse -Filter 'holiday*.jpg' -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -86,9 +90,10 @@ function NativeApp {
   $null = $script:proc.CloseMainWindow(); Ok 'quitting ends it' ($script:proc.WaitForExit(15000)); Ok 'and stops the cage' ((Get-Content "$D\calls" | Select-Object -Last 1) -match 'stop'); Ok 'and leaves nothing running' (Soon { -not (Get-Process goldcage -ErrorAction SilentlyContinue) })
 }
 function DesktopApp {
-  Write-Host "`nClaude Cage"; Set-Content "$D\gate" 'open' -NoNewline; Set-Content "$D\heard" ''; Open 'Claude Cage'; $desk = $script:proc; Ok 'ready page' (Soon { Shown 'Claude Cage is ready' } 40); Shot '20-desktop-ready'
+  Write-Host "`nClaude Cage"; Set-Content "$D\gate" 'open' -NoNewline; Set-Content "$D\heard" ''; Set-Content "$D\slow" '5' -NoNewline; Open 'Claude Cage'; $desk = $script:proc; Ok 'ready page' (Soon { Shown 'Claude Cage is ready' } 40)
+  Press 'Open Desktop'; Remove-Item "$D\slow"; Ok 'opened before its page was there: it shows as soon as it is' (Soon { Front; Painted } 15); Shot '20-slow'; Menu 'Desktop' 'Safety Page'; Ok 'and the first page again' (Soon { Shown 'Claude Cage is ready' }); Shot '20-desktop-ready'
   Ok 'folders are looked after here too' (Soon { Get-CimInstance Win32_Process -Filter "Name='goldcage.exe'" | Where-Object CommandLine -match 'sync serve' })
-  Press 'Open Desktop'; Start-Sleep 2; Shot '21-desktop'; Menu 'Desktop'; Shot '21-menu'; Keys '{ESC}'; Keys '{ESC}'; Menu 'Desktop' 'Safety Page'; Ok 'back to the page' (Soon { Shown 'Claude Cage is ready' }); Set-Content "$D\gate" 'own' -NoNewline; Menu 'Desktop' 'Check Again'; Ok 'locked again' (Soon { Shown 'Websites would see your own' }); Shot '22-desktop-locked'
+  Press 'Open Desktop'; Ok 'the desktop can be seen' (Soon { Painted }); Shot '21-desktop'; Menu 'Desktop'; Shot '21-menu'; Keys '{ESC}'; Keys '{ESC}'; Menu 'Desktop' 'Safety Page'; Ok 'back to the page' (Soon { Shown 'Claude Cage is ready' }); Set-Content "$D\gate" 'own' -NoNewline; Menu 'Desktop' 'Check Again'; Ok 'locked again' (Soon { Shown 'Websites would see your own' }); Shot '22-desktop-locked'
   Press 'But That Is My VPN'; Ok 'a wrong no can be put right' (Soon { Shown 'Claude Cage is ready' })
   Open 'Claude Cage Native'; $alone = $script:proc; Ok 'one app at a time: Native has it now' (Soon { Shown 'Claude Cage is ready' } 40); Ok 'with your folders' (Soon { Button 'work-folder' }); $script:proc = $desk; Ok 'the desktop steps aside' (Soon { Shown 'Open in Claude Cage Native' }); Front; Shot '23-both'
   Press 'Show It Here'; Ok 'and takes it back' (Soon { Shown 'Claude Cage is ready' }); $script:proc = $alone; Ok 'then Native steps aside' (Soon { Shown 'Open in Claude Cage' })
