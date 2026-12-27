@@ -46,7 +46,8 @@ sleep 1; ok "no settings, caches or reports" '! traces | grep .'; traces
 ok "the shared folder is in the Trash, whole" '[ ! -e $S ] && [ "$(cat ~/.Trash/cage/Desktop/note.txt)" = old ] && [ -f "$HOME/.Trash/cage/Projects/a b/x.py" ]'; ls -la ~/.Trash | head
 ok "your files are as they were" '[ "$(cat ~/mine/work.txt)" = work ] && [ -f ~/mine/.env ]'
 ok "other apps and settings too" '[ -d ~/Applications/GoldCage.app ] && [ -d /Applications/Claude.app ] && [ -f /usr/local/bin/goldcage ] && [ -L ~/.local/bin/goldcage ] && [ "$(defaults read local.other.app a)" = b ] && [ -f $L/LaunchAgents/local.other.plist ]'
-ok "a second time there is nothing to do" 'bash remove.sh -y | grep "There is nothing"'
+mkfifo /tmp/quiet; exec 8<>/tmp/quiet; bash remove.sh -y <&8 > /tmp/none.txt 2>&1 & p=$!; for i in 1 2 3 4 5 6 7 8 9 10; do kill -0 $p 2>/dev/null || break; sleep 1; done      # as in Terminal, where nobody types
+ok "a second time there is nothing to do, and it does not wait" '! kill -0 $p && grep "There is nothing" /tmp/none.txt'
 bash install.sh < /dev/null > /tmp/again.log 2>&1; ok "and it can be installed anew" '[ -d "/Applications/Claude Cage Native.app" ] && [ -x $R/src/bin/cage-files ]'; tail -3 /tmp/again.log
 bash remove.sh -y > /dev/null; ok "and removed again, half set up" '[ ! -e $R ] && [ ! -e "/Applications/Claude Cage Native.app" ]'
 exit $bad

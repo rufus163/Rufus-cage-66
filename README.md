@@ -1,6 +1,6 @@
 # Claude Cage
 
-Claude Desktop, Claude Code and Chrome in a sealed desktop on your own computer. Everything inside reaches the internet only through your VPN or proxy, and sees a made-up computer instead of yours. Nothing goes online before every safety check has passed.
+Claude Desktop, Claude Code and Chrome, sealed off on your own computer. Everything inside reaches the internet only through your VPN or proxy, and sees a made-up computer instead of yours. Nothing goes online before every safety check has passed.
 
 | | |
 |---|---|

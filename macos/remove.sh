@@ -12,7 +12,7 @@ short() { case "$1" in "$HOME"/*) printf '~%s' "${1#"$HOME"}" ;; *) printf '%s' 
 size() { du -sh "$1" 2>/dev/null | awk '{ print $1; exit }'; }
 there() { [ -e "$1" ] || [ -L "$1" ]; }
 bundle() { defaults read "$1/Contents/Info" CFBundleIdentifier 2>/dev/null; }
-settings() { cat "$root"/profiles/*/config "$root"/removed-*/config 2>/dev/null | sed -n "s/^$1=//p" | sort -u; }
+settings() { cat /dev/null "$root"/profiles/*/config "$root"/removed-*/config 2>/dev/null | sed -n "s/^$1=//p" | sort -u; }
 within() {  # within SECONDS COMMAND...     macOS has no `timeout`
   local n=$(($1 * 5)) p; shift; "$@" >/dev/null 2>&1 & p=$!
   while kill -0 $p 2>/dev/null; do n=$((n - 1)); [ $n -gt 0 ] || { kill -9 $p 2>/dev/null; return 1; }; sleep 0.2; done; wait $p
@@ -67,7 +67,7 @@ EOF
     boxes="$(docker ps -a --format '{{.ID}} {{.Names}} {{.Label "com.docker.compose.project"}}' | awk '$2 ~ /^goldcage-files/ || $3 ~ /^goldcage(-[a-z0-9-]+)?$/ { print $1 }')"
     nets="$(docker network ls --format '{{.ID}} {{.Label "com.docker.compose.project"}}' | awk '$2 ~ /^goldcage(-[a-z0-9-]+)?$/ { print $1 }')"
     images="$(docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '^goldcage-(desktop|gateway):')"
-    vols="$(docker volume ls -q | grep -xE "desktop_config(_[0-9a-f]{6})?$(settings DATA_VOLUME | grep -E '^[A-Za-z0-9_.-]+$' | sed 's/\./\\./g; s/^/|/' | tr -d '\n')")"
+    vols="$(docker volume ls -q | grep -xE "desktop_config_[0-9a-f]{6}$(settings DATA_VOLUME | grep -E '^[A-Za-z0-9_.-]+$' | sed 's/\./\\./g; s/^/|/' | tr -d '\n')")"
   elif [ -n "$(settings DATA_VOLUME)" ] && [ ! -x "$root/engine/bin/colima" ]; then
     die "Claude Cage used OrbStack, Docker Desktop or Colima on this Mac, and that is not running. Open it, then run this again, so that what is in there goes too. Nothing was changed."
   fi
