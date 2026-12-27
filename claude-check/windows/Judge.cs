@@ -51,7 +51,9 @@ static class Judge {
             var own = f.OthersSee.Where(s => mine(s.Address)).ToList(); string value = Lines(f.OthersSee.Select(s => s.Address + "  " + s.Site));
             if (own.Count > 0) add(Level.Real, "What other websites see", value, "Your VPN app sends " + string.Join(" and ", own.Select(s => s.Site)) + " past the VPN, so your own address is seen there. An app only has to ask one such site.", "own address at " + string.Join(", ", own.Select(s => s.Site))).Fix = "Set your VPN app to its global mode. Sites from home may then be slower.";
             else if (f.ClaudeSees.Count > 0 && f.OthersSee.Any(s => !f.ClaudeSees.Any(c => c.Address == s.Address))) add(Level.Hint, "What other websites see", value, "Not the address that Claude sees. It is another one of your VPN, or your own if your VPN app lets some sites pass by.", "another address").Fix = "If you do not know it, set your VPN app to its global mode.";
-            else add(Level.Fine, "What other websites see", value, "One of them is in China, where VPN apps often make an exception. None got your own address.", "VPN");
+            else if (f.ClaudeSees.Count > 0) add(Level.Fine, "What other websites see", value, "The same address that Claude sees. One of these sites is in China, where VPN apps often make an exception.", "the same as Claude");
+            else if (f.OthersSee.All(s => real.Any(r => Answers.IsSix(r) == Answers.IsSix(s.Address)))) add(Level.Fine, "What other websites see", value, "Not your own address, so your VPN does its work. One of these sites is in China, where VPN apps often make an exception.", "VPN");
+            else if (f.Done) add(Level.Hint, "What other websites see", value, "Probably your VPN's address, but your own could not be found out to compare.", "probably VPN");
         }
         var six = f.Cards.SelectMany(c => c.Real.Where(a => Answers.IsSix(a) && Answers.FourInside(a) == null).Select(a => new { Card = c, Text = a })).ToList();
         var still = f.Cards.Where(c => c.Own && c.Six && !six.Any(a => a.Card == c)).ToList();

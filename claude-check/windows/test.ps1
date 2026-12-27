@@ -66,7 +66,7 @@ $proxy = Start-Process python -ArgumentList 'C:\out\proxy.py' -PassThru -WindowS
 $old = (Get-ItemProperty $inet).ProxyEnable; Set-ItemProperty $inet ProxyEnable 1; Set-ItemProperty $inet ProxyServer '127.0.0.1:1080'
 # the same command that the app offers, for the app itself: off the real card, so only by way of the proxy
 New-NetFirewallRule -DisplayName 'Claude only through the VPN' -Direction Outbound -Action Block -Program $Exe -InterfaceAlias $card | Out-Null; if ((Get-NetFirewallProfile -Name Public).Enabled -ne 'True') { Set-NetFirewallProfile -All -Enabled True }; Start-Sleep 3
-$r = Look; Write-Host $r; $said = @(Get-Content C:\out\proxy.log); Ok 'the proxy is found and used' ($r -match 'Proxy in Windows: 127\.0\.0\.1:1080' -and $said -contains 'claude.ai http' -and $r -match "What Claude's servers see: (VPN|not compared)")
+$r = Look; Write-Host $r; $said = @(Get-Content C:\out\proxy.log); Ok 'the proxy is found and used' ($r -match 'Proxy in Windows: 127\.0\.0\.1:1080' -and $said -contains 'claude.ai http' -and $r -match "What Claude's servers see: probably VPN" -and $r -match 'What other websites see: the same as Claude')
 Ok 'with the rule for the firewall, nothing gets around it' ($r -match 'Your address around the VPN: not reachable' -and $r -match 'Voice and video calls: no answer')
 Remove-NetFirewallRule -DisplayName 'Claude only through the VPN'; Set-ItemProperty $inet ProxyServer 'socks=127.0.0.1:1080'; $r = Look; Ok 'without the rule, it does' ($r -match "What Claude's servers see: own address"); Ok 'a SOCKS proxy is used too' ((Get-Content C:\out\proxy.log) -contains 'claude.ai socks')
 if ($null -eq $old) { $old = 0 }; Set-ItemProperty $inet ProxyEnable $old; Remove-ItemProperty $inet ProxyServer; Stop-Process $proxy
