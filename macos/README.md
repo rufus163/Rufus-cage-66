@@ -42,7 +42,7 @@ From the inside, the check tries to get around your VPN, reach your network, rea
 - **Locked**: something did not pass. It is at the top of the list, with what to do. **Check Again** when it is fixed.
 - **Paused**: your VPN stopped answering while you were working. The cage is cut off, and goes on by itself when the VPN is back.
 
-If your VPN moves to another country or company, or turns out to be off, it locks and checks again. An open app looks at once when your Mac wakes up or changes networks; otherwise it is looked at every 25 seconds. So if your VPN app keeps its port open and lets traffic out directly when you switch it off, websites could see your own address for up to that long. A VPN app with a kill switch closes that gap. The cage's clock follows your VPN's location, unless you set it yourself.
+If your VPN moves to another country or company, or turns out to be off, it locks and checks again. An open app looks at once when your Mac wakes up or changes networks; otherwise the address is looked at every 25 seconds, and the country Cloudflare puts it in about every 100. So if your VPN app keeps its port open and lets traffic out directly when you switch it off, websites could see your own address for up to that long. A VPN app with a kill switch closes that gap. The cage's clock follows your VPN's location, unless you set it yourself.
 
 The websites asked are ipinfo.io, Cloudflare, Amazon, ipify.org and one in China, myip.ipip.net (and ipwho.is if ipinfo.io does not answer); the one in China finds VPN apps that send some sites around the VPN. They see your VPN's address like any site you visit. No check can see what you type, the accounts you sign in to, or what your VPN company records.
 
@@ -128,7 +128,7 @@ With Claude Cage's own engine, every download goes through your proxy, and the e
 
 ## Speed
 
-Scrolling follows your fingers directly, and the picture keeps pace with your screen, up to 120 times a second. Programs run on the real processor (Apple silicon stays arm64), can use every core, and get memory when they need it. The built-in engine may use up to half of the Mac's memory, and gives it back when you stop the desktop; `claudecage tune` raises that to three quarters. There is no graphics card in the cage; the processor draws 3D pages, such as Claude's 3D builds, so simple models turn smoothly and very detailed ones do not. And picture encoding uses the CPU while things move and next to nothing when they don't.
+Scrolling follows your fingers directly, and the picture keeps pace with your screen, up to 120 times a second. Programs run on the real processor (Apple silicon stays arm64), can use every core, and get memory when they need it. The built-in engine may use up to half of the Mac's memory, and gives it back when you stop the desktop; `claudecage tune` raises that to three quarters. There is no graphics card in the cage; the processor draws 3D pages, such as Claude's 3D builds, so simple models are usable and very detailed ones are slow. And picture encoding uses the CPU while things move and next to nothing when they don't.
 
 ### Native commands (off until you turn them on)
 
@@ -142,7 +142,7 @@ Scrolling follows your fingers directly, and the picture keeps pace with your sc
 
 ## If something is wrong
 
-- **A website thinks you are a robot** ("Verify you are human" fails, or Cloudflare's Turnstile says 600010): Chrome in the cage is an ordinary Chrome with everything it normally has, so it is most often the VPN's address, which many people share. Try another server, or one your VPN calls residential or dedicated. Stay signed in and keep the cookies; both help. While Claude steers the browser, such checks are meant to fail: do that step yourself.
+- **A website thinks you are a robot** ("Verify you are human" fails, or Cloudflare's Turnstile says 600010): Chrome in the cage is an ordinary Chrome; the one thing that differs from most computers is that 3D is drawn by the processor, and websites can see that. The other usual reason is the VPN's address, which many people share. Try another server, or one your VPN calls residential or dedicated. Stay signed in and keep the cookies; both help. While Claude steers the browser, such checks are meant to fail: do that step yourself.
 - **"Locked" although the VPN is on:** the top line of the list says what did not pass. With an app that has "rule" and "global" modes, choose global. You said No to your own VPN by mistake? **But That Is My VPN** puts it right.
 - **No internet inside:** `claudecage status` says whether the proxy answers. Changed ports? `claudecage config PROXY 7890`.
 - **Does not start:** `claudecage logs`. If the engine itself will not start, its log is `~/.goldcage/engine.log`.
