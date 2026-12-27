@@ -67,7 +67,8 @@ struct Tile: View {
     let symbol: String, color: Color
     var body: some View {
         Image(systemName: symbol).font(.system(size: 15, weight: .semibold)).foregroundColor(color).frame(width: 34, height: 34)
-            .background(color.opacity(0.15), in: RoundedRectangle(cornerRadius: 9, style: .continuous)).accessibilityHidden(true)
+            .background(color.opacity(0.15), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 9, style: .continuous)).accessibilityHidden(true)      // so that it shows on a selected row
     }
 }
 struct SummaryLabel: View {
@@ -192,8 +193,8 @@ struct ClaudeCheckApp: App {
         .commands { CommandGroup(after: .toolbar) { Button("Check Again") { Task { await model.run() } }.keyboardShortcut("r") } }
     }
 }
-/// The word after an option in Terminal, or an empty one if there is none
-func option(_ name: String) -> String? { let a = CommandLine.arguments; return a.firstIndex(of: name).map { $0 + 1 < a.count ? a[$0 + 1] : "" } }
+/// "x" of --name=x, and "" of --name. A word on its own would be taken for a file to open
+func option(_ name: String) -> String? { CommandLine.arguments.first { $0 == name || $0.hasPrefix(name + "=") }.map { String($0.dropFirst(name.count + 1)) } }
 
 @main enum Main {
     static func main() {

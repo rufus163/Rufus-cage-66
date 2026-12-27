@@ -21,8 +21,8 @@ jobs:
           hdiutil attach -quiet -nobrowse "/tmp/out/Claude Check.dmg" && ls -la "/Volumes/Claude Check" && ditto "/Volumes/Claude Check/Claude Check.app" "/Applications/Claude Check.app"
           shot() { open "/Applications/Claude Check.app" --args "${@:2}"; sleep "${WAIT:-3}"; screencapture -x /tmp/s.png; pkill -x ClaudeCheck; sleep 1
             sips -Z 1500 -s format jpeg -s formatOptions 60 /tmp/s.png --out /tmp/s.jpg >/dev/null; echo "PICTURE $1 $(base64 -i /tmp/s.jpg | tr -d '\n')"; }
-          WAIT=9 shot real; shot demo --demo; shot connection --demo --page connection; shot network --demo --page network
-          osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true'; shot dark --demo --page apps
+          WAIT=9 shot real; shot demo --demo; shot connection --demo --page=connection; shot network --demo --page=network
+          osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true'; shot dark --demo --page=apps
           for i in "/Applications/Claude Check.app/Contents/Resources/AppIcon.icns"; do sips -s format jpeg -Z 256 "$i" --out /tmp/i.jpg >/dev/null; echo "PICTURE icon $(base64 -i /tmp/i.jpg | tr -d '\n')"; done
       - name: The disk image itself, for downloading
         run: cd /tmp/out && shasum -a 256 *.dmg && base64 -i "Claude Check.dmg" | tr -d '\n' | fold -w 8000 | sed 's/^/DMGPART /'
