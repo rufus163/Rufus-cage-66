@@ -23,7 +23,7 @@ static class Fake {
         Func<int> folders = () => Directory.Exists(P("sync")) ? Directory.GetDirectories(P("sync")).Length : 0;
         if (c == "app-info") { Say("port=3900\npassword=x\nscale=1\nfolder=" + shared + "\nnative=off\nlogin=off\nmicrophone=false\nwayland=true\nfiles=" + (Get("files") == "on" ? "on" : "off") + "\nsync=" + folders()); return 0; }
         if (c == "start") { Say("Starting"); Thread.Sleep(400); Say("Running."); return 0; }
-        if (c == "stop") { Thread.Sleep(400); return 0; }
+        if (c == "stop") { Thread.Sleep(400); Put("linux", "end"); return 0; }      // and with it the other end of the filter
         if (c == "update") { Say("Updated."); return 0; }
         if (c == "vpn") { File.WriteAllText(P("gate"), x == "yes" ? "open" : "own"); return 0; }
         if (c == "pc" && x != "serve") { File.WriteAllText(P("files"), x); return 0; }

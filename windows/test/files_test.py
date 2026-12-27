@@ -248,11 +248,12 @@ def how_fast(c, h):
     c.create("Documents/big", b"x" * (1 << 20)); n, fh = c.open("Documents/big", 2); mb = b"y" * (1 << 20)
     print(f"      writes {200 / (timed(lambda: [c.ask(16, n, struct.pack('<QQIIQII', fh, i << 20, 1 << 20, 0, 0, 1, 0) + mb) for i in range(200)], 1) / 1e6):.0f} MB/s, reads {200 / (timed(lambda: [c.ask(15, n, struct.pack('<QQIIQII', fh, i << 20, 1 << 20, 0, 0, 0, 0)) for i in range(200)], 1) / 1e6):.0f} MB/s (with this test's own share)"); c.shut(n, fh)
 
-if sys.argv[1] == "--cage":      # does what is written to FILE, a line each: read PATH | write PATH TEXT | rm PATH | mv PATH PATH, and says in FILE.out how it went
+if sys.argv[1] == "--cage":      # does what is written to FILE, a line each: read PATH | write PATH TEXT | rm PATH | mv PATH PATH | end, and says in FILE.out how it went
     c = Cage.__new__(Cage); c.n, c.lock, c.s = 0, threading.Lock(), Pipe(); open(sys.argv[2], "a").close(); f = open(sys.argv[2], encoding="utf-8"); f.seek(0, 2); c.begin()
     while True:
         if not (l := f.readline()): time.sleep(0.05); continue
         w = l.rstrip("\n").split("\t")
+        if w[0] == "end": os._exit(0)
         try: r = c.read(w[1]).decode() if w[0] == "read" else c.rm(w[1]) if w[0] == "rm" else c.mv(w[1], w[2]) if w[0] == "mv" else (c.write if c.exists(w[1]) else c.create)(w[1], w[2].encode())
         except Refused as e: r = f"refused {e.args[0]}"
         with open(sys.argv[2] + ".out", "a", encoding="utf-8") as o: o.write(f"{w[0]} {w[1]}: {r}\n")
