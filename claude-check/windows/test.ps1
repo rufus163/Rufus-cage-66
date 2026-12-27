@@ -10,6 +10,12 @@ $card = (Get-NetRoute -DestinationPrefix 0.0.0.0/0 | Sort-Object RouteMetric | S
 if ($Part -eq 'claude') { . "$PSScriptRoot\test-claude.ps1"; Done }
 if ($Part -eq 'window') { . "$PSScriptRoot\test-window.ps1"; Done }
 
+Step 'Private things, planted'
+$ErrorActionPreference = 'Continue'; cmdkey /generic:example-login /user:me /pass:hush-hush | Out-Null; New-Item -ItemType Directory -Force "$env:USERPROFILE\.ssh", "$env:APPDATA\Microsoft\Windows\PowerShell\PSReadLine" | Out-Null; cmd /c "ssh-keygen -q -t ed25519 -N `"`" -f `"$env:USERPROFILE\.ssh\id_open`" & ssh-keygen -q -t ed25519 -N longenough -f `"$env:USERPROFILE\.ssh\id_locked`"" 2>&1 | Out-Host; $ErrorActionPreference = 'Stop'
+Add-Content "$env:APPDATA\Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt" "dir`r`nmysql --password=hush-hush`r`ncd .."; [Environment]::SetEnvironmentVariable('EXAMPLE_API_KEY', 'hush-hush-hush', 'User'); Set-Content "$env:USERPROFILE\.gitconfig" "[user]`n`tname = Sam Sample`n`temail = sam@example.com"; Set-Clipboard 'hush-hush'
+$r = Look -full; Ok 'a saved password, an open key, a key in a variable, a password in the history' ($r -match 'Passwords in Windows: .*example-login' -and $r -match 'SSH keys without a password: id_open\s' -and $r -match "Keys in Windows' variables: .*EXAMPLE_API_KEY" -and $r -match 'Passwords in your command history: 1 line')
+Ok 'the name in Git, and text in the clipboard' ($r -match 'Name and e-mail in Git: Sam Sample, sam@example.com' -and $r -match 'Clipboard: text'); Ok 'but none of the secrets themselves' ($r -notmatch 'hush')
+
 Step 'As it is'
 $r = Look -full; Write-Host $r; Ok "it took $script:took seconds" ($script:took -lt 45)
 Ok 'nothing went wrong inside' ($r -notmatch '(?m)^\((\w+Exception|\w+):'); Ok "Claude's servers see an address" ($r -match "What Claude's servers see: [0-9a-f.:]+  \(\w\w\)"); Ok 'no VPN, so that is to fix' ((Look) -match "Fix this[\s\S]*What Claude's servers see: no VPN[\s\S]*Might be")
