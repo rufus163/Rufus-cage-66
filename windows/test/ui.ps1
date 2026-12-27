@@ -29,7 +29,7 @@ http.server.ThreadingHTTPServer(("127.0.0.1", 3900), H).serve_forever()
 Set-Content "$env:TEMP\ui-server.py" $server; $web = Start-Process python -ArgumentList "`"$env:TEMP\ui-server.py`"", "`"$here\..\..\macos\test\page.html`"" -PassThru -WindowStyle Hidden
 
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing, WindowsBase
-Add-Type 'using System; using System.Runtime.InteropServices; public static class W { [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, int e); [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, int e); }'
+Add-Type 'using System; using System.Runtime.InteropServices; public static class W { [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, int e); [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n); public static string Front() { var s = new System.Text.StringBuilder(99); GetClassName(GetForegroundWindow(), s, 99); return s.ToString(); } }'
 $Any = [Windows.Automation.AutomationElement]; $Tree = [Windows.Automation.TreeScope]; $Sort = [Windows.Automation.ControlType]
 function Ok($what, $good) { if ($good) { Write-Host "  ok    $what" } else { Write-Host "  FAIL  $what" -ForegroundColor Red; $script:bad++; Shot "fail-$script:bad" } }
 function Shot($name) { $b = [Windows.Forms.SystemInformation]::VirtualScreen; $i = New-Object Drawing.Bitmap $b.Width, $b.Height; $g = [Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); $e = [Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object MimeType -eq 'image/jpeg'; $p = New-Object Drawing.Imaging.EncoderParameters 1; $p.Param[0] = New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality), ([long]70); $i.Save("$Out\$name.jpg", $e, $p); $g.Dispose(); $i.Dispose() }
@@ -42,7 +42,8 @@ function Press($name) { $null = Soon { Button $name } 6; $e = Button $name; if (
 function Menu($top, $item) { $m = All $Sort::MenuItem | Where-Object { $_.Current.Name -eq $top } | Select-Object -First 1; $m.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand(); Start-Sleep -Milliseconds 500; if (-not $item) { return }; $i = All $Sort::MenuItem | Where-Object { $_.Current.Name -like "$item*" } | Select-Object -First 1; $i.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 400 }
 function Front { $script:proc.Refresh(); $null = [W]::SetForegroundWindow($script:proc.MainWindowHandle); Start-Sleep -Milliseconds 300 }
 function Keys($k) { [Windows.Forms.SendKeys]::SendWait($k); Start-Sleep -Milliseconds 600 }
-function Dialog { [bool](All $Sort::Edit | Where-Object { $_.Current.AutomationId -in '1148', '1152', '1001', 'FileNameControlHost' }) }
+function Dialog { [W]::Front() -eq '#32770' }
+function Name($path) { Keys (($path -replace '[+^%~(){}\[\]]', '{$0}') + '{ENTER}') }
 function Say($json) { [IO.File]::AppendAllText("$D\say", $json + "`n") }
 function State($s) { [IO.File]::WriteAllText("$D\state", $s) }
 function Heard($s) { (Test-Path "$D\heard") -and (Get-Content "$D\heard" -Raw) -match $s }
@@ -60,10 +61,10 @@ function NativeApp {
   Menu 'Cage'; Shot '03-menu'; Keys '{ESC}'; Keys '{ESC}'
   Press 'Claude'; Ok 'the tile opens Claude' (Soon { Heard '"open".*claude' }); Start-Sleep 2; Shot '04-claude'
   Say '{"dialog":1,"kind":"open","title":"Open","folder":false,"many":true,"kinds":[{"name":"Images","match":["*.[jJ][pP][gG]","image/png"]}],"names":[],"at":""}'
-  Ok 'a file dialog is Windows'' own' (Soon { Dialog }); Start-Sleep 1; Shot '05-dialog'; Copy-Item "$here\..\..\macos\test\photo.jpg" "$env:TEMP\holiday.jpg"; Keys "$env:TEMP\holiday.jpg{ENTER}"
+  Ok 'a file dialog is Windows'' own' (Soon { Dialog }); Start-Sleep 1; Shot '05-dialog'; Copy-Item "$here\..\..\macos\test\photo.jpg" "$env:TEMP\holiday.jpg"; Name "$env:TEMP\holiday.jpg"
   Ok 'the file goes in as a copy' (Soon { Heard 'holiday.jpg' }); $f = Get-ChildItem "$D\shared\Uploads" -Recurse -Filter 'holiday*.jpg' -ErrorAction SilentlyContinue | Select-Object -First 1
   $hex = if ($f) { [BitConverter]::ToString([IO.File]::ReadAllBytes($f.FullName)) } else { '' }; Ok 'without the place it was taken' ($hex.Length -gt 3000 -and $hex -notmatch '88-25-00-04|25-88-04-00')
-  Say '{"dialog":2,"kind":"open","title":"Open","folder":true,"many":false,"kinds":[],"names":[],"at":""}'; $null = Soon { Dialog }; Start-Sleep 1; Shot '05-folder-dialog'; Keys "$mine{ENTER}"; if (Dialog) { Keys '{ENTER}' }
+  Say '{"dialog":2,"kind":"open","title":"Open","folder":true,"many":false,"kinds":[],"names":[],"at":""}'; $null = Soon { Dialog }; Start-Sleep 1; Shot '05-folder-dialog'; Name $mine; if (Dialog) { Keys '{ENTER}' }
   Ok 'a folder is asked about first' (Soon { Shown 'Let Claude work' }); Shot '06-connect'; Press 'Connect'
   Ok 'Claude gets its own copy of the folder' (Soon { Heard 'Projects.*work-folder' }); $c = "$D\shared\Projects\work-folder"
   Ok 'but no passwords, and no .git' ((Test-Path "$c\src\main.py") -and -not (Test-Path "$c\.env") -and -not (Test-Path "$c\.git"))

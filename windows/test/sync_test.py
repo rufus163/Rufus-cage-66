@@ -161,9 +161,9 @@ def fuzz(seconds, seed):
     names = ["a", "b.txt", "c.py", "Ü.md", "d", "e", ".env", "node_modules", "f.key", ".vscode"]
     while time.time() < end:
         m = PC(); stamp, settled = [0], set()
-        texts = lambda root: {f.read_text(errors="replace") for f in root.rglob("*") if f.is_file() and not f.is_symlink() and (root != m.copy or "node_modules" not in f.relative_to(root).parent.parts)}      # tools make those again
+        texts = lambda root: {f.read_text(errors="replace") for f in root.rglob("*") if not f.is_symlink() and f.is_file() and (root != m.copy or "node_modules" not in f.relative_to(root).parent.parts)}      # tools make those again
         def sync():
-            mine, copy = texts(m.mine), texts(m.copy); before = sorted(str(f.relative_to(m.shared)) + " " + (f.read_text() if f.is_file() and not f.is_symlink() else "") for f in m.copy.rglob("*")), sorted(str(f.relative_to(m.mine)) for f in m.mine.rglob("*")); m.sync(); now, old, there = texts(m.mine), texts(m.state / "App/old"), texts(m.copy)
+            mine, copy = texts(m.mine), texts(m.copy); before = sorted(str(f.relative_to(m.shared)) + " " + (f.read_text() if not f.is_symlink() and f.is_file() else "") for f in m.copy.rglob("*")), sorted(str(f.relative_to(m.mine)) for f in m.mine.rglob("*")); m.sync(); now, old, there = texts(m.mine), texts(m.state / "App/old"), texts(m.copy)
             assert not (lost := mine - now - old), f"seed {seed} round {rounds}: lost from your folder: {lost}  {m.top}"
             assert not (lost := copy - settled - now - there), f"seed {seed} round {rounds}: lost from Claude's work: {lost}  {m.top}\ncopy before {before[0]}\nyours before {before[1]}"
             settled.update(now & there)
@@ -172,7 +172,7 @@ def fuzz(seconds, seed):
             if mine and r.random() < 0.1: t += " ghp_" + "a1B2" * 9
             return t
         def edit(root, mine):
-            dirs = [root] + [d for d in root.rglob("*") if d.is_dir() and not d.is_symlink()]; d = r.choice(dirs); files = [f for f in root.rglob("*") if f.is_file() and not f.is_symlink()]; k = r.random()
+            dirs = [root] + [d for d in root.rglob("*") if not d.is_symlink() and d.is_dir()]; d = r.choice(dirs); files = [f for f in root.rglob("*") if not f.is_symlink() and f.is_file()]; k = r.random()
             try:
                 if k < 0.45: p = d / r.choice(names[:9]); p.is_dir() or write(p, text(mine))
                 elif k < 0.6 and files: p = r.choice(files); write(p, text(mine))
