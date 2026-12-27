@@ -25,6 +25,9 @@ mkdir -p /etc/xdg/xdg-desktop-portal
 printf '[preferred]\ndefault=gtk\norg.freedesktop.impl.portal.FileChooser=cage\norg.freedesktop.impl.portal.Secret=gnome-keyring\n' | tee /etc/xdg/xdg-desktop-portal/portals.conf > /etc/xdg/xdg-desktop-portal/selkies-portals.conf
 printf '[D-BUS Service]\nName=org.freedesktop.impl.portal.desktop.cage\nExec=/usr/local/lib/cage/bridge dialogs\n' > /usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.cage.service
 
+# Your own files have no hard links in here. Git would try to make one for every file, and then do this anyway
+git config --system core.createObject rename
+
 # From here on, apps that get installed are yours: remember them (see lib/cage/apps). A hook that fails must never stop apt
 /usr/local/lib/cage/apps base
 /usr/local/lib/cage/files base

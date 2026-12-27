@@ -53,6 +53,7 @@ Ok 'what Claude writes is in the file itself' ((Get-Content "$mine\src\b.py") -e
 $t = In 'cat /home/me/work/.env; ls -A /home/me | tr "\n" " "; ls -d /home/me/AppData /home/me/.ssh /home/me/NTUSER.DAT; grep -rl . /home/me/work/.env; mv /home/me/work/.env /home/me/work/env.txt; cat /home/me/work/env.txt'; Ok 'passwords are kept back, however it is asked' ($t -notmatch 'KEY=1' -and $t -match 'Permission denied') $t
 Ok 'what Windows keeps about you is not there at all' ($t -match 'Desktop' -and ([regex]::Matches($t, 'cannot access')).Count -ge 3 -and $t -notmatch '(?m)^[^:]*AppData ') $t; Ok 'and your file is where it was' ((Get-Content "$mine\.env") -eq 'KEY=1') ''
 $t = In 'cd /home/me/work && s=$(date +%s%N) && git init -q r && cd r && git config user.email a@b && git config user.name x && for i in $(seq 500); do echo $i > f$i; done && git add -A && git commit -qm one && git status --short | wc -l; e=$(date +%s%N); dd if=/dev/zero of=/home/me/work/big bs=1M count=200 2>&1 | tail -1; echo "$(( (e - s) / 1000000 )) ms for 500 files and git"; rm /home/me/work/big; stat -c "%U %a" f1'; Write-Host "        $t"; Ok 'git works in them' ($t -match '(?m)^0\s*$' -and (Test-Path "$mine\r\f500")) $t
+$t = In 'python3 -c "import os,time; t=time.perf_counter(); [os.path.lexists(\"/home/me/x%d\" % i) for i in range(1500)]; print(round((time.perf_counter()-t)/1500*1e6), \"us for one question to Windows\"); os.mkdir(\"/home/me/work/m\"); t=time.perf_counter(); [open(\"/home/me/work/m/%d\" % i, \"w\").close() for i in range(500)]; print(round((time.perf_counter()-t)/500*1e6), \"us for a new file\")"; rm -r /home/me/work/m'; Write-Host "        $t"
 $t = In 'safety-check'; Ok 'the safety check in the cage knows the filter' ($rc -eq 0 -and $t -match 'come through the filter on your PC') $t
 $null = Cage pc off; $t = In 'ls -A /home/me | wc -l'; Ok 'turned off: your files are gone from the cage' ($t -match '^0') $t; $null = Cage check; Ok 'and the check passes without them' ($rc -eq 0) ''; $null = Cage pc on
 
@@ -172,6 +173,10 @@ $null = Cage -y profile rm second; Ok 'is removed again' ((Cage profiles) -notma
 Remove-Item "$share\*" -Recurse -Force -ErrorAction SilentlyContinue
 $t = Cage stop; Ok 'stop' ($rc -eq 0 -and $t -match 'Stopped') $t
 $t = & wsl.exe --list --running | Out-String; Ok 'and nothing keeps running' ($t -notmatch 'ClaudeCage') $t
+
+Write-Host "`nUpdating"
+New-Item -ItemType Directory -Force "$share\Documents" | Out-Null; Set-Content "$share\Documents\old.txt" 'old'; $null = In 'echo still-me > ~/marker2'; $t = Cage upgrade; Ok 'the newest version over this one' ($rc -eq 0 -and (In 'cat ~/marker2') -match 'still-me') $t
+Ok 'says where earlier documents are' ($t -match [regex]::Escape("$share\Documents")) $t; $null = Cage stop
 
 Write-Host "`nRemoving it"
 $t = '' | & $cage uninstall 2>&1 | Out-String; Ok 'it lists what would go, and does nothing without a yes' ($LASTEXITCODE -eq 1 -and $t -match 'deleted for good' -and $t -match 'Recycle Bin' -and $t -match 'Nothing was changed' -and (Test-Path $cage)) $t; $t
