@@ -90,7 +90,7 @@ static class Look {
 }
 
 sealed class MainWindow : Window {
-    List<Finding> all = new List<Finding>(); Facts facts; bool busy, again; string page = "";
+    List<Finding> all = new List<Finding>(); Facts facts; List<string> before = new List<string>(); bool busy, again; string page = "";
     readonly ListBox list = new ListBox(); readonly StackPanel body = new StackPanel { MaxWidth = 860, Margin = new Thickness(28, 0, 28, 28) }; readonly ScrollViewer scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
     readonly TextBlock title = Look.Text("Claude Check", 28, "Text", true), working = Look.Text("Checking...", 13, "Dim"); readonly Button check, copy; readonly DispatcherTimer soon = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
 
@@ -115,7 +115,7 @@ sealed class MainWindow : Window {
             if (Program.Option("--demo") != null) { Take(Tests.Demo()); break; }
             // first what the PC itself says, which is quick, then the answers from outside
             bool first = facts == null; Action<Facts> early = f => { if (first) Dispatcher.BeginInvoke((Action)(() => { if (facts == null) Take(f); })); };
-            try { Take(await Task.Run(() => Gather.All(early))); } catch (Exception e) { working.Text = "This check failed: " + e.Message; busy = false; check.IsEnabled = true; return; }
+            try { Take(await Task.Run(() => { var f = Gather.All(early); if (!Judge.Vpn(f) && f.ClaudeSees.Count > 0) before = f.ClaudeSees.Select(x => x.Address).Distinct().ToList(); else f.Before = before; return f; })); } catch (Exception e) { working.Text = "This check failed: " + e.Message; busy = false; check.IsEnabled = true; return; }
         } while (again);
         busy = false; check.IsEnabled = true; working.Visibility = Visibility.Collapsed;
     }

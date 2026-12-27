@@ -26,7 +26,7 @@ class Finding {
 // ---------- what this PC answers ----------
 class Address { public string Text; public bool Temporary; public override string ToString() { return Text; } }
 class Card {
-    public string Name = "", About = "", Id = "", Mac = "", Suffix = ""; public int Index, Index6; public bool Own, Tunnel, Wifi;
+    public string Name = "", About = "", Id = "", Mac = "", Suffix = ""; public int Index, Index6; public bool Own, Tunnel, Wifi, Six;
     public List<Address> Addresses = new List<Address>(); public List<string> Gateways = new List<string>(), Dns = new List<string>();
     public IEnumerable<string> Real { get { return Own ? Addresses.Select(a => a.Text).Where(a => Answers.IsOwn(a) || Answers.FourInside(a) != null) : Enumerable.Empty<string>(); } }
 }
@@ -40,9 +40,9 @@ class ClaudeFacts {
     public string Mode; public bool SkipsWarning, ProjectTools; public int Chats; public DateTime? OldestChat; public int KeepDays = 30;
 }
 class Facts {
-    // network. Done says that the slower answers from outside are in
+    // network. Done says that the slower answers from outside are in. Before is what this PC was seen as while no VPN was on
     public bool Done; public List<Card> Cards = new List<Card>(); public Card Own, Way; public string Proxy, ProxyScript, CodeProxy;
-    public List<Seen> ClaudeSees = new List<Seen>(), CodeSees = new List<Seen>(), OthersSee = new List<Seen>(); public List<string> Around = new List<string>(), Calls = new List<string>(); public string Six, RouterSays, RouterHardware, NameServer, Opener;
+    public List<Seen> ClaudeSees = new List<Seen>(), CodeSees = new List<Seen>(), OthersSee = new List<Seen>(); public List<string> Around = new List<string>(), Calls = new List<string>(), Before = new List<string>(); public string Six, RouterSays, RouterHardware, NameServer, Opener;
     public bool AsksAllCards, HasWifi; public string NetworkName; public List<string> Networks = new List<string>(), Passwords = new List<string>(), VpnApps = new List<string>(), Roots = new List<string>(), Hosts = new List<string>(); public int Neighbours;
     // person and place
     public string FullName = "", UserName = "", Computer = "", Owner, Git, Work; public bool Picture; public List<string> Accounts = new List<string>(), Games = new List<string>();

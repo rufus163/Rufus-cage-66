@@ -34,7 +34,7 @@ static class Net {
             c.Mac = string.Join(":", n.GetPhysicalAddress().GetAddressBytes().Select(b => b.ToString("x2")));
             foreach (var u in p.UnicastAddresses) c.Addresses.Add(new Address { Text = u.Address.ToString(), Temporary = u.SuffixOrigin == SuffixOrigin.Random && u.Address.AddressFamily == AddressFamily.InterNetworkV6 });
             c.Gateways = p.GatewayAddresses.Select(g => g.Address.ToString()).Where(g => g != "0.0.0.0" && g != "::").ToList(); c.Dns = p.DnsAddresses.Select(d => d.ToString()).Where(d => !d.StartsWith("fec0:")).ToList();
-            c.Wifi = n.NetworkInterfaceType == NetworkInterfaceType.Wireless80211;
+            c.Wifi = n.NetworkInterfaceType == NetworkInterfaceType.Wireless80211; c.Six = n.Supports(NetworkInterfaceComponent.IPv6);
             // a real card has a plug or an antenna. One that Hyper-V puts in front of the real card counts as well: it has the router
             bool real = false; var row = new byte[1352]; BitConverter.GetBytes(c.Index != 0 ? c.Index : c.Index6).CopyTo(row, 8); if (GetIfEntry2(row) == 0) real = (row[1152] & 1) != 0 && (row[1152] & 4) != 0;
             c.Tunnel = !real && LooksLikeTunnel(n.Name, n.Description, (int)n.NetworkInterfaceType);
@@ -55,9 +55,10 @@ static class Net {
     }
 
     static dynamic Manager() { return Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("DCB00C01-570F-4A9B-8D69-199FDBA5723B"))); }      // Windows' own list of networks
+    [ComImport, Guid("DCB00005-570F-4A9B-8D69-199FDBA5723B"), InterfaceType(ComInterfaceType.InterfaceIsDual)] interface IConnection { [return: MarshalAs(UnmanagedType.IDispatch)] object GetNetwork(); bool Internet { get; } bool Connected { get; } int GetConnectivity(); Guid GetConnectionId(); Guid GetAdapterId(); int GetDomainType(); }
     /// The network this PC is in now, but not one that a VPN made. For Wi-Fi, Windows names it after the Wi-Fi
     public static string NetworkName() {
-        var own = new HashSet<Guid>(Cards().Where(c => c.Own && c.Gateways.Count > 0).Select(c => new Guid(c.Id))); foreach (dynamic c in Manager().GetNetworkConnections()) if (own.Contains((Guid)c.GetAdapterId())) return (string)c.GetNetwork().GetName(); return null;
+        var own = new HashSet<Guid>(Cards().Where(c => c.Own && c.Gateways.Count > 0).Select(c => new Guid(c.Id))); foreach (dynamic c in Manager().GetNetworkConnections()) if (own.Contains(((IConnection)c).GetAdapterId())) return (string)c.GetNetwork().GetName(); return null;
     }
     public static List<string> AllNetworks() { var all = new List<string>(); foreach (dynamic n in Manager().GetNetworks(3)) all.Add((string)n.GetName()); return all; }
     /// How many devices nearby this PC has met lately
@@ -226,7 +227,8 @@ static class Net {
     public static List<string> LookedUp() {
         var all = new List<string>(); IntPtr p; if (!DnsGetCacheDataTable(out p)) return all;
         while (p != IntPtr.Zero && all.Count < 5000) { string name = Marshal.PtrToStringUni(Marshal.ReadIntPtr(p, IntPtr.Size)); if (!string.IsNullOrEmpty(name)) all.Add(name.TrimEnd('.').ToLowerInvariant()); p = Marshal.ReadIntPtr(p); }
-        return all.Where(n => n.Contains(".") && !n.EndsWith(".arpa") && !n.EndsWith(".local")).Distinct().OrderBy(n => n).ToList();
+        var self = new[] { "checkip.amazonaws.com", "myip.ipip.net", "whoami.akamai.net", "stun.cloudflare.com", "stun.l.google.com", "stun.miwifi.com" };      // these it looked up itself
+        return all.Where(n => n.Contains(".") && !self.Contains(n) && !n.EndsWith(".arpa") && !n.EndsWith(".local")).Distinct().OrderBy(n => n).ToList();
     }
 
     [DllImport("iphlpapi.dll")] static extern int GetIfEntry2([In, Out] byte[] row);

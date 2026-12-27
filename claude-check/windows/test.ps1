@@ -14,21 +14,21 @@ Step 'As it is'
 $r = Look -full; Write-Host $r; Ok "it took $script:took seconds" ($script:took -lt 45)
 Ok 'nothing went wrong inside' ($r -notmatch '(?m)^\((\w+Exception|\w+):'); Ok "Claude's servers see an address" ($r -match "What Claude's servers see: [0-9a-f.:]+  \(\w\w\)"); Ok 'no VPN, so that is to fix' ((Look) -match "Fix this[\s\S]*What Claude's servers see: no VPN[\s\S]*Might be")
 Ok 'names, numbers, apps and windows are found' ($r -match "Your name on this PC: .*\($env:USERNAME\)" -and $r -match 'Serial numbers: ' -and $r -match 'Apps you have: .*Google Chrome' -and $r -match 'Time zone: ')
-$computer = $env:COMPUTERNAME; $short = Look; $ip = [regex]::Match($r, "servers see: ([0-9.]+)").Groups[1].Value; Ok 'the short report has no address or name in it' ($ip -and -not $short.Contains($ip) -and -not $short.Contains($computer) -and -not ($short -match "\b$env:USERNAME\b"))
+$computer = $env:COMPUTERNAME; $short = Look; $ip = [regex]::Match($r, "servers see: ([0-9.]+)").Groups[1].Value; $disk = Get-CimInstance Win32_DiskDrive | ForEach-Object { "$($_.DeviceID) '$($_.SerialNumber)'" }; Write-Host "disks as Windows says: $disk"; Ok 'the name of the network' ($r -match 'Name of this network: \S'); Ok 'the short report has no address or name in it' ($ip -and -not $short.Contains($ip) -and -not $short.Contains($computer) -and -not ($short -match "\b$env:USERNAME\b"))
 
 Step 'As an ordinary user, as Claude runs'
 Remove-Item C:\out\plain.txt -ErrorAction SilentlyContinue; Set-Content C:\out\plain.cmd "@`"$Exe`" --text --full > C:\out\plain.txt 2>&1`r`n@echo done > C:\out\plain.end"
 runas /trustlevel:0x20000 'cmd /c C:\out\plain.cmd' | Out-Null; foreach ($i in 1..60) { if (Test-Path C:\out\plain.end) { break }; Start-Sleep 1 }; $p = Get-Content C:\out\plain.txt -Raw; Write-Host $p
-Ok 'it works without administrator rights' ($p -match 'Administrator rights: (Windows asks first|not yours)' -and $p -match 'Serial numbers: ' -and $p -match "servers see: [0-9.]+"); Ok 'and nothing went wrong inside' ($p -notmatch '(?m)^\((\w+Exception|\w+):')
+Ok 'it works without administrator rights' ($p -notmatch 'this check runs with them' -and $p -match 'Serial numbers: .*Windows ID' -and $p -match 'Networks you have used: ' -and $p -match "servers see: [0-9.]+"); Ok 'and nothing went wrong inside' ($p -notmatch '(?m)^\((\w+Exception|\w+):')
 
 Step 'A network card that is not the way out'
 $other = Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.InterfaceAlias -ne $card -and $_.IPAddress -notmatch '^(127|169)\.' } | Select-Object -First 1
 Get-NetAdapter -IncludeHidden | Where-Object Status -eq Up | Format-Table Name, InterfaceDescription, HardwareInterface, Virtual, ConnectorPresent | Out-Host; Write-Host "way out: $card, other: $($other.InterfaceAlias) $($other.IPAddress)"
 if ($other) {
   # as if a VPN had taken over the way to 1.1.1.1 and to Claude: only a connection tied to the real card gets there
-  $dead = ($other.IPAddress -replace '\d+$', '222'); New-NetRoute -DestinationPrefix 1.1.1.1/32 -InterfaceAlias $other.InterfaceAlias -NextHop $dead -RouteMetric 1 -PolicyStore ActiveStore | Out-Null
+  $dead = ($other.IPAddress -replace '\d+$', '222'); New-NetNeighbor -InterfaceAlias $other.InterfaceAlias -IPAddress $dead -LinkLayerAddress 02-00-00-00-00-01 -State Permanent | Out-Null; New-NetRoute -DestinationPrefix 1.1.1.1/32 -InterfaceAlias $other.InterfaceAlias -NextHop $dead -RouteMetric 1 -PolicyStore ActiveStore | Out-Null
   Ok 'the ordinary way to 1.1.1.1 is closed' (-not (Test-NetConnection 1.1.1.1 -Port 443 -WarningAction SilentlyContinue).TcpTestSucceeded)
-  $r = Look; Write-Host $r; Ok 'a connection tied to the card gets around it' ($r -match "What Claude's servers see: own address"); Remove-NetRoute -DestinationPrefix 1.1.1.1/32 -Confirm:$false
+  $r = Look; Write-Host $r; Ok 'a connection tied to the card gets around it' ($r -match "What Claude's servers see: own address" -and $r -match 'A VPN is on: on'); Remove-NetRoute -DestinationPrefix 1.1.1.1/32 -Confirm:$false
 }
 
 Step 'A proxy, standing in for a VPN app'
