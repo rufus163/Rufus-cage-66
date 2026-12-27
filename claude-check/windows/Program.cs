@@ -22,16 +22,25 @@ using System.Threading.Tasks;
 static class Gather {
     /// Everything at once. What the PC itself says comes early, the answers from outside at the end
     public static Facts All(Action<Facts> early) {
-        ThreadPool.SetMinThreads(48, 48); var f = new Facts(); var netFacts = Task.Run(() => Quiet(() => Cards(f))); var claude = Task.Run(() => { f.Claude = Pc.Try(ClaudeHere.Look); });
-        var local = new[] { netFacts, claude }.Concat(new Action[] { () => Pc.Person(f), () => Pc.Place(f), () => Pc.Private(f), () => Pc.Doing(f), () => Pc.Machine(f), () => Pc.Networks(f), () => { f.Roots = Net.ExtraRoots(); }, () => Around(f) }.Select(a => Task.Run(() => Quiet(a)))).ToArray();
-        var outside = netFacts.ContinueWith(t => { claude.Wait(); return Outside(f); });
-        // no part may hold up the rest for ever: whatever is not in by then is left out
-        Task.WaitAll(local, 15000); Quiet(() => Pc.Asks(f, f.Claude == null ? null : f.Claude.Folder)); if (early != null) early(f);
-        var said = outside.Unwrap(); f = Copy(f); if (said.Wait(35000)) said.Result(f); f.Done = true; return f;
+        ThreadPool.SetMinThreads(48, 48); var f = new Facts(); var parts = new List<KeyValuePair<Group, Task<bool>>>();
+        Func<Group, Task<bool>, Task<bool>> part = (g, t) => { parts.Add(new KeyValuePair<Group, Task<bool>>(g, t)); return t; }; Func<Group, Action, Task<bool>> now = (g, a) => part(g, Task.Run(() => Quiet(g, a)));
+        var net = now(Group.Address, () => Cards(f)); var claude = now(Group.Claude, () => { f.Claude = ClaudeHere.Look(); }); now(Group.Claude, () => { f.Roots = Net.ExtraRoots(); }); now(Group.Network, () => Pc.Networks(f)); now(Group.Network, () => Around(f));
+        now(Group.Person, () => Pc.Person(f)); now(Group.Place, () => Pc.Place(f)); now(Group.Files, () => Pc.Private(f)); now(Group.Doing, () => Pc.Doing(f)); now(Group.Pc, () => Pc.Machine(f));
+        part(Group.Asks, claude.ContinueWith(t => Quiet(Group.Asks, () => Pc.Asks(f, f.Claude == null ? null : f.Claude.Folder)))); var local = parts.Select(p => (Task)p.Value).ToArray();
+        var outside = net.ContinueWith(t => { claude.Wait(20000); return Outside(f); }).Unwrap();
+        // the window gets the early facts only when nothing writes to them any more
+        if (Task.WaitAll(local, 15000) && early != null) { f.Missed = Missed(parts); early(Copy(f)); }
+        // no part may hold up the rest for ever. Whatever is not in by then is named as missing, or it would look as if it were safe
+        bool said = Pc.Try(() => outside.Wait(45000)); Task.WaitAll(local, 5000); f.Missed = Missed(parts); if (!said && !f.Missed.Contains(Group.Address)) f.Missed.Add(Group.Address); f = Copy(f); if (said) outside.Result(f); f.Done = true; return f;
     }
-    // the window may be drawing the early facts while the late ones come in, so those go into a copy
+    static List<Group> Missed(List<KeyValuePair<Group, Task<bool>>> parts) { return parts.Where(p => p.Value.Status != TaskStatus.RanToCompletion || !p.Value.Result).Select(p => p.Key).Distinct().ToList(); }
     static Facts Copy(Facts f) { return (Facts)typeof(object).GetMethod("MemberwiseClone", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(f, null); }
-    static void Quiet(Action a) { try { a(); } catch (Exception e) { if (Program.Option("--full") != null) Console.Error.WriteLine("(" + e.GetType().Name + ": " + e.Message + " " + (e.StackTrace ?? "").Split('\n')[0].Trim() + ")"); } }
+    /// Whether it worked. With --full it also says what went wrong, and what took long
+    static bool Quiet(Group g, Action a) {
+        var t = System.Diagnostics.Stopwatch.StartNew(); bool well = false, tell = Program.Option("--full") != null;
+        try { a(); well = true; } catch (Exception e) { if (tell) Console.Error.WriteLine("(" + e.GetType().Name + ": " + e.Message + " " + (e.StackTrace ?? "").Split('\n')[0].Trim() + ")"); }
+        if (tell && t.ElapsedMilliseconds > 3000) Console.Error.WriteLine("[slow] " + g.Title + ", " + t.ElapsedMilliseconds + " ms"); return well;
+    }
 
     static void Cards(Facts f) {
         f.Cards = Net.Cards(); int way = Net.Way("1.1.1.1"); f.Way = f.Cards.FirstOrDefault(c => c.Index == way);

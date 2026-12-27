@@ -19,7 +19,7 @@ class Step { public string Name, Open, Copy; }
 class Finding {
     public Group Group; public Level Level; public string Title, Value, Why, Fix;
     public string Short;                                    // for the report, without what is private
-    public List<string> Tags = new List<string>(); public Step[] Steps = new Step[0]; public bool Repeated;      // the same is in another group, so it counts once
+    public List<string> Tags = new List<string>(); public Step[] Steps = new Step[0]; public bool Repeated, Missing;      // the same is in another group, so it counts once
     public string Id { get { return Group.Id + "/" + Title + "/" + Value; } }
 }
 
@@ -40,8 +40,8 @@ class ClaudeFacts {
     public string Mode; public bool SkipsWarning, ProjectTools; public int Chats; public DateTime? OldestChat; public int KeepDays = 30;
 }
 class Facts {
-    // network. Done says that the slower answers from outside are in. Before is what this PC was seen as while no VPN was on
-    public bool Done; public List<Card> Cards = new List<Card>(); public Card Own, Way; public string Proxy, ProxyScript, CodeProxy;
+    // network. Done says that the slower answers from outside are in, Missed which groups are not complete. Before is what this PC was seen as while no VPN was on
+    public bool Done; public List<Group> Missed = new List<Group>(); public List<Card> Cards = new List<Card>(); public Card Own, Way; public string Proxy, ProxyScript, CodeProxy;
     public List<Seen> ClaudeSees = new List<Seen>(), CodeSees = new List<Seen>(), OthersSee = new List<Seen>(); public List<string> Around = new List<string>(), Calls = new List<string>(), Before = new List<string>(); public string Six, RouterSays, RouterHardware, NameServer, Opener;
     public bool AsksAllCards, HasWifi; public string NetworkName; public List<string> Networks = new List<string>(), Passwords = new List<string>(), VpnApps = new List<string>(), Roots = new List<string>(), Hosts = new List<string>(); public int Neighbours;
     // person and place
@@ -62,7 +62,7 @@ static class Report {
     public static string LevelName(Level l) { return l == Level.Real ? "Fix this" : l == Level.Hint ? "Might be a risk" : "Not a risk"; }
     public static string Verdict(List<Finding> all, bool done = true) {
         var red = all.Where(f => f.Level == Level.Real && !f.Repeated).ToList(); bool address = red.All(f => f.Group == Group.Address);
-        if (red.Count == 0) return done ? "Nothing gives away your real address" : "Checking your connection...";
+        if (red.Count == 0 && done && all.Any(f => f.Missing)) return "Not everything could be looked at"; if (red.Count == 0) return done ? "Nothing gives away your real address" : "Checking your connection...";
         if (red.Count == 1) return address ? "One thing gives away your real address" : "One thing to fix"; return red.Count + (address ? " things give away your real address" : " things to fix");
     }
     /// With full, everything as it is; otherwise nothing private: no addresses, names or serial numbers, and not what you called your network cards

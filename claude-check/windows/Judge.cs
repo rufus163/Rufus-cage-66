@@ -14,6 +14,7 @@ static class Judge {
     static readonly string[] Services = { "claude.ai", "claude.com", "api.anthropic.com" };
 
     public static string Reach(Facts f) {
+        if (f.Missed.Contains(Group.Claude)) return "The Claude app could not be looked at this time. Any ordinary Windows app can read all of this without asking you.";
         if (f.Claude == null || !f.Claude.App) return "The Claude app was not found here. Any ordinary Windows app can read all of this without asking you.";
         return f.Claude.Boxed ? "The Claude app runs in a sandbox of Windows, so it can read less than this." : "The Claude app can read all of this without asking you, like any ordinary Windows app.";
     }
@@ -130,7 +131,7 @@ static class Judge {
         if (f.Neighbours > 1) add(Level.Fine, "Other devices at home", Some(f.Neighbours, "device", "devices"), "Any app can see which devices are in your network. That says little about you, but helps to recognise your home.", f.Neighbours.ToString());
 
         // ---------- Claude ----------
-        g = Group.Claude; var k = f.Claude; if (k == null || !k.App && !k.Code) add(Level.Fine, "Claude", "not found", "Neither the Claude app nor Claude Code was found. Any ordinary Windows app can read what is shown here.", "not found"); else ClaudeItself(f, k, tunnel, vpn, card, add, tags);
+        g = Group.Claude; var k = f.Claude; if (k == null || !k.App && !k.Code) add(Level.Fine, "Claude", "not found", "Neither the Claude app nor Claude Code was found. Any ordinary Windows app can read what is shown here.", "not found"); ClaudeItself(f, k ?? new ClaudeFacts(), tunnel, vpn, card, add, tags);
 
         // ---------- keys and files ----------
         g = Group.Files;
@@ -198,6 +199,11 @@ static class Judge {
         if (f.Advertising != null) { var x = add(Level.Hint, "Advertising ID", f.Advertising, "A number Windows gives to apps so that they can recognise you across apps.", "on"); x.Fix = "Turn off \"Let apps show me personalized ads by using my advertising ID\"."; x.Steps = new[] { Page("Open Settings", "ms-settings:privacy-general") }; } else add(Level.Fine, "Advertising ID", "off", "Windows gives apps no number to recognise you by.", "off");
         add(Level.Fine, "Model", f.Model + (f.Screens.Count == 0 ? "" : "\n" + Lines(f.Screens)), "Parts, memory and screens. Together they help to recognise a PC, but do not say whose it is.", "readable"); add(Level.Fine, "System", f.System, "The same as on very many other PCs.", f.System.Split(new[] { ", installed" }, StringSplitOptions.None)[0]);
         if (f.Drives.Count > 0) tags(Level.Fine, "Drives", f.Drives, "Names you gave them, and those of your network.", Some(f.Drives.Count, "drive", "drives"));
+        // where a part is missing, nothing may look safe
+        foreach (var m in f.Missed) {
+            all.RemoveAll(x => x.Level == Level.Fine && (x.Group == m || m == Group.Address && x.Group == Group.Cards)); g = m; var gap = add(Level.Hint, "Not complete: " + m.Title, "part of this could not be looked at", "It took too long or went wrong, so something may be missing here.", "part of it is missing"); gap.Missing = true; gap.Fix = "Choose Check Again.";
+            all.Remove(gap); all.Insert(Math.Max(0, all.FindIndex(x => x.Group == m)), gap);
+        }
         return all;
     }
     static string Plain(Card c) { return c.Wifi ? "Wi-Fi" : c.Tunnel ? "VPN" : c.Own ? "Ethernet" : "virtual card"; }      // people may give a card a name of their own

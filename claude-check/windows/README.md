@@ -26,7 +26,7 @@ If you got the finished `Claude Check.exe` instead, Windows says that it does no
 
 **Red** means fix this: it gives your real address away, or Claude is not as it should be. **Orange** might be a risk. **Green** is not one. Where something can be done, the card says what, with a button that opens the right page of Settings or copies a command, and one that undoes it.
 
-It looks again by itself when your network or VPN changes. **Copy Report** leaves out your addresses, names and serial numbers.
+If a part could not be looked at, it says so instead of calling it safe. It looks again by itself when your network or VPN changes. **Copy Report** leaves out your addresses, names and serial numbers.
 
 ## What it does and does not do
 

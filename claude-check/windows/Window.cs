@@ -125,7 +125,7 @@ sealed class MainWindow : Window {
 
     void Side() {
         bool focus = list.IsKeyboardFocusWithin; list.Items.Clear(); var worst = all.Count == 0 ? (Level?)null : all.Min(f => f.Level);
-        Item("", worst == Level.Real ? "\uEA39" : "\uE83D", all.Count == 0 || facts != null && !facts.Done && worst != Level.Real ? "Grey" : worst == Level.Real ? "Real" : "Fine", "Summary", all.Count == 0 ? "Checking..." : Report.Verdict(all, facts.Done));
+        Item("", worst == Level.Real ? "\uEA39" : "\uE83D", all.Count == 0 || facts != null && (!facts.Done || facts.Missed.Count > 0) && worst != Level.Real ? "Grey" : worst == Level.Real ? "Real" : "Fine", "Summary", all.Count == 0 ? "Checking..." : Report.Verdict(all, facts.Done));
         list.Items.Add(new ListBoxItem { IsEnabled = false, Focusable = false, Content = Look.Text("What an app can see without asking", 12, "Dim", true) });
         foreach (var g in Group.All) { var of = Of(g); Item(g.Id, g.Icon, of.Count == 0 ? "Grey" : of[0].Level.ToString(), g.Title, g.About); }
         if (focus && list.SelectedItem != null) ((ListBoxItem)list.SelectedItem).Focus();
@@ -144,7 +144,7 @@ sealed class MainWindow : Window {
     static T Gap<T>(T e, double above, double below) where T : FrameworkElement { e.Margin = new Thickness(0, above, 0, below); return e; }
     void Summary() {
         if (all.Count == 0) { body.Children.Add(Gap(Look.Text("Looking at what this PC tells its apps...", 14, "Dim"), 60, 0)); return; }
-        var red = all.Where(f => f.Level == Level.Real && !f.Repeated).ToList(); string colour = red.Count > 0 ? "Real" : facts.Done ? "Fine" : "Grey";
+        var red = all.Where(f => f.Level == Level.Real && !f.Repeated).ToList(); string colour = red.Count > 0 ? "Real" : facts.Done && facts.Missed.Count == 0 ? "Fine" : "Grey";
         var top = new DockPanel(); var tile = Look.Tile(red.Count > 0 ? "\uEA39" : "\uE83D", colour, 52); tile.Margin = new Thickness(0, 0, 16, 0); top.Children.Add(tile); var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         var verdict = Look.Text(Report.Verdict(all, facts.Done), 20, "Text", true); AutomationProperties.SetLiveSetting(verdict, AutomationLiveSetting.Polite); words.Children.Add(verdict); words.Children.Add(Look.Text(Judge.Reach(facts), 14, "Dim")); top.Children.Add(words); body.Children.Add(Gap(top, 2, 18));
         foreach (var f in red) body.Children.Add(CardOf(f));
