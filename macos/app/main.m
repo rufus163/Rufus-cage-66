@@ -528,7 +528,7 @@ static BOOL codeInTerminal(void) {
     if (r == NSAlertFirstButtonReturn) return NSTerminateNow; if (r != NSAlertSecondButtonReturn) return NSTerminateCancel;
   }
   self.keep = YES; [c.window makeKeyAndOrderFront:nil]; c.busy = YES; [c drop]; [c.lock stop]; [c.bridge stop]; [c reveal:NO]; [c closed]; [c.home working:@"Stopping\u2026"];
-  [c run:@[ @"stop" ] text:nil done:^(int status, NSString *out) { [NSApp replyToApplicationShouldTerminate:YES]; }]; return NSTerminateLater;
+  [c run:@[ @"stop" ] text:nil done:^(int status, NSString *out) { [c.files stop]; [NSApp replyToApplicationShouldTerminate:YES]; }]; return NSTerminateLater;
 }
 - (void)applicationWillTerminate:(NSNotification *)n { for (Cage *c in self.cages.allValues) if (!c.leaving) [c.files leave]; }      // programs in the cage may be at work in your files
 - (void)quitKeeping:(id)s { self.keep = YES; [NSApp terminate:nil]; }
@@ -538,7 +538,7 @@ static BOOL codeInTerminal(void) {
 - (void)stopAndQuit:(id)s {
   Cage *c = [self front]; if (!c) { [NSApp terminate:nil]; return; }
   if (c.busy) return; c.busy = YES; [c drop]; [c reveal:NO]; [c.home working:@"Stopping\u2026"];
-  [c run:@[ @"stop" ] text:nil done:^(int status, NSString *out) { [NSApp terminate:nil]; }];
+  [c run:@[ @"stop" ] text:nil done:^(int status, NSString *out) { [c.files stop]; [NSApp terminate:nil]; }];
 }
 - (NSMenu *)applicationDockMenu:(NSApplication *)a {
   NSMenu *m = [NSMenu new]; NSMenuItem *i = [m addItemWithTitle:@"Show Shared Folder in Finder" action:@selector(forward:) keyEquivalent:@""];

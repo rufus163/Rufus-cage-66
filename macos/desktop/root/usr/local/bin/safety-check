@@ -121,7 +121,7 @@ def c_folders():
     for line in read("/proc/self/mountinfo", 1 << 20).splitlines():
         a, b = line.split(" - ", 1); root, point = a.split()[3:5]; kind = b.split()[0]
         names |= set(re.findall(r"/Users/([^/ ]+)", root + " " + point)) - {"Shared"}
-        if point == "/home/me" and kind == "fuse" and os.environ.get("CAGE_FILES") == "1": filtered = True; continue
+        if point in ("/home/me", "/workspace/Desktop") and kind == "fuse" and os.environ.get("CAGE_FILES") == "1": filtered = True; continue
         if point not in usual and kind in ("ext4", "xfs", "btrfs", "virtiofs", "9p", "nfs", "nfs4", "cifs", "fuse", "fakeowner", "overlay", "vfat", "apfs"): extra.append(point)
     if extra: yield "bad", f"A folder from outside is visible that should not be: {extra[0]}"
     elif filtered:
