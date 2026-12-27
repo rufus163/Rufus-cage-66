@@ -25,7 +25,11 @@ func test() -> Bool {
     var f = demo; f.cards.removeAll { $0.card == "en0" && $0.address.hasPrefix("2001") }; f.around = nil
     expect("VPN on and nothing leaks", real(f).isEmpty && verdict(findings(f)) == "Nothing gives away your real connection")
     f.cards.append(CardAddress(card: "utun4", address: "2001:db8:9::1")); expect("a public address from the VPN is not yours", real(f).isEmpty)
-    f = demo; f.seen = Seen(address: "198.51.100.24", country: "DE"); expect("no VPN", real(f) == ["What Claude's servers see", "Public IPv6 address"])
+    f = demo; f.seen = Seen(address: "198.51.100.24", country: "DE"); expect("VPN on, but Claude goes around it", real(f) == ["What Claude's servers see", "Public IPv6 address"])
+    func off(_ f: Facts) -> Facts { var f = f; f.tunnels = []; f.proxy = nil; f.cards.removeAll { $0.card == "utun4" }; return f }
+    f = off(f); expect("no VPN", real(f) == ["What Claude's servers see", "Public IPv6 address"])
+    f.seen = Seen(address: "198.51.100.77", country: "DE"); expect("no VPN, and a provider with several addresses", real(f) == ["What Claude's servers see", "Public IPv6 address"] && !findings(f).contains { $0.title.contains("around") })
+    f.cards.append(CardAddress(card: "utun4", address: "198.18.0.1")); expect("a VPN that only shows by its tunnel", real(f).contains("Your address around the VPN"))
     f = demo; f.seen = Seen(address: "2001:db8:10:20:1a2b:3c4d:5e6f:7081", country: "DE"); f.around = nil; expect("IPv6 slips past the VPN", real(f) == ["What Claude's servers see", "Public IPv6 address"])
     f = demo; f.seen = nil; f.around = nil; f.card = nil; expect("offline", real(f) == ["Public IPv6 address"])
     f = demo; f.dns = ["203.0.113.53"]; expect("a provider's name server", findings(f).contains { $0.title == "Name servers" && $0.level == .hint })

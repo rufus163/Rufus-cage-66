@@ -85,6 +85,7 @@ func isPublic(_ address: String) -> Bool {
     }
 }
 func isTunnel(_ card: String) -> Bool { ["utun", "tun", "tap", "ppp", "ipsec"].contains { card.hasPrefix($0) } }
+func order(_ card: String) -> Int { card.hasPrefix("en") ? 0 : isTunnel(card) ? 1 : 2 }
 func meaning(_ a: CardAddress) -> String {
     let near = a.address.lowercased().hasPrefix("fe80")
     if a.card.hasPrefix("lo") { return "Your Mac talking to itself. The same on every Mac." }
@@ -254,8 +255,11 @@ func findings(_ f: Facts) -> [Finding] {
     }
     // internet address
     let own = f.cards.filter { isPublic($0.address) && !isTunnel($0.card) }, six = own.filter(\.six), four = own.filter { !$0.six }
+    let vpn = !f.tunnels.isEmpty || f.proxy != nil || f.cards.contains { isTunnel($0.card) && !$0.address.lowercased().hasPrefix("fe80") }
     if let seen = f.seen {
-        if seen.address == f.around || own.contains(where: { $0.address == seen.address }) {
+        if !vpn {      // compared with nothing, as a provider can have several addresses for one home
+            add(.connection, .real, "What Claude's servers see", "\(seen.address)  (\(seen.country))", "No VPN is on here, so this is your own address, unless your router has a VPN.", short: "no VPN, \(seen.country)")
+        } else if seen.address == f.around || own.contains(where: { $0.address == seen.address }) {
             add(.connection, .real, "What Claude's servers see", "\(seen.address)  (\(seen.country))", "This is your own address, not a VPN's.", short: "own address, \(seen.country)")
         } else {
             add(.connection, .fine, "What Claude's servers see", "\(seen.address)  (\(seen.country))",
@@ -268,7 +272,8 @@ func findings(_ f: Facts) -> [Finding] {
             "Yours alone, and any app can read it, VPN or not. It names your internet provider and roughly where you live.", short: "\(six.count) on \(Set(six.map(\.card)).sorted().joined(separator: ", "))")
     }
     if !four.isEmpty { add(.connection, .real, "Public IPv4 address", four.map { "\($0.address)  (\($0.card))" }.joined(separator: "\n"), "This Mac is on the internet without a router in between, and any app can read its address.", short: "\(four.count)") }
-    if let around = f.around, around != f.seen?.address {
+    if !vpn { }      // nothing to go around
+    else if let around = f.around, around != f.seen?.address {
         add(.connection, .real, "Your address around the VPN", around,
             "An app can tie a connection to your \(f.wifiCard ? "Wi-Fi" : "network") card, \(f.card ?? "?"). It then skips the VPN and learns your real address. A website cannot do this, and an app has to do it on purpose.", short: "reachable over \(f.card ?? "?")")
     } else if f.around == nil, f.card != nil {
@@ -286,7 +291,7 @@ func findings(_ f: Facts) -> [Finding] {
     if let name = f.wifiName { add(.network, .hint, "Wi-Fi name", name, "Wi-Fi names are listed on public maps, so a name can be looked up to find a home.", short: "readable") }
     else if f.hasWifi { add(.network, .fine, "Wi-Fi name", "hidden by macOS", "Apps only get it if you allow them your location.", short: "hidden") }
     if let country = f.wifiCountry, !country.isEmpty { add(.network, .hint, "Wi-Fi country", country, "The country your Wi-Fi is set to, which it takes from the routers around you.", short: country) }
-    for a in f.cards.filter({ !own.contains($0) }).sorted(by: { (isTunnel($0.card) ? 1 : 0, $0.card) < (isTunnel($1.card) ? 1 : 0, $1.card) }) { add(.network, .fine, "\(a.card) \(a.six ? "IPv6" : "IPv4")", a.address, meaning(a), short: "") }
+    for a in f.cards.filter({ !own.contains($0) }).sorted(by: { (order($0.card), $0.card) < (order($1.card), $1.card) }) { add(.network, .fine, "\(a.card) \(a.six ? "IPv6" : "IPv4")", a.address, meaning(a), short: "") }
     // language and region
     add(.place, .hint, "Time zone", f.zone, "Follows where your Mac is, unless you set it by hand. Websites get it too.", short: f.zone)
     add(.place, .hint, "Region", f.region, "From System Settings > General > Language & Region.", short: f.region)
