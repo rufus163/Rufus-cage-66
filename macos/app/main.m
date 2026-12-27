@@ -128,10 +128,10 @@ static BOOL answering(int port) {
       if (d[@"gate"]) end = d; else if (d[@"note"]) { [self.home checking]; [self.home note:text(d[@"note"])]; } else [self.home add:d];
     }
   } done:^(int status, NSString *out) {
-    self.checking = NO; NSString *g = text(end[@"gate"]); BOOL was = self.unlocked; self.unlocked = status == 0 && [g isEqual:@"open"]; self.asked = [g isEqual:@"ask"] ? text(end[@"net"]) : nil;
+    self.checking = NO; NSString *g = text(end[@"gate"]); BOOL was = self.unlocked; self.unlocked = status == 0 && [g isEqual:@"open"]; self.asked = !self.unlocked && text(end[@"net"]).length ? text(end[@"net"]) : nil;
     if (self.unlocked) { self.last = end; self.offline = self.resting = NO; [self.home open:end]; [self.lock start]; [self.bridge start]; if (!self.web) [self load]; [self opened]; [self reveal:self.wanted]; return; }
     [self reveal:NO]; if (was) [self closed];
-    if (self.asked) [self.home ask:end]; else if (end) { [self.home locked:end]; self.offline = [text(end[@"why"]) isEqual:@"offline"]; if (self.offline) [self again]; } else [self tell:@"The check could not run" info:out];
+    if ([g isEqual:@"ask"]) [self.home ask:end]; else if (end) { [self.home locked:end]; self.offline = [text(end[@"why"]) isEqual:@"offline"]; if (self.offline) [self again]; } else [self tell:@"The check could not run" info:out];
   }];
 }
 - (void)again {      // your VPN did not answer: look now and then whether it is back, as long as the window is there

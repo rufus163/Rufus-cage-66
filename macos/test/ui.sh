@@ -69,6 +69,7 @@ desktop() {
 P=ClaudeCage; echo open > $D/gate; : > $D/heard; open "$apps/Claude Cage.app"; ok "Claude Cage: ready page" 'soon "shown \"Claude Cage is ready\""'; shot 20-desktop-ready
 ok "folders are looked after here too" 'soon "pgrep -f \"cage-sync.*serve\""'
 press "Open Desktop"; shot 21-desktop 1.5; menu Desktop "Safety Page"; ok "back to the page" 'soon "shown \"Claude Cage is ready\""'; echo own > $D/gate; menu Desktop "Check Again"; ok "locked again" 'soon "shown Locked"'; shot 22-desktop-locked
+press "But That Is My VPN"; ok "a wrong no can be put right" 'soon "shown \"Claude Cage is ready\""'
 n=$(grep -c '^stop' $D/calls); key q "command down"; ok "quitting" 'soon "! pgrep -x ClaudeCage"'; ok "leaves the desktop running" "[ $n = \$(grep -c '^stop' $D/calls) ]"
 }
 native; desktop; kill $web; echo; echo "--- what the app said to the cage"; cut -c1-200 $D/heard; echo "--- commands"; uniq -c $D/calls; ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i claude && { bad=1; cat ~/Library/Logs/DiagnosticReports/ClaudeCage* | head -c 6000; }
