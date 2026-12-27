@@ -269,7 +269,7 @@ func claudeApp() -> ClaudeApp? {
     if let git = gitIdentity() { add(.hint, "Name and e-mail in Git", git, "From .gitconfig in your home folder.", short: "readable") }
     let computer = SCDynamicStoreCopyComputerName(nil, nil) as String? ?? sysctl("kern.hostname") ?? "?"
     add(.fine, "Name of the Mac", computer, "Only says something if your own name is in it.", short: "readable")
-    let private_: [(String, String)] = [("SSH keys", ".ssh"), ("AWS login", ".aws/credentials"), ("GitHub login", ".config/gh/hosts.yml"), ("Terminal history", ".zsh_history"), ("Terminal history (bash)", ".bash_history"),
+    let private_: [(String, String)] = [("SSH folder", ".ssh"), ("AWS login", ".aws/credentials"), ("GitHub login", ".config/gh/hosts.yml"), ("Terminal history", ".zsh_history"), ("Terminal history (bash)", ".bash_history"),
         ("Chrome history", "Library/Application Support/Google/Chrome/Default/History"), ("Edge history", "Library/Application Support/Microsoft Edge/Default/History"),
         ("Brave history", "Library/Application Support/BraveSoftware/Brave-Browser/Default/History"), ("Firefox profiles", "Library/Application Support/Firefox/Profiles")]
     let open = private_.filter { access(home + "/" + $0.1, R_OK) == 0 }.map(\.0)      // looks whether they could be opened, and does not open them
