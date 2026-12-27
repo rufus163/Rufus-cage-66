@@ -1,9 +1,8 @@
 #!/usr/bin/python3 -I
 """Between the cage and the window on the Mac, which starts this with `docker exec -i` and talks to it in lines of JSON.
 
-  bridge app       for Claude Cage Native: no panel, Claude fills the picture, notifications go to the Mac
-  bridge desktop   for Claude Cage: only says which window is in front
-  bridge dialogs   started by the desktop itself when no window on the Mac is there to answer file dialogs: shows them in here
+  bridge app       Claude fills the picture; file dialogs, notifications and "show in folder" go to the Mac
+  bridge dialogs   started by the session itself when no window on the Mac is there to answer file dialogs: cancels them
 
 It asks for nothing the Mac would do by itself. A file dialog is answered by you, in the Mac's own dialog; "show in folder"
 only opens Finder; a notification only shows text.
@@ -14,8 +13,7 @@ gi.require_version("Gio", "2.0"); from gi.repository import Gio, GLib
 
 LIB, RUN = "/usr/local/lib/cage/", "/config/.XDG"
 os.environ.setdefault("XDG_RUNTIME_DIR", RUN); os.environ.setdefault("DBUS_SESSION_BUS_ADDRESS", f"unix:path={RUN}/bus"); os.environ.setdefault("WAYLAND_DISPLAY", "wayland-0")
-MODE = f"{RUN}/cage-app"          # while this is there, the panel stays away (see finish-image)
-CHOOSER, NAME, GTK, WHERE = "org.freedesktop.impl.portal.FileChooser", "org.freedesktop.impl.portal.desktop.cage", "org.freedesktop.impl.portal.desktop.gtk", "/org/freedesktop/portal/desktop"
+CHOOSER, NAME, WHERE = "org.freedesktop.impl.portal.FileChooser", "org.freedesktop.impl.portal.desktop.cage", "/org/freedesktop/portal/desktop"
 call = lambda n: f'<method name="{n}"><arg type="o" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="a{{sv}}" direction="in"/><arg type="u" direction="out"/><arg type="a{{sv}}" direction="out"/></method>'
 XML = f'''<node><interface name="{CHOOSER}">{call("OpenFile")}{call("SaveFile")}{call("SaveFiles")}</interface>
 <interface name="org.freedesktop.Notifications">
@@ -26,7 +24,7 @@ XML = f'''<node><interface name="{CHOOSER}">{call("OpenFile")}{call("SaveFile")}
 <interface name="org.freedesktop.FileManager1">
 <method name="ShowItems"><arg type="as" direction="in"/><arg type="s" direction="in"/></method><method name="ShowFolders"><arg type="as" direction="in"/><arg type="s" direction="in"/></method><method name="ShowItemProperties"><arg type="as" direction="in"/><arg type="s" direction="in"/></method></interface></node>'''
 info, loop, bus = Gio.DBusNodeInfo.new_for_xml(XML), GLib.MainLoop(), None
-mode = sys.argv[1] if len(sys.argv) > 1 else "desktop"
+mode = sys.argv[1] if len(sys.argv) > 1 else "app"
 MINE = ("/workspace/", "/home/me/")      # what of the Mac there is in here: the shared folder, and your files by way of app/files.c
 
 def tell(**what):
@@ -39,7 +37,7 @@ def path_of(uri): return urllib.parse.unquote(urllib.parse.urlparse(uri).path) i
 asked, count = {}, 0
 def chooser(conn, sender, path, iface, method, args, inv):
     global count
-    if mode == "dialogs": pass_on(method, args, inv); return
+    if mode == "dialogs": inv.return_value(GLib.Variant("(ua{sv})", (1, {}))); return
     handle, _, _, title, opt = args.unpack(); count += 1; asked[count] = inv; text = lambda b: bytes(b).rstrip(b"\0").decode(errors="replace")
     kinds = [{"name": n, "match": [m for k, m in rules]} for n, rules in opt.get("filters", [])]
     names = [text(f) for f in opt["files"]] if "files" in opt else [opt["current_name"]] if opt.get("current_name") else [os.path.basename(text(opt["current_file"]))] if opt.get("current_file") else []
@@ -51,11 +49,6 @@ def answered(n, paths):
     for p in ok:      # a place to save to is there before the program looks: not every one makes it by itself
         if p.startswith("/workspace/Outbox/"): os.makedirs(os.path.dirname(p), exist_ok=True)
     inv.return_value(GLib.Variant("(ua{sv})", (0, {"uris": GLib.Variant("as", ["file://" + urllib.parse.quote(p) for p in ok])}) if ok else (1, {})))
-def pass_on(method, args, inv):       # to the ordinary Linux dialog
-    def done(b, r):
-        try: inv.return_value(b.call_finish(r))
-        except GLib.Error: inv.return_value(GLib.Variant("(ua{sv})", (2, {})))
-    bus.call(GTK, WHERE, CHOOSER, method, args, None, 0, GLib.MAXINT32, None, done)
 
 # ---------- notifications, and "show in folder" ----------
 note = 0
@@ -91,7 +84,7 @@ def report():
     global said
     if not desk: return False
     now = [{"id": i, "app": w["app"], "title": w["title"], "front": "active" in w["state"]} for i, w in desk.windows.items() if w["app"] or w["title"]]
-    if mode == "app": arrange()
+    arrange()
     if now != said: said = now; tell(windows=now)
     return False
 def arrange():     # Claude has no frame of its own, everything else fills the picture with one
@@ -123,21 +116,15 @@ def heard(fd, why):
     return True
 rest = b""
 
-def panel(away):
-    if away: open(MODE, "w").close(); subprocess.run(["selkies-desktop", "--quit"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env={**os.environ, "PATH": "/usr/bin:/bin:/opt/selkies/bin"})
-    elif os.path.exists(MODE): os.unlink(MODE); subprocess.run(["pkill", "-xf", "sleep 2147483"])      # the panel comes back
-
 def main():
     global bus
     bus = Gio.bus_get_sync(Gio.BusType.SESSION); bus.register_object(WHERE, info.interfaces[0], chooser)
     for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP): GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, s, loop.quit)
     if mode == "dialogs": own(NAME); loop.run(); return
     GLib.io_add_watch(0, GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP, heard); windows()
-    if mode == "app":
-        panel(True); own(NAME)
-        bus.register_object("/org/freedesktop/Notifications", info.interfaces[1], notifications); bus.register_object("/org/freedesktop/FileManager1", info.interfaces[2], files)
-        own("org.freedesktop.Notifications"); own("org.freedesktop.FileManager1")
+    own(NAME)
+    bus.register_object("/org/freedesktop/Notifications", info.interfaces[1], notifications); bus.register_object("/org/freedesktop/FileManager1", info.interfaces[2], files)
+    own("org.freedesktop.Notifications"); own("org.freedesktop.FileManager1")
     tell(ready=mode); loop.run()
     for n in list(asked): answered(n, None)
-    if mode == "app": panel(False)
 main()

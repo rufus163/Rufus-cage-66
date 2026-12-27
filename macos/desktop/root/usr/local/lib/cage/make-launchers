@@ -1,6 +1,6 @@
 #!/bin/bash
 # Menu entries. /usr/local comes before /usr, so these win over the packages' own entries and survive updates.
-A=/usr/local/share/applications
+A=/usr/local/share/applications; mkdir -p "$A"
 for name in claude-desktop google-chrome google-chrome-stable chromium; do
   if [ -x "/usr/bin/$name" ]; then ln -sfn /usr/local/lib/cage/run-app "/usr/local/bin/$name"; else rm -f "/usr/local/bin/$name"; fi
 done

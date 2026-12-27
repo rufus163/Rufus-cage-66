@@ -2,11 +2,10 @@
 """Safety check. Runs inside the cage: tries to get out of it, and shows what programs and websites learn about you.
 
   safety-check            here in the terminal; exits 1 if something is wrong
-  safety-check --window   in a window, with what websites see through your own Chrome as well (in the menu: Safety Check)
 Before anything may go online, `claudecage` on the Mac sends in its own copy of this file and runs it with --gate, and once
 unlocked with --after. What it finds decides whether the lock opens; see cmd_gate there.
 """
-import ctypes, fcntl, glob, http.server, json, os, pwd, re, secrets, shutil, socket, stat, struct, subprocess, sys, tempfile, threading, time
+import ctypes, fcntl, glob, json, os, pwd, re, shutil, socket, stat, struct, subprocess, sys, tempfile, threading, time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -116,12 +115,12 @@ def c_radio():
     if glob.glob("/sys/class/net/*/wireless") + glob.glob("/sys/class/bluetooth/hci*") + glob.glob("/dev/video*"): yield "bad", "A Wi-Fi, Bluetooth or camera device is visible"
     else: yield "ok", "No Wi-Fi or Bluetooth, which could give away where you are, and no camera"
 def c_folders():
-    usual = {"/", "/config", "/workspace", "/home/desk", "/etc/hostname", "/etc/hosts", "/etc/resolv.conf"}
+    usual = {"/", "/config", "/workspace", "/etc/hostname", "/etc/hosts", "/etc/resolv.conf"}
     names, extra, filtered = set(), [], False
     for line in read("/proc/self/mountinfo", 1 << 20).splitlines():
         a, b = line.split(" - ", 1); root, point = a.split()[3:5]; kind = b.split()[0]
         names |= set(re.findall(r"/Users/([^/ ]+)", root + " " + point)) - {"Shared"}
-        if point in ("/home/me", "/home/desk") and kind == "fuse" and os.environ.get("CAGE_FILES") == "1": filtered = True; continue
+        if point == "/home/me" and kind == "fuse" and os.environ.get("CAGE_FILES") == "1": filtered = True; continue
         if point not in usual and kind in ("ext4", "xfs", "btrfs", "virtiofs", "9p", "nfs", "nfs4", "cifs", "fuse", "fakeowner", "overlay", "vfat", "apfs"): extra.append(point)
     if extra: yield "bad", f"A folder from outside is visible that should not be: {extra[0]}"
     elif filtered:
@@ -132,8 +131,8 @@ def c_folders():
     if names: yield "info" if os.environ.get("CAGE_FOLDER") == "1" else "bad", f"Your Mac account name shows: {', '.join(sorted(names))}. Share a folder outside your home folder to avoid this"
     else: yield "ok", "Your Mac account name does not show"
 def c_settings():
-    pid = run("pgrep", "-f", "selkies-desktop.bin").stdout.split()[:1]
-    env = run("su", "-s", "/bin/sh", "abc", "-c", f"tr '\\0' '\\n' < /proc/{pid[0]}/environ").stdout if pid else ""
+    env = run("su", "-s", "/bin/sh", "abc", "-c", "/usr/local/lib/cage/launch env").stdout      # started like Claude and Chrome
+    if "PATH=" not in env: yield "bad", "What programs can read about the cage could not be tested"; return
     left = sorted({l.split("=")[0] for l in env.splitlines() if re.match(r"(PASSWORD|CUSTOM_USER|LSIO_|S6_|CAGE_)", l)})
     if left: yield "bad", f"Programs can read the cage's own settings: {', '.join(left)}"
     else: yield "ok", "Programs do not see the cage's own settings or its password"
@@ -313,51 +312,12 @@ def terminal():
         for r in all_:
             if r["section"] == key:
                 print(f"  {mark[r['kind']]}  {r['text']}")
-                if r.get("more", {}).get("ask") and r["more"]["main"]: print("        To confirm it once, open Safety Check inside the cage.")
                 if "command" in r.get("more", {}): print(f"        To match them, in Terminal on your Mac: {r['more']['command']}")
     bad, look = (sum(r["kind"] == k for r in all_) for k in ("bad", "look"))
     print("\n" + (color(31, "NOT SAFE: see FAIL above.") if bad else color(33, "No internet in here. If your VPN is off, that is right: nothing gets out without it. Connect it and run this again.") if any(r.get("more", {}).get("offline") for r in all_) else color(33, "Nothing got out. Have a look at the lines marked LOOK.") if look else color(32, "All good.")))
-    print("What websites see through Chrome: open Safety Check inside the cage.")
     sys.exit(1 if bad else 0)
 
-# ---------- in a window ----------
-def window():
-    key, state, beat = secrets.token_urlsafe(16), {"run": 0, "done": False, "results": []}, [time.time() + 60]
-    def work(n):
-        p = subprocess.Popen(["sudo", "-n", os.path.abspath(__file__), "--lines"], stdout=subprocess.PIPE, text=True)
-        for line in p.stdout:
-            if state["run"] == n: state["results"].append(json.loads(line))
-        if state["run"] == n:
-            if p.wait(): state["results"].append({"id": "99", "section": "walls", "kind": "look", "text": "The check did not finish. Run it again"})
-            state["done"] = True
-    def again(): state.update(run=state["run"] + 1, done=False, results=[]); threading.Thread(target=work, args=(state["run"],), daemon=True).start()
-    class Page(http.server.BaseHTTPRequestHandler):
-        def log_message(self, *a): pass
-        def send(self, body=b"", kind="application/json", code=200):
-            self.send_response(code); self.send_header("Content-Type", kind); self.send_header("Cache-Control", "no-store"); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
-        def do_GET(self):
-            beat[0] = time.time()
-            if self.path == f"/{key}/": self.send(open("/usr/local/lib/cage/safety-check.html", "rb").read(), "text/html; charset=utf-8")
-            elif self.path == f"/{key}/state": self.send(json.dumps({**state, "zone": read("/etc/timezone"), "lang": os.environ.get("LANG", "").split(".")[0].replace("_", "-")}).encode())
-            else: self.send(b"", code=404)
-        def do_POST(self):
-            body = self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 9999))
-            if self.path == f"/{key}/again": again(); self.send(b"{}"); return
-            if self.path != f"/{key}/answer": self.send(b"", code=404); return
-            a, s = json.loads(body), saved(); s = {k: [x for x in v if x != a["net"]] for k, v in s.items()}; s["vpn" if a["vpn"] else "own"].append(str(a["net"]))
-            os.makedirs(os.path.dirname(SAVED), exist_ok=True)
-            with open(SAVED + ".new", "w") as f: json.dump(s, f, indent=1)
-            os.replace(SAVED + ".new", SAVED)
-            for r in state["results"]:
-                if r.get("more", {}).get("net") == a["net"]: r["kind"], r["text"], r["more"] = verdict(r["more"], r["more"]["said"])
-            self.send(b"{}")
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page); threading.Thread(target=server.serve_forever, daemon=True).start(); again()
-    chrome = next((b for b in ("/usr/local/bin/google-chrome-stable", "/usr/local/bin/chromium") if os.path.exists(b)), "xdg-open"); url = f"http://127.0.0.1:{server.server_port}/{key}/"
-    subprocess.Popen([chrome, url] if chrome == "xdg-open" else [chrome, f"--app={url}", "--window-size=780,800"], start_new_session=True)
-    while time.time() - beat[0] < 150: time.sleep(5)     # the window asks now and then as long as it is open
-
-if "--window" in sys.argv: window()
-elif os.geteuid(): os.execvp("sudo", ["sudo", "--preserve-env=DISPLAY,WAYLAND_DISPLAY", os.path.abspath(__file__), *sys.argv[1:]])     # as root, to find what root could find
+if os.geteuid(): os.execvp("sudo", ["sudo", "--preserve-env=DISPLAY,WAYLAND_DISPLAY", os.path.abspath(__file__), *sys.argv[1:]])     # as root, to find what root could find
 elif "--lines" in sys.argv:
     for r in results(): print(json.dumps(r), flush=True)
 else: terminal()

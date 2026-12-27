@@ -1,9 +1,9 @@
-// Claude Cage.app and Claude Cage Native.app: the window onto the cage, plus menus for the claudecage command. Built on your
-// Mac by install.sh. Nothing in the cage can be used before the lock on its internet is open; see gateway/gate.
+// Claude Cage Native.app: the window onto the cage, plus menus for the claudecage command. Built on your Mac by install.sh.
+// Nothing in the cage can be used before the lock on its internet is open; see gateway/gate.
 //
 // The page shown here comes from inside the cage, so it is not trusted. It can only talk to the cage: every other
-// address is blocked, WebRTC is off, and the Mac's clipboard is handed over only when you press Cmd-V. Files go in or
-// out only through a macOS dialog, so the page never picks one by itself.
+// address is blocked, WebRTC is off, and the Mac's clipboard is handed over only when you press Cmd-V. It can neither pick
+// nor save a file; those go through native.m.
 #import "cage.h"
 #import <AVFoundation/AVFoundation.h>
 #import <CoreServices/CoreServices.h>
@@ -26,8 +26,6 @@ static BOOL answering(int port) {
   close(s); return ok;
 }
 
-static NSNotificationName const kShowing = @"local.goldcage.showing";
-
 @interface Cage ()
 @property (copy) NSString *asked;                    // the network waiting for your answer
 @property (strong) NSMutableDictionary<NSNumber *, void (^)(NSString *)> *asking;      // files whose place in the cage was asked for
@@ -38,25 +36,17 @@ static NSNotificationName const kShowing = @"local.goldcage.showing";
 
 - (instancetype)initWithProfile:(NSString *)profile {
   if (!(self = [super init])) return nil;
-  self.profile = profile; self.saving = [NSMapTable strongToStrongObjectsMapTable];
+  self.profile = profile;
   self.home = [[Home alloc] initWithFrame:NSMakeRect(0, 0, 900, 600)]; __weak Cage *me = self; self.home.act = ^(NSString *a) { [me act:a]; };
   [self build]; self.window.releasedWhenClosed = NO; self.window.delegate = self; self.window.collectionBehavior = NSWindowCollectionBehaviorFullScreenPrimary;
   self.home.frame = self.stage.bounds; self.home.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable; [self.stage addSubview:self.home];
   self.lock = [[Talk alloc] initWithProfile:profile args:@[ @"gate", @"follow" ]]; self.lock.heard = ^(NSDictionary *d) { [me locked:text(d[@"line"])]; };
-  self.bridge = [[Talk alloc] initWithProfile:profile args:@[ @"bridge", native() ? @"app" : @"desktop" ]]; self.bridge.heard = ^(NSDictionary *d) { [me heard:d]; };
+  self.bridge = [[Talk alloc] initWithProfile:profile args:@[ @"bridge", @"app" ]]; self.bridge.heard = ^(NSDictionary *d) { [me heard:d]; };
   self.files = [[Talk alloc] initWithProfile:profile args:@[ @"mac", @"serve" ]]; self.files.began = ^{ me.direct = NO; [me place:nil]; }; self.files.heard = ^(NSDictionary *d) { [me filed:d]; };
   NSNotificationCenter *n = NSWorkspace.sharedWorkspace.notificationCenter; [n addObserver:self selector:@selector(lookNow) name:NSWorkspaceDidWakeNotification object:nil];
-  [NSDistributedNotificationCenter.defaultCenter addObserver:self selector:@selector(elsewhere:) name:kShowing object:nil suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
-  if (!native()) for (NSNotificationName w in @[ NSWorkspaceDidLaunchApplicationNotification, NSWorkspaceDidTerminateApplicationNotification ]) [n addObserver:self selector:@selector(other:) name:w object:nil];
   return self;
 }
-- (void)build {
-  NSRect screen = NSScreen.mainScreen.visibleFrame, r = NSMakeRect(0, 0, MIN(1440, screen.size.width), MIN(900, screen.size.height));
-  self.window = [[NSWindow alloc] initWithContentRect:r styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];
-  self.window.title = [self.profile isEqual:@"default"] ? @"Claude Cage" : [@"Claude Cage: " stringByAppendingString:self.profile]; self.window.minSize = NSMakeSize(720, 560);
-  [self.window center]; [self.window setFrameAutosaveName:[@"cage-" stringByAppendingString:self.profile]]; self.stage = self.window.contentView;
-  self.home.tiles = @[ @[ @"desktop", @"Open Desktop", @"macwindow" ], @[ @"claude", @"Claude", @"sparkle" ], @[ @"code", @"Claude Code", @"terminal" ], @[ @"browser", @"Chrome", @"globe" ], @[ @"files", @"Shared Folder", @"folder" ] ];
-}
+- (void)build {}
 - (NSString *)shared { return self.info[@"folder"]; }
 
 // ---------- the claudecage command ----------
@@ -134,7 +124,7 @@ static NSNotificationName const kShowing = @"local.goldcage.showing";
     }
   } done:^(int status, NSString *out) {
     self.checking = NO; NSString *g = text(end[@"gate"]); BOOL was = self.unlocked; self.unlocked = status == 0 && [g isEqual:@"open"]; self.asked = !self.unlocked && text(end[@"net"]).length ? text(end[@"net"]) : nil;
-    if (self.unlocked) { self.last = end; self.offline = self.resting = NO; [self.home open:end]; [self.lock start]; [self take]; if (!self.web) [self load]; [self opened]; [self reveal:self.wanted]; return; }
+    if (self.unlocked) { self.last = end; self.offline = self.resting = NO; [self.home open:end]; [self.lock start]; [self.bridge start]; if (!self.web) [self load]; [self opened]; [self reveal:self.wanted]; return; }
     [self reveal:NO]; if (was) [self closed];
     if ([g isEqual:@"ask"]) [self.home ask:end]; else if (end) { [self.home locked:end]; self.offline = [text(end[@"why"]) isEqual:@"offline"]; if (self.offline) [self again]; } else [self tell:@"The check could not run" info:out];
   }];
@@ -145,41 +135,20 @@ static NSNotificationName const kShowing = @"local.goldcage.showing";
 - (void)locked:(NSString *)line {      // from the gateway, whenever something changes: open|ADDRESS|NETWORK|   closed WHY|ADDRESS|NETWORK|TEXT
   if (self.checking || self.busy) return;
   BOOL now = [line hasPrefix:@"open|"]; if (now == self.unlocked) return;
-  if (self.aside) { self.unlocked = now; return; }      // the other app sees to it
   if (now) { if (self.resting) { self.resting = NO; self.unlocked = YES; [self opened]; [self.home open:self.last ?: @{}]; [self reveal:self.wanted]; } return; }
   self.unlocked = NO; [self reveal:NO]; [self closed];
   if ([line hasPrefix:@"closed offline"]) { self.resting = YES; [self.home paused:@"Your VPN does not answer. Nothing leaves until it is back, and then this goes on by itself."]; }
   else { [self.home working:@"Your VPN changed"]; [self check:nil]; }      // to another place, or it is off: everything is checked again
 }
-// Both apps show the same cage, each in its own way, so one at a time. The one opened last has it.
-- (void)take {
-  self.aside = NO; [self.bridge start];
-  [NSDistributedNotificationCenter.defaultCenter postNotificationName:kShowing object:[NSString stringWithFormat:@"%@ %@", native() ? @"native" : @"desktop", self.profile] userInfo:nil deliverImmediately:YES];
-}
-- (void)elsewhere:(NSNotification *)n {
-  if (self.aside || !self.info || ![text(n.object) isEqual:[NSString stringWithFormat:@"%@ %@", native() ? @"desktop" : @"native", self.profile]]) return;
-  self.aside = YES; self.wanted = self.offline = self.resting = NO; [self drop]; [self.bridge stop]; [self reveal:NO];
-  [self.home say:native() ? @"Open in Claude Cage" : @"Open in Claude Cage Native" info:@"Only one of the two apps can show the cage at a time." button:@"Show It Here" act:@"here"];
-}
-- (void)lookNow { if (self.aside) return; if (self.unlocked || self.resting) [self run:@[ @"gate", @"now" ] text:nil done:^(int s, NSString *o) {}]; else if (self.window.visible && !self.checking && !self.busy && self.offline) { self.offline = NO; [self check:nil]; } }
+- (void)lookNow { if (self.unlocked || self.resting) [self run:@[ @"gate", @"now" ] text:nil done:^(int s, NSString *o) {}]; else if (self.window.visible && !self.checking && !self.busy && self.offline) { self.offline = NO; [self check:nil]; } }
 - (void)opened { [self folders]; }
-- (void)other:(NSNotification *)n { if ([[n.userInfo[NSWorkspaceApplicationKey] bundleIdentifier] isEqual:@"local.goldcage.native"] && self.info) [self performSelector:@selector(folders) withObject:nil afterDelay:0.2]; }
 - (void)closed {}
-- (void)folders {      // your files are brought in by Claude Cage Native, or by this app while only this one is open; so are connected folders
-  BOOL other = [NSRunningApplication runningApplicationsWithBundleIdentifier:@"local.goldcage.native"].count > 0;
-  if ([self.info[@"files"] isEqual:@"on"] && (native() || !other)) [self.files start]; else { [self.files stop]; self.direct = NO; }
-  if (native()) return;
-  if (other || !self.info[@"sync"].intValue) { [self.sync stop]; self.sync = nil; return; }
-  if (!self.sync) { self.sync = [[Talk alloc] initWithProfile:self.profile args:@[ @"sync", @"serve" ]]; [self.sync start]; }
-}
+- (void)folders { if ([self.info[@"files"] isEqual:@"on"]) [self.files start]; else { [self.files stop]; self.direct = NO; } }
 - (void)act:(NSString *)what {
   if ([what isEqual:@"start"]) [self start:nil];
-  else if ([what isEqual:@"here"]) { if (self.unlocked) { [self take]; [self.home open:self.last ?: @{}]; [self load]; } else [self check:self]; }
   else if ([what isEqual:@"check"]) { self.resting = NO; [self check:self]; }
   else if ([what isEqual:@"yes"] || [what isEqual:@"no"]) { if (self.asked) [self run:@[ @"vpn", what, self.asked ] text:nil done:^(int s, NSString *o) { [self check:self]; }]; }
   else if ([what isEqual:@"code"]) [self terminal:nil];
-  else if ([what isEqual:@"files"]) [self folder:nil];
-  else { if (![what isEqual:@"desktop"]) [self launch:@[ what ]]; self.wanted = YES; if (self.live) [self reveal:YES]; else if (!self.web) [self load]; }
 }
 - (void)launch:(NSArray *)what { [self launch:what tries:25]; }
 - (void)launch:(NSArray *)what tries:(int)n {      // your files first, so that a program finds what it had open last time
@@ -226,14 +195,13 @@ static NSNotificationName const kShowing = @"local.goldcage.showing";
 - (void)sendCopies:(NSArray<NSURL *> *)files with:(NSArray *)more {
   NSMutableArray *paths = [NSMutableArray array]; NSArray *clean = withoutPlaces(files); for (NSURL *f in clean) { NSNumber *dir = nil; [f getResourceValue:&dir forKey:NSURLIsDirectoryKey error:nil]; if (!dir.boolValue) [paths addObject:f.path]; }
   if (clean.count < files.count) alert(self.window, @"A photo was left out", @"It says where it was taken, and that could not be removed.");
-  if (!paths.count) { if (clean.count) alert(self.window, @"Folders cannot be pasted", native() ? @"To let Claude work in a folder, use File > Open Folder." : @"Put the folder into the shared folder instead."); return; }
+  if (!paths.count) { if (clean.count) alert(self.window, @"Folders cannot be pasted", @"To let Claude work in a folder, use File > Open Folder."); return; }
   [self run:[@[ @"sync", @"put" ] arrayByAddingObjectsFromArray:paths] text:nil done:^(int status, NSString *out) {
     NSMutableArray *in = [more mutableCopy]; for (NSString *l in [out componentsSeparatedByString:@"\n"]) if ([l hasPrefix:@"/workspace/"]) [in addObject:l];
     if (in.count) [self.bridge json:@{ @"paste" : in }]; else alert(self.window, @"That could not be copied into the cage", out);
   }];
 }
 - (void)load {
-  if (self.aside) [self take];
   NSString *host = [NSString stringWithFormat:@"127\\\\.0\\\\.0\\\\.1:%@/", self.info[@"port"]];
   NSMutableArray *rules = [NSMutableArray arrayWithObject:@"{\"trigger\":{\"url-filter\":\".*\"},\"action\":{\"type\":\"block\"}}"];
   for (NSString *ok in @[ [@"^http://" stringByAppendingString:host], [@"^ws://" stringByAppendingString:host], @"^blob:" ])
@@ -255,7 +223,6 @@ static NSNotificationName const kShowing = @"local.goldcage.showing";
   NSString *js = [NSString stringWithContentsOfURL:[NSBundle.mainBundle URLForResource:@"page" withExtension:@"js"] encoding:NSUTF8StringEncoding error:nil];
   js = [js stringByReplacingOccurrencesOfString:@"SCALE" withString:[self.info[@"scale"] isEqual:@"1"] ? @"1" : @"2"];
   js = [js stringByReplacingOccurrencesOfString:@"WAYLAND" withString:[self.info[@"wayland"] isEqual:@"false"] ? @"false" : @"true"];
-  js = [js stringByReplacingOccurrencesOfString:@"ALONE" withString:native() ? @"true" : @"false"];
   if (js) [c.userContentController addUserScript:[[WKUserScript alloc] initWithSource:js injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:NO]];
   self.web = [[Web alloc] initWithFrame:self.stage.bounds configuration:c];
   self.web.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable; self.web.navigationDelegate = self; self.web.UIDelegate = self; self.web.hidden = YES;
@@ -301,7 +268,6 @@ static NSNotificationName const kShowing = @"local.goldcage.showing";
 - (void)webView:(WKWebView *)w didFailProvisionalNavigation:(WKNavigation *)n withError:(NSError *)e { if (w == self.web) [self tell:@"The window could not open" info:e.localizedDescription]; }
 - (void)webViewWebContentProcessDidTerminate:(WKWebView *)w { if (w == self.web) [self load]; }
 - (void)webView:(WKWebView *)w didReceiveAuthenticationChallenge:(NSURLAuthenticationChallenge *)c completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition, NSURLCredential *))done { [self signIn:c then:done]; }
-- (void)download:(WKDownload *)d didReceiveAuthenticationChallenge:(NSURLAuthenticationChallenge *)c completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition, NSURLCredential *))done { [self signIn:c then:done]; }
 - (void)signIn:(NSURLAuthenticationChallenge *)c then:(void (^)(NSURLSessionAuthChallengeDisposition, NSURLCredential *))done {
   NSURLProtectionSpace *s = c.protectionSpace;
   BOOL ours = [s.host isEqual:@"127.0.0.1"] && s.port == self.info[@"port"].integerValue && c.previousFailureCount == 0 && [s.authenticationMethod isEqual:NSURLAuthenticationMethodHTTPBasic];
@@ -311,45 +277,18 @@ static NSNotificationName const kShowing = @"local.goldcage.showing";
 - (void)webView:(WKWebView *)w decidePolicyForNavigationAction:(WKNavigationAction *)a decisionHandler:(void (^)(WKNavigationActionPolicy))done {
   NSURL *u = a.request.URL;
   BOOL ok = [u.scheme isEqual:@"about"] || [u.scheme isEqual:@"blob"] || ([u.scheme isEqual:@"http"] && [u.host isEqual:@"127.0.0.1"] && u.port.intValue == self.info[@"port"].intValue);
-  done(!ok ? WKNavigationActionPolicyCancel : a.shouldPerformDownload ? WKNavigationActionPolicyDownload : WKNavigationActionPolicyAllow);
+  done(ok && !a.shouldPerformDownload ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
 }
 - (void)webView:(WKWebView *)w decidePolicyForNavigationResponse:(WKNavigationResponse *)r decisionHandler:(void (^)(WKNavigationResponsePolicy))done {
-  done(r.canShowMIMEType ? WKNavigationResponsePolicyAllow : WKNavigationResponsePolicyDownload);
+  done(r.canShowMIMEType ? WKNavigationResponsePolicyAllow : WKNavigationResponsePolicyCancel);
 }
 
-// ---------- files: Upload Image, Upload Files and Download Files in the panel at the side ----------
-- (void)webView:(WKWebView *)w runOpenPanelWithParameters:(WKOpenPanelParameters *)p initiatedByFrame:(WKFrameInfo *)f completionHandler:(void (^)(NSArray<NSURL *> *))done {
-  NSOpenPanel *o = [NSOpenPanel openPanel]; o.canChooseFiles = YES; o.canChooseDirectories = p.allowsDirectories; o.allowsMultipleSelection = p.allowsMultipleSelection;
-  o.message = @"Choose what to send into the cage."; o.prompt = @"Send";
-  [o beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse r) { done(r == NSModalResponseOK ? withoutPlaces(o.URLs) : nil); }];
-}
-- (void)webView:(WKWebView *)w navigationAction:(WKNavigationAction *)a didBecomeDownload:(WKDownload *)d { d.delegate = self; }
-- (void)webView:(WKWebView *)w navigationResponse:(WKNavigationResponse *)r didBecomeDownload:(WKDownload *)d { d.delegate = self; }
-- (void)download:(WKDownload *)d decideDestinationUsingResponse:(NSURLResponse *)r suggestedFilename:(NSString *)name completionHandler:(void (^)(NSURL *))done {
-  NSSavePanel *s = [NSSavePanel savePanel]; s.nameFieldStringValue = name; s.message = @"Save this file from the cage on your Mac."; s.canCreateDirectories = YES;
-  s.directoryURL = [NSFileManager.defaultManager URLsForDirectory:NSDownloadsDirectory inDomains:NSUserDomainMask].firstObject;
-  [s beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse ok) {
-    NSURL *to = s.URL; if (ok != NSModalResponseOK || !to) { done(nil); return; }
-    if ([to checkResourceIsReachableAndReturnError:nil]) [NSFileManager.defaultManager trashItemAtURL:to resultingItemURL:nil error:nil];     // you chose Replace; the old one is in the Trash
-    [self.saving setObject:to forKey:d]; done(to);
-  }];
-}
-- (void)downloadDidFinish:(WKDownload *)d {
-  NSURL *f = [self.saving objectForKey:d]; [self.saving removeObjectForKey:d]; if (!f) return;
-  // macOS checks a program from the cage before it opens, as it does with one from the web
-  [f setResourceValue:@{ (__bridge NSString *)kLSQuarantineTypeKey : (__bridge NSString *)kLSQuarantineTypeOtherDownload, (__bridge NSString *)kLSQuarantineAgentNameKey : @"Claude Cage" } forKey:NSURLQuarantinePropertiesKey error:nil];
-  [NSDistributedNotificationCenter.defaultCenter postNotificationName:@"com.apple.DownloadFileFinished" object:f.path];     // the Downloads folder in the Dock bounces
-}
-- (void)download:(WKDownload *)d didFailWithError:(NSError *)e resumeData:(NSData *)data {
-  [self.saving removeObjectForKey:d]; if (e.code == NSURLErrorCancelled) return;
-  NSAlert *a = [NSAlert new]; a.messageText = @"The file could not be saved"; a.informativeText = e.localizedDescription ?: @""; [a beginSheetModalForWindow:self.window completionHandler:nil];
-}
 - (void)webView:(WKWebView *)w requestMediaCapturePermissionForOrigin:(WKSecurityOrigin *)o initiatedByFrame:(WKFrameInfo *)f type:(WKMediaCaptureType)t decisionHandler:(void (^)(WKPermissionDecision))done {
   if (t != WKMediaCaptureTypeMicrophone || self.declined) { done(WKPermissionDecisionDeny); return; }
   void (^hear)(BOOL) = ^(BOOL remember) { [self hear:^(BOOL ok) { done(ok ? WKPermissionDecisionGrant : WKPermissionDecisionDeny); if (ok && remember) [self setMicrophone:YES]; }]; };
   if ([self.info[@"microphone"] isEqual:@"true"]) { hear(NO); return; }
   NSAlert *a = [NSAlert new]; a.messageText = @"Let the cage use your microphone?";
-  a.informativeText = @"You pressed the microphone button, or a program in the cage wants to listen. The Microphone menu turns it off again.";
+  a.informativeText = @"Claude or another program in there wants to listen. Cage > Microphone turns it off again.";
   [a addButtonWithTitle:@"Allow"]; [a addButtonWithTitle:@"Don\u2019t Allow"];
   [a beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse r) {
     if (r == NSAlertFirstButtonReturn) hear(YES); else { self.declined = YES; done(WKPermissionDecisionDeny); }     // not again until the window is reopened
@@ -361,7 +300,7 @@ static NSNotificationName const kShowing = @"local.goldcage.showing";
     then(granted); if (granted) return;
     self.declined = YES;
     NSAlert *a = [NSAlert new]; a.messageText = @"macOS is keeping the microphone from this app";
-    a.informativeText = [NSString stringWithFormat:@"Turn on %@ under System Settings > Privacy & Security > Microphone, then choose Microphone in the menu again.", native() ? @"Claude Cage Native" : @"Claude Cage"];
+    a.informativeText = @"Turn on Claude Cage Native under System Settings > Privacy & Security > Microphone, then choose Microphone in the menu again.";
     [a addButtonWithTitle:@"Open System Settings"]; [a addButtonWithTitle:@"Cancel"];
     if ([a runModal] == NSAlertFirstButtonReturn) [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"]];
   }); }];
@@ -369,10 +308,10 @@ static NSNotificationName const kShowing = @"local.goldcage.showing";
 - (void)setMicrophone:(BOOL)on {
   [self run:@[ @"config", @"MICROPHONE", on ? @"true" : @"false" ] text:nil done:^(int status, NSString *out) { [self readInfo:^(BOOL ok) {
     if (!ok || !self.live) return;
-    if (!on) [self load]; else if (native()) [self listen];     // reloading stops what is listening now
+    if (!on) [self load]; else [self listen];     // reloading stops what is listening now
   }]; }];
 }
-- (void)listen { if (native() && [self.info[@"microphone"] isEqual:@"true"]) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [self.web evaluateJavaScript:@"window.cageMicrophone?.(true)" completionHandler:nil]; }); }
+- (void)listen { if ([self.info[@"microphone"] isEqual:@"true"]) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [self.web evaluateJavaScript:@"window.cageMicrophone?.(true)" completionHandler:nil]; }); }
 // Something was copied in the cage, or its full screen shortcut pressed. Only accepted while you are looking at it.
 - (void)userContentController:(WKUserContentController *)u didReceiveScriptMessage:(WKScriptMessage *)m replyHandler:(void (^)(id, NSString *))reply {
   NSDictionary *d = [m.body isKindOfClass:NSDictionary.class] ? m.body : nil;
@@ -414,7 +353,7 @@ static NSNotificationName const kShowing = @"local.goldcage.showing";
 }
 - (void)stop:(id)s { [self change:@[ @"stop" ] text:@"Stopping\u2026"]; }
 - (void)reload:(id)s { if (!self.busy && self.unlocked) [self load]; }
-- (void)shield:(id)s { self.wanted = NO; [self reveal:NO]; if (self.unlocked && !self.aside && !self.home.ready) [self.home open:self.last ?: @{}]; }
+- (void)shield:(id)s { self.wanted = NO; [self reveal:NO]; if (self.unlocked && !self.home.ready) [self.home open:self.last ?: @{}]; }
 - (void)recheck:(id)s { [self check:self]; }
 - (void)updateApps:(id)s { [self showOutput:@"Updating Claude and Chrome" args:@[ @"update" ] then:nil]; }
 // A newer Claude Cage, from the zip file. Its installer runs on the Mac itself, so where the file came from matters.
@@ -455,18 +394,10 @@ static NSNotificationName const kShowing = @"local.goldcage.showing";
   self.declined = NO; [self hear:^(BOOL ok) { if (ok) [self setMicrophone:YES]; }];
 }
 - (void)login:(id)s { [self run:@[ @"login", [self.info[@"login"] isEqual:@"on"] ? @"off" : @"on" ] text:nil done:^(int status, NSString *out) { [self readInfo:^(BOOL ok) {}]; }]; }
-- (void)native:(id)s {
-  if ([self.info[@"native"] isEqual:@"on"]) { [self showOutput:@"Native Mac Commands" args:@[ @"native", @"off" ] then:nil]; return; }
-  NSAlert *a = [NSAlert new]; a.messageText = @"Let Claude run commands on the Mac itself?";
-  a.informativeText = @"They run at full speed inside a macOS sandbox, with only the shared folder and your proxy.\n\nThey can see this Mac's name, your account name and full name, and the macOS version. They cannot read your other files, serial numbers, network addresses, keychain or clipboard, or control apps.\n\nClaude Cage first tries to break out of that sandbox, and leaves this off if anything gets through. The desktop restarts.";
-  [a addButtonWithTitle:@"Turn On"]; [a addButtonWithTitle:@"Cancel"];
-  if ([a runModal] == NSAlertFirstButtonReturn) [self showOutput:@"Native Mac Commands" args:@[ @"-y", @"native", @"on" ] then:nil];
-}
 - (BOOL)validateMenuItem:(NSMenuItem *)i {
   if (i.action == @selector(addFolder:)) i.title = [self.info[@"files"] isEqual:@"on"] ? @"Open Folder in Claude Code\u2026" : @"Open Folder\u2026";
   if (i.action == @selector(allFiles:)) i.state = [self.info[@"files"] isEqual:@"on"] ? NSControlStateValueOn : NSControlStateValueOff;
   if (i.action == @selector(askWhere:)) i.state = [NSUserDefaults.standardUserDefaults boolForKey:@"AskWhere"] ? NSControlStateValueOn : NSControlStateValueOff;
-  if (i.action == @selector(native:)) i.state = [self.info[@"native"] isEqual:@"on"] ? NSControlStateValueOn : NSControlStateValueOff;
   if (i.action == @selector(microphone:)) i.state = [self.info[@"microphone"] isEqual:@"true"] ? NSControlStateValueOn : NSControlStateValueOff;
   if (i.action == @selector(login:)) i.state = [self.info[@"login"] isEqual:@"on"] ? NSControlStateValueOn : NSControlStateValueOff;
   if (i.action == @selector(folder:)) return self.info != nil;
@@ -494,22 +425,22 @@ static BOOL codeInTerminal(void) {
 - (void)openProfile:(NSString *)name {
   NSCharacterSet *allowed = [NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyz0123456789-"];
   if (!name.length || [name rangeOfCharacterFromSet:allowed.invertedSet].location != NSNotFound) return;
-  if (!self.cages[name]) self.cages[name] = [[(native() ? Native.class : Cage.class) alloc] initWithProfile:name];
+  if (!self.cages[name]) self.cages[name] = [[Native alloc] initWithProfile:name];
   [self.cages[name] open];
 }
-- (void)application:(NSApplication *)a openURLs:(NSArray<NSURL *> *)urls { for (NSURL *u in urls) if ([u.scheme isEqual:native() ? @"goldcage-native" : @"goldcage"]) [self openProfile:u.host]; }
+- (void)application:(NSApplication *)a openURLs:(NSArray<NSURL *> *)urls { for (NSURL *u in urls) if ([u.scheme isEqual:@"goldcage-native"]) [self openProfile:u.host]; }
 - (void)applicationWillFinishLaunching:(NSNotification *)n { self.cages = [NSMutableDictionary dictionary]; [self buildMenu]; }
 - (void)applicationDidFinishLaunching:(NSNotification *)n {
   dispatch_async(dispatch_get_main_queue(), ^{ if (!self.cages.count) [self openProfile:@"default"]; });
-  // The page would otherwise take these for the desktop. Everything else, Cmd-W and Cmd-T included, goes to the cage.
+  // The page would otherwise take these for the cage. Everything else, Cmd-W and Cmd-T included, goes to the cage.
   [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent *(NSEvent *e) {
     NSEventModifierFlags m = e.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagOption | NSEventModifierFlagControl | NSEventModifierFlagShift);
     NSString *k = e.charactersIgnoringModifiers.lowercaseString; if (!k.length || !(m & NSEventModifierFlagCommand)) return e;
     Cage *c = [self front]; BOOL inside = c.shown && c.window.keyWindow && [c.window.firstResponder isKindOfClass:NSView.class] && [(NSView *)c.window.firstResponder isDescendantOf:c.web];
     if (inside && m == NSEventModifierFlagCommand && [k isEqual:@"v"]) { NSArray *f = filesOn(NSPasteboard.generalPasteboard); if (f.count) { if (!e.isARepeat) [c sendFiles:f]; return nil; } }
-    if (native() && (m == (NSEventModifierFlagCommand | NSEventModifierFlagShift) && [k isEqual:@"o"])) return [NSApp.mainMenu performKeyEquivalent:e] ? nil : e;
-    if (native() && (m == (NSEventModifierFlagCommand | NSEventModifierFlagOption) && [@"123" containsString:k])) return [NSApp.mainMenu performKeyEquivalent:e] ? nil : e;
-    if (native() && inside && m == NSEventModifierFlagCommand && [k isEqual:@"w"] && ![c.front containsString:@"chrom"] && ![c.front containsString:@"terminal"]) { [c.window performClose:nil]; return nil; }      // Claude's own window is this one
+    if (m == (NSEventModifierFlagCommand | NSEventModifierFlagShift) && [k isEqual:@"o"]) return [NSApp.mainMenu performKeyEquivalent:e] ? nil : e;
+    if (m == (NSEventModifierFlagCommand | NSEventModifierFlagOption) && [@"123" containsString:k]) return [NSApp.mainMenu performKeyEquivalent:e] ? nil : e;
+    if (inside && m == NSEventModifierFlagCommand && [k isEqual:@"w"] && ![c.front containsString:@"chrom"] && ![c.front containsString:@"terminal"]) { [c.window performClose:nil]; return nil; }      // Claude's own window is this one
     BOOL mac = (m == NSEventModifierFlagCommand && [@"qhm`" containsString:k]) || (m == (NSEventModifierFlagCommand | NSEventModifierFlagOption) && [@"qh" containsString:k]) || (m == (NSEventModifierFlagCommand | NSEventModifierFlagControl) && [k isEqual:@"f"]);
     return mac && [NSApp.mainMenu performKeyEquivalent:e] ? nil : e;
   }];
@@ -519,9 +450,9 @@ static BOOL codeInTerminal(void) {
   nw_path_monitor_start(self.net);
 }
 - (void)netChanged { for (Cage *c in self.cages.allValues) [c lookNow]; }
-// Quitting Claude Cage Native also stops the cage, unless something else still shows it
+// Quitting also stops the cage
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)a {
-  Cage *c = [self front]; if (!native() || self.keep || !c || c.leaving || !c.info || [NSRunningApplication runningApplicationsWithBundleIdentifier:@"local.goldcage.app"].count) return NSTerminateNow;
+  Cage *c = [self front]; if (self.keep || !c || c.leaving || !c.info) return NSTerminateNow;
   if (codeInTerminal()) {
     NSAlert *q = [NSAlert new]; q.messageText = @"Claude Code is still running in Terminal"; q.informativeText = @"Quitting stops the cage, and with it what Claude Code is doing there.";
     [q addButtonWithTitle:@"Quit and Keep It Running"]; [q addButtonWithTitle:@"Stop Everything"]; [q addButtonWithTitle:@"Cancel"]; NSModalResponse r = [q runModal];
@@ -535,11 +466,6 @@ static BOOL codeInTerminal(void) {
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)a hasVisibleWindows:(BOOL)v { if (!v) { Cage *c = [self front]; if (c) [c open]; else [self openProfile:@"default"]; } return YES; }
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)a { return NO; }
 - (BOOL)applicationSupportsSecureRestorableState:(NSApplication *)a { return YES; }
-- (void)stopAndQuit:(id)s {
-  Cage *c = [self front]; if (!c) { [NSApp terminate:nil]; return; }
-  if (c.busy) return; c.busy = YES; [c drop]; [c reveal:NO]; [c.home working:@"Stopping\u2026"];
-  [c run:@[ @"stop" ] text:nil done:^(int status, NSString *out) { [c.files stop]; [NSApp terminate:nil]; }];
-}
 - (NSMenu *)applicationDockMenu:(NSApplication *)a {
   NSMenu *m = [NSMenu new]; NSMenuItem *i = [m addItemWithTitle:@"Show Shared Folder in Finder" action:@selector(forward:) keyEquivalent:@""];
   i.target = self; i.representedObject = @"folder:"; return m;
@@ -551,7 +477,7 @@ static BOOL codeInTerminal(void) {
   BOOL ok = c && [c validateMenuItem:probe]; i.state = probe.state; return ok;
 }
 - (void)buildMenu {
-  NSMenu *bar = [NSMenu new]; NSString *me = native() ? @"Claude Cage Native" : @"Claude Cage"; NSEventModifierFlags cmd = NSEventModifierFlagCommand, opt = NSEventModifierFlagOption;
+  NSMenu *bar = [NSMenu new]; NSString *me = @"Claude Cage Native"; NSEventModifierFlags cmd = NSEventModifierFlagCommand, opt = NSEventModifierFlagOption;
   NSMenu *(^menu)(NSString *) = ^(NSString *t) { NSMenuItem *i = [NSMenuItem new]; NSMenu *m = [[NSMenu alloc] initWithTitle:t]; i.submenu = m; [bar addItem:i]; return m; };
   NSMenuItem *(^cage)(NSMenu *, NSString *, NSString *) = ^(NSMenu *m, NSString *t, NSString *sel) { NSMenuItem *i = [m addItemWithTitle:t action:@selector(forward:) keyEquivalent:@""]; i.target = self; i.representedObject = sel; return i; };
   void (^key)(NSMenuItem *, NSString *, NSEventModifierFlags) = ^(NSMenuItem *i, NSString *k, NSEventModifierFlags f) { i.keyEquivalent = k; i.keyEquivalentModifierMask = f; };
@@ -562,24 +488,15 @@ static BOOL codeInTerminal(void) {
   [m addItemWithTitle:[@"Hide " stringByAppendingString:me] action:@selector(hide:) keyEquivalent:@"h"];
   key([m addItemWithTitle:@"Hide Others" action:@selector(hideOtherApplications:) keyEquivalent:@""], @"h", cmd | opt);
   [m addItemWithTitle:@"Show All" action:@selector(unhideAllApplications:) keyEquivalent:@""]; gap(m);
-  if (native()) { [m addItemWithTitle:@"Quit" action:@selector(terminate:) keyEquivalent:@"q"]; NSMenuItem *q = [m addItemWithTitle:@"Quit and Keep Claude Running" action:@selector(quitKeeping:) keyEquivalent:@""]; key(q, @"q", cmd | opt); q.target = self; }
-  else { [m addItemWithTitle:@"Quit (Desktop Keeps Running)" action:@selector(terminate:) keyEquivalent:@"q"]; NSMenuItem *q = [m addItemWithTitle:@"Stop Desktop and Quit" action:@selector(stopAndQuit:) keyEquivalent:@""]; key(q, @"q", cmd | opt); q.target = self; }
-  if (native()) { m = menu(@"File"); key(cage(m, @"Open Folder\u2026", @"addFolder:"), @"o", cmd | NSEventModifierFlagShift); gap(m); cage(m, @"Claude Works in All My Files", @"allFiles:"); cage(m, @"Ask Where to Save", @"askWhere:"); gap(m); cage(m, @"Show Shared Folder in Finder", @"folder:"); }
+  [m addItemWithTitle:@"Quit" action:@selector(terminate:) keyEquivalent:@"q"]; NSMenuItem *q = [m addItemWithTitle:@"Quit and Keep Claude Running" action:@selector(quitKeeping:) keyEquivalent:@""]; key(q, @"q", cmd | opt); q.target = self;
+  m = menu(@"File"); key(cage(m, @"Open Folder\u2026", @"addFolder:"), @"o", cmd | NSEventModifierFlagShift); gap(m); cage(m, @"Claude Works in All My Files", @"allFiles:"); cage(m, @"Ask Where to Save", @"askWhere:"); gap(m); cage(m, @"Show Shared Folder in Finder", @"folder:");
   m = menu(@"Edit");
   [m addItemWithTitle:@"Cut" action:@selector(cut:) keyEquivalent:@"x"]; [m addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
   [m addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"]; [m addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
-  if (native()) {
-    m = menu(@"View"); key(cage(m, @"Home", @"shield:"), @"1", cmd | opt); key(cage(m, @"Claude", @"claude:"), @"2", cmd | opt); key(cage(m, @"Browser", @"browser:"), @"3", cmd | opt); gap(m);
-    key([m addItemWithTitle:@"Show or Hide Sidebar" action:@selector(toggleSidebar:) keyEquivalent:@""], @"s", cmd | NSEventModifierFlagControl);
-    m = menu(@"Cage"); cage(m, @"Claude Code in Terminal", @"terminal:"); gap(m); cage(m, @"Check Again", @"recheck:"); cage(m, @"Microphone", @"microphone:"); gap(m);
-    cage(m, @"Update Claude and Chrome", @"updateApps:"); cage(m, @"Reload Window", @"reload:"); cage(m, @"Restart", @"restart:"); cage(m, @"Stop", @"stop:"); gap(m); cage(m, @"Show Log", @"logs:");
-  } else {
-    m = menu(@"Desktop");
-    cage(m, @"Claude Code in Terminal", @"terminal:"); cage(m, @"Claude Works in All My Files", @"allFiles:"); cage(m, @"Show Shared Folder in Finder", @"folder:"); gap(m);
-    cage(m, @"Safety Page", @"shield:"); cage(m, @"Check Again", @"recheck:"); cage(m, @"Microphone", @"microphone:"); cage(m, @"Native Mac Commands", @"native:"); gap(m);
-    cage(m, @"Update Claude and Chrome", @"updateApps:"); cage(m, @"Reload Window", @"reload:"); cage(m, @"Restart Desktop", @"restart:"); cage(m, @"Stop Desktop", @"stop:"); gap(m);
-    cage(m, @"Show Log", @"logs:");
-  }
+  m = menu(@"View"); key(cage(m, @"Home", @"shield:"), @"1", cmd | opt); key(cage(m, @"Claude", @"claude:"), @"2", cmd | opt); key(cage(m, @"Browser", @"browser:"), @"3", cmd | opt); gap(m);
+  key([m addItemWithTitle:@"Show or Hide Sidebar" action:@selector(toggleSidebar:) keyEquivalent:@""], @"s", cmd | NSEventModifierFlagControl);
+  m = menu(@"Cage"); cage(m, @"Claude Code in Terminal", @"terminal:"); gap(m); cage(m, @"Check Again", @"recheck:"); cage(m, @"Microphone", @"microphone:"); gap(m);
+  cage(m, @"Update Claude and Chrome", @"updateApps:"); cage(m, @"Reload Window", @"reload:"); cage(m, @"Restart", @"restart:"); cage(m, @"Stop", @"stop:"); gap(m); cage(m, @"Show Log", @"logs:");
   m = menu(@"Window");
   [m addItemWithTitle:@"Minimize" action:@selector(performMiniaturize:) keyEquivalent:@"m"]; [m addItemWithTitle:@"Zoom" action:@selector(performZoom:) keyEquivalent:@""];
   [m addItemWithTitle:@"Close" action:@selector(performClose:) keyEquivalent:@""];

@@ -25,7 +25,6 @@
 #include <unistd.h>
 
 #define HERE "/home/me"
-#define PANEL "/home/desk"        // the Desktop as the panel at the side of the window knows it: the shared folder's, with yours on top while it is here
 #define ROOM ((1 << 20) + (1 << 16))
 static int fuse, press; static pid_t child;
 
@@ -39,26 +38,17 @@ static void folders(const char *to, const char *of, int coming) {      // Deskto
     snprintf(want, sizeof want, "%s/%s", to, f[i]); if (!symlink(want, p) && lchown(p, home.st_uid, home.st_gid)) {}
   }
 }
-static int ours(FILE *f) {      // is a Desktop of yours still lying there from an earlier one? The cage's own mount below it stays
-  char l[4096]; int yes = 0; rewind(f); while (fgets(l, sizeof l, f)) if (strstr(l, " " PANEL " ")) yes = strstr(l, " - fuse home ") != 0; return yes;
-}
 static int inside(const char *pid, int go, int tell) {
   char p[64], o[160]; snprintf(p, sizeof p, "/proc/%s/ns/mnt", pid); int ns = open(p, O_RDONLY | O_CLOEXEC); snprintf(p, sizeof p, "/proc/%s/root", pid); int root = open(p, O_RDONLY | O_CLOEXEC); unsigned char e = 0;
-  snprintf(p, sizeof p, "/proc/%s/mountinfo", pid); FILE *f = fopen(p, "re");
-  if (ns < 0 || root < 0 || !f || setns(ns, CLONE_NEWNS) || fchdir(root) || chroot(".") || chdir("/")) e = errno;
+  if (ns < 0 || root < 0 || setns(ns, CLONE_NEWNS) || fchdir(root) || chroot(".") || chdir("/")) e = errno;
   if (!e) {
-    for (int i = 0; i < 4 && ours(f); i++) umount2(PANEL, MNT_DETACH | UMOUNT_NOFOLLOW);
     for (int i = 0; i < 4; i++) umount2(HERE, MNT_DETACH | UMOUNT_NOFOLLOW);      // what an earlier one left
     if ((mkdir("/home", 0755) && errno != EEXIST) || (mkdir(HERE, 0755) && errno != EEXIST)) e = errno;
     snprintf(o, sizeof o, "fd=%d,rootmode=40000,user_id=0,group_id=0,allow_other,default_permissions,max_read=1048576", fuse);
     if (!e && mount("home", HERE, "fuse", MS_NOSUID | MS_NODEV | MS_NOATIME, o)) e = errno;
   }
   close(fuse); if (write(tell, &e, 1) != 1 || e) return 1; close(tell);
-  char c; if (read(go, &c, 1) == 1) {      // it answers
-    folders(HERE, "/workspace", 1); int put = !lstat(PANEL, &(struct stat){ 0 }) && !mount(HERE "/Desktop", PANEL, 0, MS_BIND, 0);
-    while (read(go, &c, 1) > 0) {}      // it ends
-    if (put) umount2(PANEL, MNT_DETACH | UMOUNT_NOFOLLOW); folders("/workspace", HERE, 0);
-  }
+  char c; if (read(go, &c, 1) == 1) { folders(HERE, "/workspace", 1); while (read(go, &c, 1) > 0) {} folders("/workspace", HERE, 0); }      // it answers; it ends
   umount2(HERE, MNT_DETACH | UMOUNT_NOFOLLOW); return 0;
 }
 static void bye(void) { static pthread_mutex_t once = PTHREAD_MUTEX_INITIALIZER; pthread_mutex_lock(&once); close(press); waitpid(child, 0, 0); _exit(0); }

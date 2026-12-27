@@ -1,3 +1,0 @@
-#!/bin/bash
-b=/usr/local/bin/google-chrome-stable; [ -x "$b" ] || b=/usr/local/bin/chromium
-exec "$b" --app=https://claude.ai/duet
