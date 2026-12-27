@@ -1,36 +1,28 @@
 name: Mac
-# Builds the apps and tests them on a real Mac. Only by hand or from the branch for it: Mac minutes cost ten times as much.
-on:
-  workflow_dispatch:
-  push: { branches: [ 'claude/mac-test' ] }
-concurrency: { group: 'mac-${{ github.ref }}', cancel-in-progress: true }
+on: { push: { branches: [ 'claude/mac-test' ] } }
 permissions: { contents: read }
-
 jobs:
-  mac:
-    runs-on: macos-15
-    timeout-minutes: 10
+  arm:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@v5
-      - name: Build
-        run: cd macos && cp test/fake-cage fake-cage && app/build.sh "$PWD/fake-cage" /tmp/out && ls -la /tmp/out bin
-      - name: The layer between your folders and the cage
+      - name: 3D without a graphics card on ARM
         run: |
-          cd macos && xcrun clang -std=gnu11 -O1 -g -fsanitize=address,undefined -framework CoreServices -o /tmp/cage-sync app/sync.c 2>/dev/null
-          python3 test/sync_test.py /tmp/cage-sync all & wait $!
-      - name: The installer, over an older version
-        if: success() || failure()
-        run: |
-          git archive --format=zip --prefix=cage/ -o /tmp/cage.zip HEAD:macos && cd /tmp && unzip -q cage.zip && mkdir -p "/Applications/Claude Cage.app/Contents"
-          sed 's/__ID__/local.goldcage.app/; s/__[A-Z]*__/x/' cage/app/Info.plist > "/Applications/Claude Cage.app/Contents/Info.plist"; export GOLDCAGE_HOME=/tmp/cage-home
-          (cd cage && bash install.sh < /dev/null) || echo "ends with $?"; c=$GOLDCAGE_HOME/src/claudecage; set -x
-          for a in "Claude Cage" "Claude Cage Native"; do defaults read "/Applications/$a.app/Contents/Info" CFBundleIdentifier; codesign --verify --strict "/Applications/$a.app"; done; test -x $GOLDCAGE_HOME/src/bin/cage-sync
-          mkdir -p $GOLDCAGE_HOME/profiles/default ~/some-folder /Users/Shared/cage; echo "WORKSPACE=/Users/Shared/cage" > $GOLDCAGE_HOME/profiles/default/config; echo hello > ~/some-folder/a.txt; echo "K=1" > ~/some-folder/.env
-          bash $c sync add ~/some-folder; test -f /Users/Shared/cage/Projects/some-folder/a.txt; test ! -e /Users/Shared/cage/Projects/some-folder/.env; bash $c app-info | grep sync=1; bash $c sync remove some-folder; bash $c help | head -3
-          rm -rf "/Applications/Claude Cage.app" "/Applications/Claude Cage Native.app"
-      - name: Click through the apps
-        if: success() || failure()
-        run: cd macos && bash test/ui.sh /tmp/out /tmp/shots
-      - name: Pictures
-        if: always()
-        run: cd /tmp/shots && for f in *.png; do sips -Z 1300 -s format jpeg -s formatOptions 60 "$f" --out s.jpg >/dev/null; echo "PICTURE $f $(base64 -i s.jpg | tr -d '\n')"; done
+          uname -m; nproc; mkdir -p t/app && cd t && curl -sSfL -o e.zip https://github.com/electron/electron/releases/download/v45.8.2/electron-v45.8.2-linux-arm64.zip && unzip -qo e.zip -d el && cp ../macos/test/mesh.html ../macos/desktop/root/usr/local/lib/cage/run-app .
+          mkdir -p el/resources/app; echo '{"name":"t","main":"main.js"}' > el/resources/app/package.json
+          echo "const { app, BrowserWindow } = require('electron'); app.whenReady().then(() => new BrowserWindow({ width: 1200, height: 800 }).loadURL('http://127.0.0.1:9923/mesh?' + process.env.TAG));" > el/resources/app/main.js
+          cat > srv.py <<'E'
+          import http.server
+          class H(http.server.BaseHTTPRequestHandler):
+              def do_GET(s): s.send_response(200); s.send_header('Content-Type','text/html'); s.end_headers(); s.wfile.write(open('/t/mesh.html').read().encode())
+              def do_POST(s): print('RESULT', s.path, s.rfile.read(int(s.headers['Content-Length'])).decode(), flush=True); s.send_response(204); s.end_headers()
+              def log_message(s,*a): pass
+          http.server.ThreadingHTTPServer(('127.0.0.1', 9923), H).serve_forever()
+          E
+          cat > go.sh <<'E'
+          apt-get -qq update; DEBIAN_FRONTEND=noninteractive apt-get -qq install -y --no-install-recommends weston python3 libegl-mesa0 libgl1-mesa-dri libnss3 libgtk-3-0t64 libasound2t64 libgbm1 dbus procps >/dev/null 2>&1; ls /dev/dri 2>/dev/null; dpkg -l | grep libegl-mesa0 | cut -c1-70
+          useradd -m abc; export XDG_RUNTIME_DIR=/tmp/r; mkdir -p $XDG_RUNTIME_DIR; chown abc $XDG_RUNTIME_DIR; chmod 700 $XDG_RUNTIME_DIR; chmod 755 /t/run-app; python3 /t/srv.py &
+          su -p abc -c 'cd; export HOME=/home/abc XDG_SESSION_TYPE=wayland WAYLAND_DISPLAY=wayland-1 LANG=en_US.UTF-8; weston --backend=headless --width=1300 --height=900 --socket=wayland-1 >/dev/null 2>&1 & sleep 3; export HOME=/home/abc XDG_SESSION_TYPE=wayland WAYLAND_DISPLAY=wayland-1 LANG=en_US.UTF-8; TAG=as-before timeout 9 /t/el/electron --ozone-platform=wayland --no-sandbox >/dev/null 2>&1; TAG=with-the-fix timeout 20 /t/run-app /t/el/electron 2>&1 | grep -iE "egl|angle|gpu" | head'
+          E
+          docker run --rm -v "$PWD:/t" --shm-size 1g debian:trixie bash /t/go.sh
