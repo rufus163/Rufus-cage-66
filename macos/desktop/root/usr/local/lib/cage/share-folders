@@ -6,7 +6,7 @@ H=/config; W=/workspace; end=$((SECONDS + 80))        # a very large folder cont
 as() { timeout "$((end > SECONDS ? end - SECONDS : 1))" /command/s6-setuidgid abc "$@"; }
 folders="Desktop Documents Downloads Pictures"
 if ! as test -w "$W"; then for d in $folders; do [ -L "$H/$d" ] || as mkdir -p "$H/$d"; done; exit 0; fi
-for d in Movies Music; do case "$(readlink "$H/$d")" in /home/me/*) unlink "$H/$d" ;; esac; done
+for d in Movies Videos Music; do case "$(readlink "$H/$d")" in /home/me/*) unlink "$H/$d" ;; esac; done
 for d in $folders; do
   [ "$(readlink "$H/$d")" != "/home/me/$d" ] || ln -sfn "$W/$d" "$H/$d"      # from when your own were there (see mac-files); they come back with the app
   if [ -L "$H/$d" ]; then [ "$(readlink "$H/$d")" != "$W/$d" ] || as mkdir -p "$W/$d"; continue; fi

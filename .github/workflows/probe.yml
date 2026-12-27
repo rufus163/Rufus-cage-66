@@ -28,10 +28,10 @@ jobs:
           $ErrorActionPreference = 'Continue'; $app = "$env:LOCALAPPDATA\ClaudeCage\app"; $bad = 0; function Ok($w, $g, $d) { if ($g) { "  ok    $w" } else { "  FAIL  $w  $d"; $script:bad++ } }
           $cage = "$app\claudecage.exe"; Get-ChildItem $app | Format-Table Name, Length, LastWriteTime
           $t = & $cage status 2>&1 | Out-String; Ok 'runs, and locked' ($t -match 'running' -and $t -match 'LOCKED') $t
-          $t = & $cage shell bash -c 'cat ~/marker ~/Documents/doc.txt; curl -s -m 5 -o /dev/null -w "%{http_code}" https://example.com' 2>&1 | Out-String; Ok 'your files are there, and nothing goes out' ($t -match 'mine\s+doc\s+000') $t
+          $t = & $cage shell bash -c 'cat ~/marker /workspace/Documents/doc.txt; curl -s -m 5 -o /dev/null -w "%{http_code}" https://example.com' 2>&1 | Out-String; Ok 'your files are there, and nothing goes out' ($t -match 'mine\s+doc\s+000') $t
           Ok 'both apps' ((Test-Path "$app\Claude Cage.exe") -and (Test-Path "$app\Claude Cage Native.exe")) ''
           $links = Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter 'Claude Cage*.lnk'; Ok 'both in the Start menu' (@($links).Count -eq 2) "$links"
-          Ok 'the old window is not left behind' (-not (Get-Process 'Claude Cage' -ErrorAction SilentlyContinue)) ''
+          $w = Get-Process 'Claude Cage' -ErrorAction SilentlyContinue; Ok 'the window is open again, the new one' ($w -and $w.MainModule.FileVersionInfo.FileVersion -like '2.*') "$($w.MainModule.FileVersionInfo.FileVersion)"
           $end = (& $cage gate --lines 2>$null | Where-Object { $_ -match '"gate"' } | Select-Object -Last 1) | ConvertFrom-Json; & $cage vpn yes $end.net; $t = & $cage check 2>&1 | Out-String; Ok 'opens after a yes' ($LASTEXITCODE -eq 0) $t
           Set-Content "$env:USERPROFILE\Documents\mine.txt" 'real'; $t = & $cage shell bash -c 'cat ~/marker /home/me/Documents/mine.txt; echo changed > /home/me/Documents/mine.txt; ls -A /home/me; safety-check' 2>&1 | Out-String; Ok 'Claude works in the real files' ($t -match 'mine\s+real' -and (Get-Content "$env:USERPROFILE\Documents\mine.txt") -eq 'changed' -and $t -notmatch 'AppData') $t; $t
           $t = & "$app\goldcage.exe" status 2>&1 | Out-String; Ok 'the old name works too' ($t -match 'open, through your VPN') $t

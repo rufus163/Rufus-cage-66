@@ -109,7 +109,7 @@ Open a new one after installing:
 
 ### The shared folder
 
-`C:\Users\Public\cage` on the PC is `/workspace` in the cage, without a filter in between. Only your account can open it. The desktop's Desktop, Documents, Downloads and Pictures are inside it, so whatever you save there is in Explorer at once, and the other way round. A shortcut or other file that would make Windows connect somewhere just by being shown gets `.blocked` added to its name.
+`C:\Users\Public\cage` on the PC is `/workspace` in the cage, without a filter in between. Only your account can open it. While Claude works in all your files, the cage's Desktop, Documents, Downloads and Pictures are your own ones. With that off, they are folders in the shared one, where you also find what was saved in them before. A shortcut or other file that would make Windows connect somewhere just by being shown gets `.blocked` added to its name.
 
 It is not in your own user folder because its path can be seen inside, and that would give away your account name. `claudecage config WORKSPACE D:\cage` picks another one.
 

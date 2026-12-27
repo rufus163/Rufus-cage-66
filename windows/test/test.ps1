@@ -33,6 +33,7 @@ $t = & wsl.exe -d ClaudeCage -u root --cd / --exec /bin/sh -c 'ls /mnt; ls /proc
 $t = & wsl.exe -d ClaudeCage -u root --cd / --exec /bin/sh -c 'ls /mnt/c 2>&1 | head -3; /opt/bin/docker -H unix:///run/cage/docker.sock ps -q | wc -l' | Out-String; Ok 'the engine does not mount the C: drive' ($t -match 'No such file') $t
 
 Write-Host "`nFiles"
+Ok 'Claude works in your files unless you say no' ((Cage status) -match '(?m)^your files +on') ''; $null = Cage pc off
 Set-Content "$share\from-windows.txt" 'hello from Windows'; $t = In 'cat /workspace/from-windows.txt'; Ok 'Windows file seen inside' ($t -match 'hello from Windows') $t
 $null = In 'echo hello from Linux > ~/Documents/from-linux.txt; chmod 755 ~/Documents/from-linux.txt; ln -sf from-linux.txt ~/Documents/link; stat -c %a ~/Documents/from-linux.txt'
 Ok 'desktop''s Documents is in the shared folder' ((Get-Content "$share\Documents\from-linux.txt" -ErrorAction SilentlyContinue) -match 'hello from Linux') ''
@@ -46,6 +47,7 @@ $t = In 'cat /workspace/Projects/work/src/a.py; ls -A /workspace/Projects/work; 
 $null = Cage sync sync; Ok 'what Claude changes arrives' ((Get-Content "$mine\src\a.py") -eq 'two') ''
 
 Write-Host "`nAll your files"
+$null = Cage pc on; $t = In 'readlink ~/Documents ~/Videos'; Ok 'its Documents are yours now' ($t -match '/home/me/Documents\s+/home/me/Videos') $t; Ok 'and what was in them before stays in the shared folder' (Test-Path "$share\Documents\from-linux.txt") ''
 Set-Content "$mine\src\b.py" 'mine'; Push-Location "$mine\src"; $w = [Diagnostics.Stopwatch]::StartNew(); $t = Cage shell bash -c 'pwd; cat b.py; echo direct > b.py; echo new > c.py; mount | grep " /home/me "'; Ok "a terminal starts in the folder you are in, with the real files ($([int]$w.ElapsedMilliseconds) ms)" ($t -match '(?m)^/home/me/work/src\s*$' -and $t -match 'mine') $t; Pop-Location
 Ok 'what Claude writes is in the file itself' ((Get-Content "$mine\src\b.py") -eq 'direct' -and (Get-Content "$mine\src\c.py") -eq 'new') ''; Ok 'through the filter, and nothing else' ($t -match 'fuse' -and $t -notmatch '9p|drvfs|virtiofs') $t
 $t = In 'cat /home/me/work/.env; ls -A /home/me | tr "\n" " "; ls -d /home/me/AppData /home/me/.ssh /home/me/NTUSER.DAT; grep -rl . /home/me/work/.env; mv /home/me/work/.env /home/me/work/env.txt; cat /home/me/work/env.txt'; Ok 'passwords are kept back, however it is asked' ($t -notmatch 'KEY=1' -and $t -match 'Permission denied') $t

@@ -148,7 +148,7 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
             case "update": NeedSetup(); if (!Running) Start(true); NeedOpen(); return InBox("box-update");
             case "apps": NeedSetup(); if (!Running) Start(); return InBox(new[] { "/usr/local/lib/cage/apps" }.Concat(a.Length > 0 ? a : new[] { "show" }).ToArray());
             case "rebuild": NeedSetup(); Engine.Up(p, true); Build("--pull", "--no-cache"); QuitApps(); Start(); return 0;
-            case "upgrade": NeedSetup(); var open = CloseWindows(); Engine.Renew(p); BuildWindow(); Engine.Up(p, true); Build(); QuitApps(); More(); if (p.Native) { Ui.Yes = true; NativeOn(); } else Start(); Ready(); foreach (string x in open) if (File.Exists(x)) Process.Start(new ProcessStartInfo(x) { UseShellExecute = true }).Dispose(); return 0;
+            case "upgrade": NeedSetup(); var open = CloseWindows(); Engine.Renew(p); BuildWindow(); Engine.Up(p, true); Build(); QuitApps(); More(); if (p.Native) { Ui.Yes = true; NativeOn(); } else Start(); Ready(); WhereItWent(); foreach (string x in open) if (File.Exists(x)) Process.Start(new ProcessStartInfo(x) { UseShellExecute = true }).Dispose(); return 0;
             case "native": return NativeCommands(a);
             case "native-host": return Native.Host(p);
             case "native-test": Session.Names(Native.Drive, p["WORKSPACE"]); return NativeTries(Console.In.ReadToEnd().Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries).ToList()) ? 0 : 1;
@@ -446,6 +446,11 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
     // gets to see what Windows and your apps keep about you next to them.
     static string FilesLog { get { return Path.Combine(p.Dir, "pc.log"); } }
     static string FilesWord { get { return p.Files ? "on: Claude works in your files, without what says who you are" : "off: Claude sees only the shared folder, and folders you connect"; } }
+    /// The cage's Desktop, Documents, ... are yours now. An earlier version kept what was saved there in the shared folder.
+    static void WhereItWent() {
+        var old = new[] { "Desktop", "Documents", "Downloads", "Pictures" }.Where(d => { string f = Path.Combine(p["WORKSPACE"], d); return Directory.Exists(f) && Directory.EnumerateFileSystemEntries(f).Any(x => !Path.GetFileName(x).Equals("desktop.ini", StringComparison.OrdinalIgnoreCase)); }).ToList();
+        if (p.Files && old.Count > 0) { Ui.Say(); Ui.Warn("The cage's Desktop, Documents, Downloads and Pictures are your own ones now. What was saved in them before is still here:"); foreach (string d in old) Ui.Warn("  " + Path.Combine(p["WORKSPACE"], d)); }
+    }
     static int Pc(string what) {
         NeedSetup();
         if (what == "on" || what == "off") { p["PC_FILES"] = what; if (what == "off") Direct.Leave(p.FilesDir); Ui.Say(what == "on" ? "Claude works in your files from now on. Close and reopen the window." : "Claude sees only the shared folder, and folders you connect. Close and reopen the window."); return 0; }
@@ -552,7 +557,7 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
         using (var f = File.Create(file)) r = Engine.Get(null, s => s.CopyTo(f), "docker", "run", "--rm", "--network", "none", "--entrypoint", "tar", "-v", p["DATA_VOLUME"] + ":/d:ro", "goldcage-desktop", "-C", "/d", "--exclude=./.XDG", "--exclude=./.cache", "--exclude=./ssl", "-czf", "-", ".");
         if (was) Start(); else Engine.DownIfIdle();
         if (!r.Ok || !Whole(file)) throw new Problem("The backup failed; do not rely on " + file + "\n" + r.Errors.Trim());
-        Ui.Say("Saved " + file); Ui.Say("Desktop, Documents, Downloads and Pictures are not in it: they are on your PC already, in " + p["WORKSPACE"] + "."); Ui.Warn("It contains your logins. Keep it somewhere private.");
+        Ui.Say("Saved " + file); Ui.Say("Desktop, Documents, Downloads and Pictures are not in it: they are on your PC already" + (p.Files ? "." : ", in " + p["WORKSPACE"] + ".")); Ui.Warn("It contains your logins. Keep it somewhere private.");
     }
     static bool Whole(string file) {
         try { using (var z = new GZipStream(File.OpenRead(file), CompressionMode.Decompress)) { var b = new byte[1 << 16]; long n = 0; int got; while ((got = z.Read(b, 0, b.Length)) > 0) n += got; return n >= 1024 && n % 512 == 0; } } catch (InvalidDataException) { return false; } catch (IOException) { return false; }

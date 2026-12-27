@@ -29,13 +29,14 @@
 static int fuse, press; static pid_t child;
 
 static void folders(const char *to, const char *of, int coming) {      // Desktop, Documents, ... of the cage's home are links; they lead to yours while these are here
-  static const char *const f[] = { "Desktop", "Documents", "Downloads", "Pictures", "Movies", "Music" }; char p[64], want[128], is[128]; struct stat home, s; if (stat("/config", &home)) return;
-  for (int i = 0; i < 6; i++) {
+  static const char *const f[] = { "Desktop", "Documents", "Downloads", "Pictures", "Movies", "Videos", "Music" }; char p[64], want[128], is[128]; struct stat home, s; if (stat("/config", &home)) return;
+  for (int i = 0; i < 7; i++) {
     snprintf(p, sizeof p, "/config/%s", f[i]); snprintf(want, sizeof want, "%s/%s", of, f[i]); ssize_t n = readlink(p, is, sizeof is - 1); if (n > 0) is[n] = 0;
     int ours = n > 0 && !strcmp(is, want); if (!ours && (!coming || !lstat(p, &s))) continue;
     if (ours && unlink(p)) continue;
     if (!coming && i > 3) continue;
-    snprintf(want, sizeof want, "%s/%s", to, f[i]); if (!symlink(want, p) && lchown(p, home.st_uid, home.st_gid)) {}
+    snprintf(want, sizeof want, "%s/%s", to, f[i]); if (i > 3 && stat(want, &s)) continue;      // a Mac calls it Movies, Windows Videos
+    if (!symlink(want, p) && lchown(p, home.st_uid, home.st_gid)) {}
   }
 }
 static int inside(const char *pid, int go, int tell) {
