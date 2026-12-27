@@ -3,7 +3,7 @@ on: { push: { branches: [ 'claude/friendly-volta-11f4xq' ], paths: [ '.github/wo
 concurrency: { group: 'probe-${{ github.ref }}', cancel-in-progress: true }
 permissions: { contents: read }
 jobs:
-  # 409
+  # 18857
   real:
     runs-on: windows-2025
     timeout-minutes: 30
@@ -17,5 +17,14 @@ jobs:
       - run: |
           $cage = "$env:LOCALAPPDATA\ClaudeCage\app\claudecage.exe"; $end = (& $cage gate --lines 2>$null | Where-Object { $_ -match '"gate"' } | Select-Object -Last 1) | ConvertFrom-Json; & $cage vpn yes $end.net; & $cage check | Select-Object -Last 3; exit 0
       - run: .\.github\probe.ps1 -Out "$env:RUNNER_TEMP\out"; exit 0
+      - if: always()
+        run: Get-ChildItem "$env:RUNNER_TEMP\out\*.jpg" -ErrorAction SilentlyContinue | ForEach-Object { "PICTURE $($_.Name) " + [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)) }; exit 0
+  ui:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults: { run: { shell: powershell } }
+    steps:
+      - uses: actions/checkout@v5
+      - run: Set-DisplayResolution -Width 1920 -Height 1080 -Force; .\windows\test\ui.ps1 -Out "$env:RUNNER_TEMP\out"
       - if: always()
         run: Get-ChildItem "$env:RUNNER_TEMP\out\*.jpg" -ErrorAction SilentlyContinue | ForEach-Object { "PICTURE $($_.Name) " + [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)) }; exit 0

@@ -17,11 +17,12 @@ foreach ($x in @('Claude Cage', 'DESKTOP', 'cage.ico'), @('Claude Cage Native', 
 & $csc /nologo /optimize+ /codepage:65001 "/out:$app\goldcage.exe" "$here\Fake.cs" "$src\Sync.cs" "$src\Rules.cs" "$src\Photos.cs" "$src\Disk.cs"; if ($LASTEXITCODE) { throw 'The stand-in does not compile' }
 
 $server = @'
-import http.server, os, sys, time
+import base64, http.server, os, sys, time
 page = open(sys.argv[1], "rb").read()
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(s):
         if s.path.startswith("/sent"): open(os.path.join(os.environ["FAKE"], "sent"), "a").write(s.path[6:] + "\n"); s.send_response(204); s.end_headers(); return
+        if s.headers.get("User-Agent") and s.headers.get("Authorization") != "Basic " + base64.b64encode(b"desktop:x").decode(): s.send_response(401); s.send_header("WWW-Authenticate", 'Basic realm="cage"'); s.send_header("Content-Length", "0"); s.end_headers(); return      # as the real one
         slow = os.path.join(os.environ["FAKE"], "slow")
         if s.path == "/" and s.headers.get("User-Agent") and os.path.exists(slow): time.sleep(float(open(slow).read()))      # the app itself asks without a name
         s.send_response(200); s.send_header("Content-Type", "text/html"); s.end_headers(); s.wfile.write(page)
@@ -90,7 +91,7 @@ function NativeApp {
   $null = $script:proc.CloseMainWindow(); Ok 'quitting ends it' ($script:proc.WaitForExit(15000)); Ok 'and stops the cage' ((Get-Content "$D\calls" | Select-Object -Last 1) -match 'stop'); Ok 'and leaves nothing running' (Soon { -not (Get-Process goldcage -ErrorAction SilentlyContinue) })
 }
 function DesktopApp {
-  Write-Host "`nClaude Cage"; Set-Content "$D\gate" 'open' -NoNewline; Set-Content "$D\heard" ''; foreach ($slow in 0, 1, 2) { Set-Content "$D\slow" "$slow" -NoNewline; Open 'Claude Cage'; $null = Soon { Shown 'Claude Cage is ready' } 40; Press 'Open Desktop'; Ok "the desktop can be seen when its page takes $slow s" (Soon { Front; Painted } 15); $null = $script:proc.CloseMainWindow(); $null = $script:proc.WaitForExit(9000) }
+  Write-Host "`nClaude Cage"; Set-Content "$D\gate" 'open' -NoNewline; Set-Content "$D\heard" ''; foreach ($slow in 0, 1, 2) { Set-Content "$D\slow" "$slow" -NoNewline; Open 'Claude Cage'; $null = Soon { Shown 'Claude Cage is ready' } 40; Press 'Open Desktop'; $t = [Diagnostics.Stopwatch]::StartNew(); Ok "the desktop can be seen when its page takes $slow s" (Soon { Front; Painted } 15); "        after $($t.ElapsedMilliseconds) ms"; $null = $script:proc.CloseMainWindow(); $null = $script:proc.WaitForExit(9000) }
   Set-Content "$D\slow" '5' -NoNewline; Open 'Claude Cage'; $desk = $script:proc; Ok 'ready page' (Soon { Shown 'Claude Cage is ready' } 40)
   Press 'Open Desktop'; Remove-Item "$D\slow"; Ok 'it says that it is opening' (Soon { Shown 'Opening' } 3); Ok 'and shows the page as soon as it is there' (Soon { Front; Painted } 15); Shot '20-slow'; Menu 'Desktop' 'Safety Page'; Ok 'and the first page again' (Soon { Shown 'Claude Cage is ready' }); Shot '20-desktop-ready'
   Ok 'folders are looked after here too' (Soon { Get-CimInstance Win32_Process -Filter "Name='goldcage.exe'" | Where-Object CommandLine -match 'sync serve' })

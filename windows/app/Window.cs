@@ -208,6 +208,7 @@ class Cage : Window {
         var r = await Command.Run(profile, null, "app-info"); if (r.Key != 0) { Tell("Something is not right", r.Value); return false; }
         info = r.Value.Split('\n').Select(l => l.Trim().Split(new[] { '=' }, 2)).Where(x => x.Length == 2).GroupBy(x => x[0]).ToDictionary(x => x.Key, x => x.First()[1]); return true;
     }
+    string Page { get { return "http://127.0.0.1:" + Port + "/"; } }
     int Port { get { int n; return int.TryParse(Info("port"), out n) ? n : 0; } }
     protected async void Start() {
         if (busy) return; busy = true; Reveal(false); home.Working("Starting\u2026"); bool go = false;
@@ -242,10 +243,10 @@ class Cage : Window {
 
     // ---------- the lock ----------
     protected async void Check(bool again) {
-        if (checking || busy) return; checking = true; if (!unlocked || again) { Reveal(false); home.Checking(); } Row end = null;
+        if (checking || busy) return; checking = true; if (!unlocked || again) { Reveal(false); home.Checking(); } Row end = null; if (web == null && !aside && Port > 0) Open();
         var r = await Command.Run(profile, l => { var d = J.Read(l); if (d == null) return; if (d.ContainsKey("gate")) end = d; else if (d.ContainsKey("note")) { home.Checking(); home.Note(J.Text(d, "note")); } else home.Add(d); }, "gate", "--lines");
         checking = false; string g = J.Text(end, "gate"); bool was = unlocked; unlocked = r.Key == 0 && g == "open"; asked = !unlocked && J.Text(end, "net") != "" ? J.Text(end, "net") : null; State();
-        if (unlocked) { last = end; offline = resting = false; home.Open(end); gate.Start(); Take(); if (web == null) Open(); Opened(); Reveal(wanted); return; }
+        if (unlocked) { last = end; offline = resting = false; home.Open(end); gate.Start(); Take(); if (web == null || asleep != null && asleep != Page) Open(); else if (asleep != null) Go(asleep); Opened(); Reveal(wanted); return; }
         Reveal(false); if (was) Shut();
         if (g == "ask") home.Ask(end); else if (end != null) { home.Locked(end); offline = J.Text(end, "why") == "offline"; if (offline) Again(); } else Tell("The check could not run", r.Value);
     }
@@ -289,12 +290,12 @@ class Cage : Window {
 
     // ---------- the page ----------
     protected async void Open() {
-        if (aside) Take(); Unload(); declined = false; tries = 0; string ours = "http://127.0.0.1:" + Port + "/", why = null; bool missing = false;
+        if (aside) Take(); Unload(); declined = false; tries = 0; string ours = Page, why = null; bool missing = false; WebView2 mine = null;
         try {
             var options = new CoreWebView2EnvironmentOptions("--proxy-server=http://127.0.0.1:9 --proxy-bypass-list=<-loopback>;127.0.0.1:" + Port + " --force-webrtc-ip-handling-policy=disable_non_proxied_udp --disable-background-networking --disable-component-update --disable-domain-reliability --no-pings --autoplay-policy=no-user-gesture-required");
             var environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Path.GetFullPath(folder), (Program.Native ? "webview-native-" : "webview-") + Port), options);
             var control = environment.CreateCoreWebView2ControllerOptions(); control.IsInPrivateModeEnabled = true; if (web != null) return;
-            var w = new WebView2 { DefaultBackgroundColor = System.Drawing.Color.FromArgb(31, 34, 38), Visibility = Visibility.Hidden }; web = w; stage.Children.Insert(0, w);
+            var w = new WebView2 { DefaultBackgroundColor = System.Drawing.Color.FromArgb(31, 34, 38), Visibility = Visibility.Hidden }; web = mine = w; stage.Children.Insert(0, w);
             await w.EnsureCoreWebView2Async(environment, control); if (w != web) return; var c = w.CoreWebView2; var set = c.Settings;
             set.AreBrowserAcceleratorKeysEnabled = set.AreDefaultContextMenusEnabled = set.AreDevToolsEnabled = set.AreHostObjectsAllowed = set.IsBuiltInErrorPageEnabled = set.IsGeneralAutofillEnabled = false;
             set.IsPasswordAutosaveEnabled = set.IsPinchZoomEnabled = set.IsReputationCheckingRequired = set.IsStatusBarEnabled = set.IsSwipeNavigationEnabled = set.IsZoomControlEnabled = false;
@@ -306,15 +307,22 @@ class Cage : Window {
             c.WebMessageReceived += (s, e) => { if (e.Source.StartsWith(ours)) Said(e); };
             c.ProcessFailed += (s, e) => { if (w == web && e.ProcessFailedKind != CoreWebView2ProcessFailedKind.UtilityProcessExited && e.ProcessFailedKind != CoreWebView2ProcessFailedKind.GpuProcessExited) Dispatcher.BeginInvoke((Action)Open); };
             c.NavigationCompleted += (s, e) => {
-                if (w != web) return; if (!e.IsSuccess) { Tell("The window could not open", "The cage does not answer (" + e.WebErrorStatus + ")."); return; }
+                if (w != web) return;
+                if (!e.IsSuccess) {      // it first comes back asking for the password, and goes on with it; or the page started over
+                    if (e.WebErrorStatus == CoreWebView2WebErrorStatus.ValidAuthenticationCredentialsRequired && tries > 0 && tries <= 5 || e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled) return;
+                    Tell("The window could not open", "The cage does not answer (" + e.WebErrorStatus + ")."); return;
+                }
                 live = true; misses = 0; TerminalInFront(); Reveal(wanted); Listen(); watch.Start();
             };
             using (var r = new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("page.js"))) await c.AddScriptToExecuteOnDocumentCreatedAsync(r.ReadToEnd().Replace("SCALE", Info("scale") == "1" ? "1" : "2").Replace("WAYLAND", Info("wayland") == "false" ? "false" : "true").Replace("ALONE", Program.Native ? "true" : "false"));
-            c.Navigate(ours);
-        } catch (WebView2RuntimeNotFoundException) { missing = true; } catch (Exception e) { why = e.Message; Program.Log(e.ToString()); }
+            if (unlocked) Go(ours); else asleep = ours;
+        } catch (WebView2RuntimeNotFoundException) { missing = true; } catch (Exception e) { if (mine != web) return; why = e.Message; Program.Log(e.ToString()); }      // or it was closed meanwhile
+        if ((missing || why != null) && !unlocked) { Unload(); return; }      // said when it is needed
         if (missing) { modal++; if (Look.Ask(this, "Microsoft\u2019s WebView2 Runtime is missing", "The window needs it, and this PC does not have it.", "Get It from Microsoft", "Cancel") == 0) Process.Start("https://go.microsoft.com/fwlink/p/?LinkId=2124703"); modal--; } else if (why != null) Tell("The window could not open", why);
     }
-    protected void Unload() { watch.Stop(); live = false; misses = 0; if (web != null) { var w = web; web = null; stage.Children.Remove(w); w.Dispose(); } }
+    string asleep;      // where the page will be, while nothing has passed yet: the control is there, so that it opens at once
+    void Go(string to) { asleep = null; var w = web; w.CoreWebView2.Navigate(to); Task.Delay(30000).ContinueWith(t => Dispatcher.BeginInvoke((Action)(() => { if (w == web && !live && unlocked) Tell("The window could not open", "The cage does not answer."); }))); }
+    protected void Unload() { watch.Stop(); live = false; asleep = null; misses = 0; if (web != null) { var w = web; web = null; stage.Children.Remove(w); w.Dispose(); } }
 
     /// From the page. A copy made in the cage, "!fullscreen", or "!drop" and "!upload" with files you chose. Only while you are looking at it.
     void Said(CoreWebView2WebMessageReceivedEventArgs e) {
