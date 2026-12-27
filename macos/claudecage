@@ -221,7 +221,9 @@ dc() {
   local compose; if docker compose version >/dev/null 2>&1; then compose="docker compose"; elif has docker-compose; then compose=docker-compose; else die "Docker Compose is missing. With Homebrew: brew install docker-compose"; fi
   MEM_LIMIT="$mem" DPI="$dpi" BOX_UID="$uid" HOST_PORTS="$ports" BUILD_PROXY="$(proxy_url host.docker.internal)" $compose -p "$PROJ" --env-file "$CFG" "${files[@]}" "$@"
 }
-box()     { docker ps -q --filter "label=com.docker.compose.project=$PROJ" --filter "label=com.docker.compose.service=desktop" 2>/dev/null | head -1; }
+# Everything made from its image carries the first two labels, also the helper for your files. The last one only the cage itself has.
+part()    { local s="$1"; shift; docker ps -q "$@" --filter "label=com.docker.compose.project=$PROJ" --filter "label=com.docker.compose.service=$s" --filter label=com.docker.compose.oneoff=False 2>/dev/null | head -1; }
+box()     { part desktop; }
 running() { [ -n "$(box)" ]; }
 image_ok() { docker image inspect goldcage-desktop >/dev/null 2>&1 && docker image inspect goldcage-gateway >/dev/null 2>&1; }
 
@@ -320,7 +322,7 @@ cmd_build() {  # [build options]
 }
 
 keep_mine() {  # before the cage is replaced by a newer one: your files outside the home folder, and which apps you added
-  local c; c="$(docker ps -aq --filter "label=com.docker.compose.project=$PROJ" --filter "label=com.docker.compose.service=desktop" | head -1)"
+  local c; c="$(part desktop -a)"
   [ -n "$c" ] || return 0
   if docker cp "$c:/usr/local/lib/cage/files" - >/dev/null 2>&1; then
     ! running || docker exec "$c" /usr/local/lib/cage/files keep || warn "Some files outside your home folder could not be kept; see above."; return 0
@@ -374,7 +376,7 @@ inside() {  # inside [-u user] cmd...   with a terminal when there is one
 # ---------- the lock ----------
 # The gateway starts locked: nothing leaves, not even through your VPN. cmd_gate runs every check and unlocks it only when
 # all of them have passed. What it cannot find out counts as not passed. The gateway keeps watching, and locks by itself.
-gw()   { docker ps -q --filter "label=com.docker.compose.project=$PROJ" --filter "label=com.docker.compose.service=gateway" 2>/dev/null | head -1; }
+gw()   { part gateway; }
 gate() { local g; g="$(gw)"; [ -n "$g" ] && docker exec "$g" gate "$@" 2>/dev/null; }
 unlocked() { case "$(gate status)" in open*) return 0 ;; esac; return 1; }
 MUST="tunnel direct ipv6 dns proxy lan rules closed folders serial radio settings native powers engine kernel sandbox clock browser"
@@ -522,7 +524,7 @@ cmd_mac() {
       [ -x "$s" ] || die "This part is missing. It is built together with the app: get Apple's command line tools (xcode-select --install), then run the installer again."
       b="$(box)"; i="$(docker inspect -f '{{.State.Pid}} {{.Image}}' "$b")" && u="$(docker exec "$b" id -u abc) $(docker exec "$b" id -g abc)" || exit 1
       # the first of two windows to come has it; only then is what an earlier one left cleared away
-      exec "$s" "$P/mac" ${u% *} ${u#* } /bin/bash -c 'docker rm -f "$1" >/dev/null 2>&1; exec docker run -i --rm --name "$1" --log-driver none --network none --pid host --privileged --read-only --entrypoint /usr/local/lib/cage/mac-files "$3" "$2"' _ "$n" "${i% *}" "${i#* }" 2> "$P/mac.log" ;;
+      exec "$s" "$P/mac" ${u% *} ${u#* } /bin/bash -c 'docker rm -f "$1" >/dev/null 2>&1; exec docker run -i --rm --name "$1" --label com.docker.compose.project= --label com.docker.compose.service= --log-driver none --network none --pid host --privileged --read-only --entrypoint /usr/local/lib/cage/mac-files "$3" "$2"' _ "$n" "${i% *}" "${i#* }" 2> "$P/mac.log" ;;
     *) say "$(files_on && echo "on: Claude works in your files, without what says who you are" || echo "off: Claude sees only the shared folder, and folders you connect")" ;;
   esac
 }
