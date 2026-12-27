@@ -1,0 +1,38 @@
+name: Probe
+on: { push: { branches: [ 'claude/friendly-volta-11f4xq' ], paths: [ '.github/workflows/probe.yml' ] } }
+concurrency: { group: 'probe-${{ github.ref }}', cancel-in-progress: true }
+permissions: { contents: read }
+jobs:
+  # 1
+  upgrade:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env: { GOLDCAGE_NOPAUSE: '1', GOLDCAGE_ALLOW_ADMIN: '1', WSL_UTF8: '1' }
+    defaults: { run: { shell: powershell } }
+    steps:
+      - uses: actions/checkout@v5
+        with: { ref: 6154a2e8bd7080e95adf1bae80bf8b79810d0e30, path: old }
+      - uses: actions/checkout@v5
+        with: { path: new }
+      - run: Start-Process python -ArgumentList "new\windows\test\proxy.py 1080 $env:RUNNER_TEMP\proxy.log" -WindowStyle Hidden
+      - name: The version from before
+        run: .\old\windows\install.cmd -y --proxy 1080
+      - name: Used a little, and its window left open
+        run: |
+          $cage = "$env:LOCALAPPDATA\ClaudeCage\app\goldcage.exe"; & $cage shell bash -c 'echo mine > ~/marker; echo doc > ~/Documents/doc.txt'
+          Start-Process "$env:LOCALAPPDATA\ClaudeCage\app\Claude Cage.exe"; Start-Sleep 20; Get-Process | Where-Object Name -match 'claude|goldcage' | Format-Table Id, Name, MainWindowTitle
+      - name: Update
+        run: .\new\windows\install.cmd -y
+      - name: What is there now
+        run: |
+          $ErrorActionPreference = 'Continue'; $app = "$env:LOCALAPPDATA\ClaudeCage\app"; $bad = 0; function Ok($w, $g, $d) { if ($g) { "  ok    $w" } else { "  FAIL  $w  $d"; $script:bad++ } }
+          $cage = "$app\claudecage.exe"; Get-ChildItem $app | Format-Table Name, Length, LastWriteTime
+          $t = & $cage status 2>&1 | Out-String; Ok 'runs, and locked' ($t -match 'running' -and $t -match 'LOCKED') $t
+          $t = & $cage shell bash -c 'cat ~/marker ~/Documents/doc.txt; curl -s -m 5 -o /dev/null -w "%{http_code}" https://example.com' 2>&1 | Out-String; Ok 'your files are there, and nothing goes out' ($t -match 'mine\s+doc\s+000') $t
+          Ok 'both apps' ((Test-Path "$app\Claude Cage.exe") -and (Test-Path "$app\Claude Cage Native.exe")) ''
+          $links = Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter 'Claude Cage*.lnk'; Ok 'both in the Start menu' (@($links).Count -eq 2) "$links"
+          Ok 'the old window is not left behind' (-not (Get-Process 'Claude Cage' -ErrorAction SilentlyContinue)) ''
+          $end = (& $cage gate --lines 2>$null | Where-Object { $_ -match '"gate"' } | Select-Object -Last 1) | ConvertFrom-Json; & $cage vpn yes $end.net; $t = & $cage check 2>&1 | Out-String; Ok 'opens after a yes' ($LASTEXITCODE -eq 0) $t
+          Set-Content "$env:USERPROFILE\Documents\mine.txt" 'real'; $t = & $cage shell bash -c 'cat ~/marker /home/me/Documents/mine.txt; echo changed > /home/me/Documents/mine.txt; ls -A /home/me; safety-check' 2>&1 | Out-String; Ok 'Claude works in the real files' ($t -match 'mine\s+real' -and (Get-Content "$env:USERPROFILE\Documents\mine.txt") -eq 'changed' -and $t -notmatch 'AppData') $t; $t
+          $t = & "$app\goldcage.exe" status 2>&1 | Out-String; Ok 'the old name works too' ($t -match 'open, through your VPN') $t
+          exit $bad
