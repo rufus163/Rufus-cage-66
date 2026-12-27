@@ -3,6 +3,7 @@ on: { push: { branches: [ 'claude/friendly-volta-11f4xq' ], paths: [ '.github/wo
 concurrency: { group: 'probe-${{ github.ref }}', cancel-in-progress: true }
 permissions: { contents: read }
 jobs:
+  # 31190
   ui:
     runs-on: windows-11-arm
     timeout-minutes: 15
@@ -23,6 +24,6 @@ jobs:
           $csc = "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe"; $s = 'windows\app'; New-Item -ItemType Directory C:\t | Out-Null
           $parts = [regex]::Matches((Get-Content windows\install.cmd -Raw), '%S%\\(\w+\.cs)') | ForEach-Object { "$s\$($_.Groups[1].Value)" }
           & $csc /nologo /optimize+ /codepage:65001 /platform:anycpu /out:C:\t\goldcage.exe /win32icon:$s\cage.ico /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Management.dll $parts; if ($LASTEXITCODE) { exit 1 }
-          $env:GOLDCAGE_ALLOW_ADMIN = '1'; C:\t\goldcage.exe help | Select-Object -First 3
+          $env:PYTHONUTF8 = '1'; $env:GOLDCAGE_ALLOW_ADMIN = '1'; C:\t\goldcage.exe help | Select-Object -First 3
           python windows\test\sync_test.py C:\t\goldcage.exe cases; $a = $LASTEXITCODE
           python windows\test\sync_test.py C:\t\goldcage.exe fuzz 60 11; if ($a -or $LASTEXITCODE) { exit 1 }

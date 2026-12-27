@@ -29,7 +29,7 @@ static class Disk {
     [StructLayout(LayoutKind.Sequential)] struct Status { public IntPtr Code, Information; }
     [StructLayout(LayoutKind.Sequential)] struct Basic { public long Created, Read, Written, Changed; public uint Attributes; }
     [StructLayout(LayoutKind.Sequential)] struct Tag { public uint Attributes, Reparse; }
-    [StructLayout(LayoutKind.Sequential)] struct Facts { public uint Attributes; public long Created, Read, Written; public uint Volume, SizeHigh, SizeLow, Links, IdHigh, IdLow; }
+    [StructLayout(LayoutKind.Sequential, Pack = 4)] struct Facts { public uint Attributes; public long Created, Read, Written; public uint Volume, SizeHigh, SizeLow, Links, IdHigh, IdLow; }
     [DllImport("ntdll.dll")] static extern int NtCreateFile(out SafeFileHandle file, uint access, ref Where where, out Status status, IntPtr size, uint attributes, uint share, uint disposition, uint options, IntPtr ea, uint eaLength);
     [DllImport("ntdll.dll")] static extern int NtSetInformationFile(SafeFileHandle file, out Status status, IntPtr data, uint length, int kind);
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetFileInformationByHandle(SafeFileHandle file, out Facts facts);

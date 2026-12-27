@@ -9,6 +9,7 @@ permissions: { contents: read }
 
 jobs:
   desktop:
+    if: "!contains(github.event.head_commit.message, '[probe]')"
     runs-on: windows-2025
     timeout-minutes: 45
     env: { GOLDCAGE_NOPAUSE: '1', GOLDCAGE_ALLOW_ADMIN: '1', WSL_UTF8: '1' }
