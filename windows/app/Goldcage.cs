@@ -479,7 +479,7 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
         Engine.Up(p); var ready = Engine.Get("card"); if (!ready.Ok) throw new Problem((ready.Errors + ready.Text).Trim());
         Ui.Say("Your NVIDIA card then encodes the picture and draws 3D pages. That is smoother, above all at 4K, and leaves the processor to Claude.");
         Ui.Say("What it costs:");
-        Ui.Say("  Programs in the cage can read the card's ID number, which never changes, so it can tell that it is this PC.");
+        Ui.Say("  Programs in the cage can read the card's ID number. It never changes, so your PC can be recognized by it.");
         Ui.Say("  Websites, Claude's too, can see its model.");
         Ui.Say("  Programs can reach one more part of Windows, its graphics driver. A fault in there could be a way out of the cage.");
         Ui.Say("The cage restarts for this, and what is open in it closes.");
