@@ -1,20 +1,19 @@
 #!/bin/bash
-# claudecage: sets up and runs the desktop. Written for the bash 3.2 that comes with macOS.
+# claudecage: sets up and runs the cage. Written for the bash 3.2 that comes with macOS.
 set -uo pipefail
 
 self="$0"; while [ -L "$self" ]; do l="$(readlink "$self")"; case "$l" in /*) self="$l" ;; *) self="$(dirname "$self")/$l" ;; esac; done
 SRC="$(cd "$(dirname "$self")" && pwd -P)"
 ROOT="${GOLDCAGE_HOME:-$HOME/.goldcage}"
-for APP in "$HOME/Applications/Claude Cage.app" "/Applications/Claude Cage.app"; do [ -d "$APP" ] && break; done     # install.sh leaves one
-ALONE="${APP%/*}/Claude Cage Native.app"      # only Claude, without a Linux desktop; next to the other
+for APP in "$HOME/Applications/Claude Cage Native.app" "/Applications/Claude Cage Native.app"; do [ -d "$APP" ] && break; done     # install.sh leaves one
 AGENTS="$HOME/Library/LaunchAgents"
 export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.orbstack/bin:/Applications/OrbStack.app/Contents/MacOS/xbin:/Applications/Docker.app/Contents/Resources/bin:/usr/sbin:/sbin"
 
 usage() { cat <<'EOF'
 claudecage setup                 first-time setup (asks for your proxy)
-claudecage open                  start it if needed and open the window
+claudecage open                  open Claude Cage Native, which starts it if needed
 claudecage start | stop | restart | status
-claudecage files                 your files in Finder: the desktop's Desktop, Documents, Downloads and Pictures
+claudecage files                 the shared folder, in Finder
 claudecage claude                Claude Code right here in Terminal, inside the cage, no window needed
 claudecage shell                 a shell inside the cage
 claudecage check                 every privacy check. Nothing goes online until all of them have passed
@@ -31,7 +30,8 @@ claudecage tune                  give the engine all CPU cores and most of the m
 claudecage login on | off        start when you log in to the Mac
 claudecage backup [FILE] | restore FILE
 claudecage profiles | profile new NAME | profile rm NAME
-claudecage logs | uninstall
+claudecage logs
+claudecage uninstall             remove everything of Claude Cage from this Mac
 claudecage docker ...           Docker commands for Claude Cage's own engine
 
 Add -p NAME before a command to use another profile: its own logins, folder, proxy and identity.
@@ -206,7 +206,7 @@ OWN_VM="${OWN_VM:---vm-type vz --mount-type virtiofs}"
 want_mem_gb() { local gb; gb=$(( $(sysctl -n hw.memsize) / 1073741824 )); if [ "$gb" -ge 16 ]; then echo $((gb * 3 / 4)); else echo $((gb / 2 + 1)); fi; }
 
 dc() {
-  local files mem dpi mic ports uid
+  local files mem dpi ports uid
   files=(-f "$SRC/compose.yaml"); [ "$(get NATIVE)" = on ] && files+=(-f "$SRC/compose.native.yaml")
   [ -n "${HAS_DMI:-}" ] && files+=(-f "$SRC/compose.nodmi.yaml")
   mem="$(get MEM_LIMIT)"
@@ -214,14 +214,12 @@ dc() {
     mem="$(docker info --format '{{.MemTotal}}' 2>/dev/null)"; mem=$(( ${mem:-0} - 1073741824 )); [ "$mem" -lt 2147483648 ] && mem=0
   fi
   dpi=192; [ "$(get SCALE)" = 1 ] && dpi=96
-  # OrbStack and Docker Desktop let any user write to the shared folder; here the desktop needs the same user number as you
-  mic="$(get MICROPHONE)"; [ -d "$APP" ] && mic=true     # the app asks you, and hands it over only while its own switch is on
+  # OrbStack and Docker Desktop let any user write to the shared folder; here the cage needs the same user number as you
   uid=1000; case "$(engine)" in "built in"|colima) uid="$(id -u)" ;; esac
   ports="$(get HOST_PORTS)"; [ "$(get NATIVE)" = on ] && ports="$(get NATIVE_PORT)${ports:+,$ports}"
   if [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ] || [ "$(uname -m)" = arm64 ]; then export DOCKER_DEFAULT_PLATFORM=linux/arm64; else export DOCKER_DEFAULT_PLATFORM=linux/amd64; fi
   local compose; if docker compose version >/dev/null 2>&1; then compose="docker compose"; elif has docker-compose; then compose=docker-compose; else die "Docker Compose is missing. With Homebrew: brew install docker-compose"; fi
-  local desk; desk="$(get WORKSPACE)/Desktop"; [ -d "$desk" ] && [ ! -L "$desk" ] || desk="$(get WORKSPACE)"
-  DESK="$desk" MEM_LIMIT="$mem" DPI="$dpi" MIC="$mic" BOX_UID="$uid" HOST_PORTS="$ports" BUILD_PROXY="$(proxy_url host.docker.internal)" $compose -p "$PROJ" --env-file "$CFG" "${files[@]}" "$@"
+  MEM_LIMIT="$mem" DPI="$dpi" BOX_UID="$uid" HOST_PORTS="$ports" BUILD_PROXY="$(proxy_url host.docker.internal)" $compose -p "$PROJ" --env-file "$CFG" "${files[@]}" "$@"
 }
 box()     { docker ps -q --filter "label=com.docker.compose.project=$PROJ" --filter "label=com.docker.compose.service=desktop" 2>/dev/null | head -1; }
 running() { [ -n "$(box)" ]; }
@@ -306,7 +304,7 @@ check_workspace() {
   case "$w" in *[\"\'\\\$\`\&\;\|\<\>\(\),:]*) die "Please use a folder name without quotes or symbols: $w" ;; /*) ;; *) die "The shared folder must be a full path." ;; esac
   case "$w" in "$HOME"|/|/Users|/Users/Shared|/Volumes) die "Sharing $w would hand over far too much. Pick a folder made for this." ;; esac
   [ -d "$w" ] || { mkdir -p "$w" && chmod 700 "$w"; } || die "Could not create $w"
-  w="$(cd "$w" && pwd -P)"; put WORKSPACE "$w"; [ -e "$w/Desktop" ] || [ -L "$w/Desktop" ] || mkdir "$w/Desktop" 2>/dev/null || :
+  w="$(cd "$w" && pwd -P)"; put WORKSPACE "$w"
   case "$w" in "$HOME"/*) warn "Note: programs in the cage will be able to read your account name in the path $w" ;; esac
 }
 
@@ -321,7 +319,7 @@ cmd_build() {  # [build options]
     die "The build failed. The lines above say why; a slow proxy is the usual reason, and running it again continues where it stopped. What you had before still works."
 }
 
-keep_mine() {  # before the desktop is replaced by a newer one: your files outside the home folder, and which apps you added
+keep_mine() {  # before the cage is replaced by a newer one: your files outside the home folder, and which apps you added
   local c; c="$(docker ps -aq --filter "label=com.docker.compose.project=$PROJ" --filter "label=com.docker.compose.service=desktop" | head -1)"
   [ -n "$c" ] || return 0
   if docker cp "$c:/usr/local/lib/cage/files" - >/dev/null 2>&1; then
@@ -331,7 +329,7 @@ keep_mine() {  # before the desktop is replaced by a newer one: your files outsi
   running || dc start >/dev/null 2>&1
   docker run --rm --network none --entrypoint tar goldcage-desktop -C /usr/local/lib/cage -c apps files base-packages base-sources base-files |
     docker exec -i "$c" tar -C /usr/local/lib/cage -x 2>/dev/null && docker exec "$c" sh -c 'touch /var/lib/cage-files; cd /usr/local/lib/cage; ./apps save; ./files keep' ||
-    die "Could not save the apps and files you added to the old desktop, so it was left as it is. Try again, or see: claudecage logs"
+    die "Could not save the apps and files you added to the old cage, so it was left as it is. Try again, or see: claudecage logs"
 }
 bring_up() {  # twice, as a restart that was cut off half way leaves containers behind that Docker first has to sort out
   dc up -d --no-build --wait --wait-timeout 120 >/dev/null 2>"$P/last-error" || dc up -d --no-build --wait --wait-timeout 120 >/dev/null 2>"$P/last-error"
@@ -340,7 +338,7 @@ cmd_start() {
   need_setup; check_workspace; engine_up
   docker volume inspect "$(get DATA_VOLUME)" >/dev/null 2>&1 || die "Your data volume $(get DATA_VOLUME) is missing. Restore a backup (claudecage restore FILE), or start over with: claudecage docker volume create $(get DATA_VOLUME)"
   image_ok || cmd_build
-  proxy_works "$(proxy_url 127.0.0.1)" 5 || warn "Your proxy ($(proxy_url 127.0.0.1)) is not answering. The desktop will start, but stays offline until it does."
+  proxy_works "$(proxy_url 127.0.0.1)" 5 || warn "Your proxy ($(proxy_url 127.0.0.1)) is not answering. The cage will start, but stays offline until it does."
   [ "$(get NATIVE)" = on ] && native_agent_start
   local port back kept; port="$(get DESKTOP_PORT)"
   if ! running; then       # the last stop may only just have let go of it, so look twice
@@ -350,12 +348,12 @@ cmd_start() {
   if docker run --rm --network none --entrypoint test goldcage-gateway -e /sys/devices/virtual/dmi 2>/dev/null; then HAS_DMI=1; else HAS_DMI=''; fi
   keep_mine
   bring_up || { cat "$P/last-error" >&2; die "It did not start. See: claudecage logs"; }
-  window_wait || die "The desktop runs, but its window does not answer on port $(get DESKTOP_PORT). Try: claudecage restart"
-  docker exec -u abc "$(box)" test -w /workspace || warn "The desktop cannot write to $(get WORKSPACE). If your engine has a list of shared folders, add it there."
+  window_wait || die "It runs, but its window does not answer on port $(get DESKTOP_PORT). Try: claudecage restart"
+  docker exec -u abc "$(box)" test -w /workspace || warn "The cage cannot write to $(get WORKSPACE). If your engine has a list of shared folders, add it there."
   say "Running."
   back="$(docker exec "$(box)" /usr/local/lib/cage/apps missing 2>/dev/null | paste -sd' ' -)"
   kept="$(docker exec "$(box)" sh -c 'cd /config; for d in Desktop Documents Downloads Pictures; do [ -L $d ] || printf "$d "; done' 2>/dev/null)"
-  [ -z "$kept" ] || warn "Not moved to the shared folder, so still inside the desktop: $kept(the reason is in: claudecage logs)"
+  [ -z "$kept" ] || warn "Not moved to the shared folder, so still inside the cage: $kept(the reason is in: claudecage logs)"
   [ -n "$back" ] && say "Your own apps are being put back in the background: $back"
   if [ "${QUIET:-0}" = 0 ] && ! unlocked; then cmd_gate || true; fi
   return 0
@@ -420,7 +418,7 @@ gate_outside() {  # from out here, where nothing inside can pretend
   local b g i; b="$(box)"; g="$(gw)"
   i="$(docker inspect --format '{{.HostConfig.NetworkMode}} {{.HostConfig.Privileged}} {{.HostConfig.PidMode}}. {{.HostConfig.CapAdd}} {{.HostConfig.CapDrop}} {{len .HostConfig.Devices}} {{range .HostConfig.SecurityOpt}}{{printf "%.12s" .}} {{end}}{{range .Mounts}}[{{.Destination}}]{{end}}' "$b" 2>/dev/null)"
   case "$i" in "container:$g"*" false . [] ["*NET_RAW*"] 0 seccomp"*) line ok outside "Seen from your Mac: no network, devices or powers of its own" ;; *) line bad outside "The cage was started with other rights than it should have" ;; esac
-  case "$(printf '%s' "$i" | grep -o '\[/[^]]*\]' | sort | tr -d '\n')" in "[/config][/home/desk][/workspace]") if files_on; then line ok outside "It has no disk of your Mac: the filter for your files runs out here"; else line ok outside "It was given the shared folder and its own data, nothing else of your Mac"; fi ;; *) line bad outside "It was given more folders than the shared one" ;; esac
+  case "$(printf '%s' "$i" | grep -o '\[/[^]]*\]' | sort | tr -d '\n')" in "[/config][/workspace]") if files_on; then line ok outside "It has no disk of your Mac: the filter for your files runs out here"; else line ok outside "It was given the shared folder and its own data, nothing else of your Mac"; fi ;; *) line bad outside "It was given more folders than the shared one" ;; esac
   if gate rules; then line ok outside "The firewall refuses everything that is not explicitly allowed"; else line bad outside "The firewall is not the one that belongs here"; fi
 }
 gate_inside() {  # the cage's own tests, sent in fresh each time rather than using the copy in there
@@ -507,10 +505,8 @@ cmd_status() {
 }
 cmd_open() {
   need_setup
-  if [ -d "$APP" ]; then open -a "$APP" "goldcage://$PROFILE"; return; fi   # the app starts it, and shows how far it is
-  running || cmd_start || return 1
-  local u; u="http://desktop:$(get WINDOW_PASSWORD)@127.0.0.1:$(get DESKTOP_PORT)/"
-  if [ -d "/Applications/Google Chrome.app" ]; then open -na "Google Chrome" --args --app="$u"; else open "$u"; fi
+  [ -d "$APP" ] || die "Claude Cage Native is not in your Applications folder. Run the installer again to build it."
+  open -a "$APP" "goldcage-native://$PROFILE"      # it starts the cage, and shows how far it is
 }
 cmd_app_info() { need_setup; printf 'port=%s\npassword=%s\nscale=%s\nfolder=%s\nnative=%s\nlogin=%s\nmicrophone=%s\nwayland=%s\nfiles=%s\nsync=%s\n' "$(get DESKTOP_PORT)" "$(get WINDOW_PASSWORD)" "$(get SCALE)" "$(get WORKSPACE)" "$(get NATIVE)" "$([ -f "$AGENTS/$LABEL.start.plist" ] && echo on || echo off)" "$(get MICROPHONE)" "$(get WAYLAND)" "$(files_on && echo on || echo off)" "$([ -d "$P/sync" ] && ls "$P/sync" | wc -l | tr -d ' ')"; }
 
@@ -559,7 +555,7 @@ cmd_config() {
     CAGE_TZ) if [ "$2" = auto ]; then put CLOCK auto; say "The clock now follows your VPN."; return; fi
       [ -e "/usr/share/zoneinfo/$2" ] || die "Unknown time zone: $2"; put CLOCK fixed; put CAGE_TZ "$2" ;;
     MICROPHONE) case "$2" in true|false) put MICROPHONE "$2" ;; *) die "MICROPHONE is true or false" ;; esac
-      [ -d "$APP" ] && { say "Close and reopen the window for this to take effect."; return; } ;;
+      say "Close and reopen the window for this to take effect."; return ;;
     WORKSPACE) local old; old="$(get WORKSPACE)"; put WORKSPACE "$2"; ( check_workspace ) || { put WORKSPACE "$old"; exit 1; }
       [ "$(get WORKSPACE)" = "$old" ] || say "Your files so far are still in $old. Move them over in Finder if you want them in the new folder."
       [ "$(get NATIVE)" = on ] && { native_write; moved=1; } ;;
@@ -652,7 +648,7 @@ native_agent_start() {
   local i=0; until port_busy "$(get NATIVE_PORT)"; do i=$((i + 1)); [ $i -gt 20 ] && return 1; sleep 0.25; done
 }
 native_agent_stop() { launchctl bootout "gui/$(id -u)/$LABEL.native" 2>/dev/null; [ -f "$AGENTS/$LABEL.native.plist" ] && unlink "$AGENTS/$LABEL.native.plist"; return 0; }
-native_link() {  # hand the key and address to the desktop
+native_link() {  # hand the key and address to the cage
   local b; b="$(box)"
   { cat "$N/client"; } | docker exec -i -u abc "$b" sh -c 'umask 077; mkdir -p /config/.config/hostrun; cat > /config/.config/hostrun/key' || return 1
   printf 'mac %s\n' "$(cat "$N/host.pub")" | docker exec -i -u abc "$b" sh -c 'umask 077; cat > /config/.config/hostrun/known_hosts' || return 1
@@ -670,7 +666,7 @@ This lets Claude run commands on the Mac itself, with full CPU speed, inside a m
   can use    the files in $(get WORKSPACE), and the internet through your proxy only
   can see    this Mac's name ($(scutil --get LocalHostName 2>/dev/null || hostname)), your account name and full name, and the macOS version
   cannot     read your other files, serial numbers, network addresses, keychain or clipboard, or control apps
-Claude's desktop will restart.
+The cage will restart.
 EOF
   ask "Turn it on?" || [ "$YES" = 1 ] || { say "Left off."; return 1; }
   put NATIVE on
@@ -680,8 +676,8 @@ EOF
   step "Trying to escape from the native sandbox..."
   if ! "$N/selftest"; then native_off; die "Something got through, or the sandbox does not work on this macOS version. Native commands are off again; everything else works as before."; fi
   native_agent_start || { native_off; die "The private sshd did not start (see $P/$LABEL.native.log). Native commands are off again."; }
-  native_link || { native_off; die "Could not hand the key to the desktop. Native commands are off again."; }
-  [ "$(docker exec -u abc -w /workspace "$(box)" hostrun -n 'echo works' 2>"$P/last-error")" = works ] || { cat "$P/last-error" >&2; native_off; die "The desktop could not reach the Mac side. Native commands are off again."; }
+  native_link || { native_off; die "Could not hand the key to the cage. Native commands are off again."; }
+  [ "$(docker exec -u abc -w /workspace "$(box)" hostrun -n 'echo works' 2>"$P/last-error")" = works ] || { cat "$P/last-error" >&2; native_off; die "The cage could not reach the Mac side. Native commands are off again."; }
   say "On. In the cage, 'hostrun COMMAND' runs on the Mac, and Claude Code has been told about it."
 }
 cmd_native() {
@@ -738,17 +734,6 @@ remove_profile() {
   if YES=0 ask "Also delete its logins, browser profile and history for good (volume $v)?"; then docker volume rm "$v" >/dev/null && say "Deleted."; else say "Kept in the Docker volume $v."; fi
   own_down; mv "$P" "$ROOT/removed-$PROFILE-$(date +%s)"; say "Settings moved to $ROOT/removed-$PROFILE-*. Your files in $w were not touched."
 }
-cmd_uninstall() {
-  local d p
-  ask "Remove Claude Cage: its containers, images, app and start-up items?" || return 1
-  for d in "$ROOT"/profiles/*/; do [ -f "$d/config" ] || continue; p="$(basename "$d")"
-    "$SRC/claudecage" -y -p "$p" remove-profile </dev/null; done
-  if own_engine; then own_colima stop >/dev/null 2>&1; else docker image rm goldcage-desktop goldcage-gateway >/dev/null 2>&1; fi
-  for d in {/opt/homebrew/bin,/usr/local/bin,"$HOME/.local/bin"}/{claudecage,goldcage}; do [ -L "$d" ] && unlink "$d"; done
-  if own_engine; then say "Done. To remove the rest, delete $APP, $ALONE and $ROOT. That folder also holds the engine and any logins you kept. Your shared folders are yours."
-  else say "Done. Left for you to delete by hand if you want: $APP, $ALONE, $ROOT, your shared folders, and any Docker volumes named above."; fi
-}
-
 cmd="${1:-help}"; [ $# -gt 0 ] && shift
 case "$cmd" in
   setup) cmd_setup "$@" ;;
@@ -761,7 +746,7 @@ case "$cmd" in
   claude) need_setup; running || QUIET=1 cmd_start >/dev/null || exit 1; need_open; bring_files; inside -u abc "$(box)" cage-shell claude-code "$@" ;;
   gate) case "${1:-}" in ''|--lines) cmd_gate "$@" ;; follow|now|status) g="$(gw)"; [ -n "$g" ] || exit 1; exec docker exec -i "$g" gate "$1" ;; *) die "Usage: claudecage gate [--lines]" ;; esac ;;
   vpn) need_setup; cmd_vpn "$@" ;;
-  bridge) need_setup; running || exit 1; exec docker exec -i -u abc "$(box)" /usr/local/lib/cage/bridge "${1:-desktop}" ;;     # for the app
+  bridge) need_setup; running || exit 1; exec docker exec -i -u abc "$(box)" /usr/local/lib/cage/bridge "${1:-app}" ;;     # for the app
   mac) cmd_mac "$@" ;;
   sync) cmd_sync "$@" ;;
   shell) need_setup; running || cmd_start >/dev/null || exit 1; bring_files; inside -u abc "$(box)" cage-shell "$@" ;;
@@ -782,7 +767,7 @@ case "$cmd" in
   app-info) cmd_app_info ;;
   docker) docker "$@" ;;
   logs) need_setup; [ ! -s "$P/mac.log" ] || { say "Your files:"; cat "$P/mac.log"; say; }; dc logs --tail 100 ;;
-  uninstall) cmd_uninstall ;;
+  uninstall) [ $YES = 0 ] || set -- -y; exec /bin/bash "$SRC/remove.sh" "$@" ;;
   help|-h|--help) usage ;;
   *) usage; exit 2 ;;
 esac

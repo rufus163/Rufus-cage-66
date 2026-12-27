@@ -50,7 +50,7 @@ case "$1" in
   forget)
     shift; [ $# -gt 0 ] || { echo "Usage: claudecage apps forget NAME"; exit 2; }
     for p; do
-      if installed "$p"; then echo "$p is installed. To remove it, run this in the desktop's terminal: sudo apt remove $p"
+      if installed "$p"; then echo "$p is installed. To remove it, run this with claudecage shell: sudo apt remove $p"
       elif grep -qxF -- "$p" "$D/list" 2>/dev/null; then grep -vxF -- "$p" "$D/list" > "$D/list.new"; mv -f "$D/list.new" "$D/list"; rm -f "$(deb "$p")"; echo "Forgot $p."
       else echo "$p is not on the list."; fi
     done ;;

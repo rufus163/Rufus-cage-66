@@ -1,5 +1,5 @@
 #!/bin/bash
-# Clicks through both apps on a real Mac against test/fake-cage, with a picture at every step.   ui.sh APPS PICTURES
+# Clicks through the app on a real Mac against test/fake-cage, with a picture at every step.   ui.sh FOLDER PICTURES
 set -uo pipefail
 cd "$(dirname "$0")/.."; apps="$1"; out="$2"; export FAKE=/tmp/fake-cage; D=$FAKE; mkdir -p "$out" "$D/shared/Downloads"; bad=0; P=ClaudeCageNative
 python3 -c '
@@ -17,7 +17,7 @@ soon() { local i; for i in $(seq "${T:-40}"); do eval "$1" >/dev/null 2>&1 && re
 ui() { osascript -e "tell application \"System Events\" to tell process \"$P\"
 $1
 end tell" 2>&1; }
-at() { [ "$P" = ClaudeCageNative ] && echo "splitter group 1 of window 1" || echo "window 1"; }
+at() { echo "splitter group 1 of window 1"; }
 press() { ui "click (first button of ${2:-$(at)} whose name contains \"$1\")" | grep -v "^button" || true; }
 menu() { ui "click menu item \"$2\" of menu 1 of menu bar item \"$1\" of menu bar 1" | grep -v "^menu item" || true; }
 side() { ui "set r to first row of table 1 of scroll area 1 of splitter group 1 of window 1 whose name of static text 1 of UI element 1 is \"$1\"
@@ -29,7 +29,6 @@ heard() { grep -q -- "$1" $D/heard; }
 sheet() { ui 'exists sheet 1 of window 1' | grep -q true; }
 goto() { sleep 0.6; key g "command down, shift down"; sleep 0.9; ui "keystroke \"$1\"" >/dev/null; sleep 0.6; ui 'key code 36' >/dev/null; sleep 0.9; }
 
-native() {
 echo ask > $D/gate; rm -f ~/Downloads/report*.pdf ~/Downloads/from-chrome.zip
 mine=~/work-folder; mkdir -p $mine/src; echo 'print("one")' > $mine/src/main.py; echo 'SECRET=1' > $mine/.env; echo "# notes, in $HOME/x" > $mine/README.md; git -C $mine init -q
 open "$apps/Claude Cage Native.app"
@@ -75,16 +74,5 @@ ok "an update runs its installer" "soon '[ \"\$(cat $D/installed)\" = \"$was\" ]
 mkdir -p /tmp/code; echo 'sleep 60; true' > /tmp/code/claudecage; bash /tmp/code/claudecage -p default claude & code=$!
 (key q "command down" &); ok "asks first when Claude Code is at work" 'soon "ui \"get value of every static text of window 1\" | grep -q \"still running in Terminal\""'; shot 17-quit 0.2; ui 'click (first button of window 1 whose name is "Cancel")' | grep -i error; kill $code; pkill -f "sleep 60"; pgrep -x ClaudeCageNative >/dev/null || echo "FAIL  Cancel"
 key q "command down"; ok "quitting ends it" 'soon "! pgrep -x ClaudeCageNative"'; ok "and stops the cage" "tail -2 $D/calls | grep -q '^stop'"; ok "and leaves nothing running" 'soon "! pgrep -x cage-files && ! pgrep -f cage-sync && ! pgrep -f \"bash.*fake-cage\""'
-}
-desktop() {
-P=ClaudeCage; echo open > $D/gate; : > $D/heard; open "$apps/Claude Cage.app"; ok "Claude Cage: ready page" 'soon "shown \"Claude Cage is ready\""'; shot 20-desktop-ready
-ok "your files are brought in here too" 'soon "pgrep -x cage-files"'; ok "and folders are looked after" 'soon "pgrep -f \"cage-sync.*serve\""'
-press "Open Desktop"; shot 21-desktop 1.5; menu Desktop "Safety Page"; ok "back to the page" 'soon "shown \"Claude Cage is ready\""'; echo own > $D/gate; menu Desktop "Check Again"; ok "locked again" 'soon "shown Locked"'; shot 22-desktop-locked
-press "But That Is My VPN"; ok "a wrong no can be put right" 'soon "shown \"Claude Cage is ready\""'
-open "$apps/Claude Cage Native.app"; soon "shown \"Open in Claude Cage Native\""; P=ClaudeCageNative; ok "one app at a time: Native has it now" 'soon "shown \"Claude Cage is ready\""'; press Claude; sleep 1; P=ClaudeCage; ok "the desktop steps aside" 'soon "shown \"Open in Claude Cage Native\""'; shot 23-both
-press "Show It Here"; ok "and takes it back" 'soon "shown \"Claude Cage is ready\""'; P=ClaudeCageNative; ok "then Native steps aside" 'soon "shown \"Open in Claude Cage\""'; osascript -e 'tell application "System Events" to set frontmost of process "ClaudeCageNative" to true'
-n=$(grep -c '^stop' $D/calls); key q "command down"; ok "Native quits" 'soon "! pgrep -x ClaudeCageNative"'; ok "without stopping the cage under the other" "[ $n = \$(grep -c '^stop' $D/calls) ]"; P=ClaudeCage; osascript -e 'tell application "System Events" to set frontmost of process "ClaudeCage" to true'
-n=$(grep -c '^stop' $D/calls); key q "command down"; ok "quitting" 'soon "! pgrep -x ClaudeCage"'; ok "leaves the desktop running" "[ $n = \$(grep -c '^stop' $D/calls) ]"
-}
-native; desktop; kill $web; echo; echo "--- what the app said to the cage"; cut -c1-200 $D/heard; echo "--- commands"; uniq -c $D/calls; ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i claude && { bad=1; cat ~/Library/Logs/DiagnosticReports/ClaudeCage* | head -c 6000; }
+kill $web; echo; echo "--- what the app said to the cage"; cut -c1-200 $D/heard; echo "--- commands"; uniq -c $D/calls; ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i claude && { bad=1; cat ~/Library/Logs/DiagnosticReports/ClaudeCage* | head -c 6000; }
 exit $bad

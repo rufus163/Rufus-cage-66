@@ -1,7 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Claude Code
-Comment=Claude Code in a terminal, connected to Chrome
-Exec=xfce4-terminal --title "Claude Code" -x /usr/local/bin/claude-code
-Icon=utilities-terminal
-Categories=Development;
