@@ -26,6 +26,8 @@ static BOOL answering(int port) {
   close(s); return ok;
 }
 
+static NSNotificationName const kShowing = @"local.goldcage.showing";
+
 @interface Cage ()
 @property (copy) NSString *asked;                    // the network waiting for your answer
 @property BOOL offline, resting, leaving;            // no VPN at the start; no VPN for a moment; closing for an update
@@ -42,6 +44,7 @@ static BOOL answering(int port) {
   self.lock = [[Talk alloc] initWithProfile:profile args:@[ @"gate", @"follow" ]]; self.lock.heard = ^(NSDictionary *d) { [me locked:text(d[@"line"])]; };
   self.bridge = [[Talk alloc] initWithProfile:profile args:@[ @"bridge", native() ? @"app" : @"desktop" ]]; self.bridge.heard = ^(NSDictionary *d) { [me heard:d]; };
   NSNotificationCenter *n = NSWorkspace.sharedWorkspace.notificationCenter; [n addObserver:self selector:@selector(lookNow) name:NSWorkspaceDidWakeNotification object:nil];
+  [NSDistributedNotificationCenter.defaultCenter addObserver:self selector:@selector(elsewhere:) name:kShowing object:nil suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
   if (!native()) for (NSNotificationName w in @[ NSWorkspaceDidLaunchApplicationNotification, NSWorkspaceDidTerminateApplicationNotification ]) [n addObserver:self selector:@selector(other:) name:w object:nil];
   return self;
 }
@@ -128,10 +131,10 @@ static BOOL answering(int port) {
       if (d[@"gate"]) end = d; else if (d[@"note"]) { [self.home checking]; [self.home note:text(d[@"note"])]; } else [self.home add:d];
     }
   } done:^(int status, NSString *out) {
-    self.checking = NO; NSString *g = text(end[@"gate"]); BOOL was = self.unlocked; self.unlocked = status == 0 && [g isEqual:@"open"]; self.asked = [g isEqual:@"ask"] ? text(end[@"net"]) : nil;
-    if (self.unlocked) { self.last = end; self.offline = self.resting = NO; [self.home open:end]; [self.lock start]; [self.bridge start]; if (!self.web) [self load]; [self opened]; [self reveal:self.wanted]; return; }
+    self.checking = NO; NSString *g = text(end[@"gate"]); BOOL was = self.unlocked; self.unlocked = status == 0 && [g isEqual:@"open"]; self.asked = !self.unlocked && text(end[@"net"]).length ? text(end[@"net"]) : nil;
+    if (self.unlocked) { self.last = end; self.offline = self.resting = NO; [self.home open:end]; [self.lock start]; [self take]; if (!self.web) [self load]; [self opened]; [self reveal:self.wanted]; return; }
     [self reveal:NO]; if (was) [self closed];
-    if (self.asked) [self.home ask:end]; else if (end) { [self.home locked:end]; self.offline = [text(end[@"why"]) isEqual:@"offline"]; if (self.offline) [self again]; } else [self tell:@"The check could not run" info:out];
+    if ([g isEqual:@"ask"]) [self.home ask:end]; else if (end) { [self.home locked:end]; self.offline = [text(end[@"why"]) isEqual:@"offline"]; if (self.offline) [self again]; } else [self tell:@"The check could not run" info:out];
   }];
 }
 - (void)again {      // your VPN did not answer: look now and then whether it is back, as long as the window is there
@@ -140,12 +143,23 @@ static BOOL answering(int port) {
 - (void)locked:(NSString *)line {      // from the gateway, whenever something changes: open|ADDRESS|NETWORK|   closed WHY|ADDRESS|NETWORK|TEXT
   if (self.checking || self.busy) return;
   BOOL now = [line hasPrefix:@"open|"]; if (now == self.unlocked) return;
+  if (self.aside) { self.unlocked = now; return; }      // the other app sees to it
   if (now) { if (self.resting) { self.resting = NO; self.unlocked = YES; [self opened]; [self.home open:self.last ?: @{}]; [self reveal:self.wanted]; } return; }
   self.unlocked = NO; [self reveal:NO]; [self closed];
   if ([line hasPrefix:@"closed offline"]) { self.resting = YES; [self.home paused:@"Your VPN does not answer. Nothing leaves until it is back, and then this goes on by itself."]; }
   else { [self.home working:@"Your VPN changed"]; [self check:nil]; }      // to another place, or it is off: everything is checked again
 }
-- (void)lookNow { if (self.unlocked || self.resting) [self run:@[ @"gate", @"now" ] text:nil done:^(int s, NSString *o) {}]; else if (self.window.visible && !self.checking && !self.busy && self.offline) { self.offline = NO; [self check:nil]; } }
+// Both apps show the same cage, each in its own way, so one at a time. The one opened last has it.
+- (void)take {
+  self.aside = NO; [self.bridge start];
+  [NSDistributedNotificationCenter.defaultCenter postNotificationName:kShowing object:[NSString stringWithFormat:@"%@ %@", native() ? @"native" : @"desktop", self.profile] userInfo:nil deliverImmediately:YES];
+}
+- (void)elsewhere:(NSNotification *)n {
+  if (self.aside || !self.info || ![text(n.object) isEqual:[NSString stringWithFormat:@"%@ %@", native() ? @"desktop" : @"native", self.profile]]) return;
+  self.aside = YES; self.wanted = self.offline = self.resting = NO; [self drop]; [self.bridge stop]; [self reveal:NO];
+  [self.home say:native() ? @"Open in Claude Cage" : @"Open in Claude Cage Native" info:@"Only one of the two apps can show the cage at a time." button:@"Show It Here" act:@"here"];
+}
+- (void)lookNow { if (self.aside) return; if (self.unlocked || self.resting) [self run:@[ @"gate", @"now" ] text:nil done:^(int s, NSString *o) {}]; else if (self.window.visible && !self.checking && !self.busy && self.offline) { self.offline = NO; [self check:nil]; } }
 - (void)opened { [self folders]; }
 - (void)other:(NSNotification *)n { if ([[n.userInfo[NSWorkspaceApplicationKey] bundleIdentifier] isEqual:@"local.goldcage.native"] && self.info) [self performSelector:@selector(folders) withObject:nil afterDelay:0.2]; }
 - (void)closed {}
@@ -156,6 +170,7 @@ static BOOL answering(int port) {
 }
 - (void)act:(NSString *)what {
   if ([what isEqual:@"start"]) [self start:nil];
+  else if ([what isEqual:@"here"]) { if (self.unlocked) { [self take]; [self.home open:self.last ?: @{}]; [self load]; } else [self check:self]; }
   else if ([what isEqual:@"check"]) { self.resting = NO; [self check:self]; }
   else if ([what isEqual:@"yes"] || [what isEqual:@"no"]) { if (self.asked) [self run:@[ @"vpn", what, self.asked ] text:nil done:^(int s, NSString *o) { [self check:self]; }]; }
   else if ([what isEqual:@"code"]) [self terminal:nil];
@@ -182,6 +197,7 @@ static BOOL answering(int port) {
   }];
 }
 - (void)load {
+  if (self.aside) [self take];
   NSString *host = [NSString stringWithFormat:@"127\\\\.0\\\\.0\\\\.1:%@/", self.info[@"port"]];
   NSMutableArray *rules = [NSMutableArray arrayWithObject:@"{\"trigger\":{\"url-filter\":\".*\"},\"action\":{\"type\":\"block\"}}"];
   for (NSString *ok in @[ [@"^http://" stringByAppendingString:host], [@"^ws://" stringByAppendingString:host], @"^blob:" ])
@@ -362,7 +378,7 @@ static BOOL answering(int port) {
 }
 - (void)stop:(id)s { [self change:@[ @"stop" ] text:@"Stopping\u2026"]; }
 - (void)reload:(id)s { if (!self.busy && self.unlocked) [self load]; }
-- (void)shield:(id)s { self.wanted = NO; [self reveal:NO]; }
+- (void)shield:(id)s { self.wanted = NO; [self reveal:NO]; if (self.unlocked && !self.aside && !self.home.ready) [self.home open:self.last ?: @{}]; }
 - (void)recheck:(id)s { [self check:self]; }
 - (void)updateApps:(id)s { [self showOutput:@"Updating Claude and Chrome" args:@[ @"update" ] then:nil]; }
 // A newer Claude Cage, from the zip file. Its installer runs on the Mac itself, so where the file came from matters.
@@ -413,6 +429,11 @@ static BOOL answering(int port) {
 }
 @end
 
+static BOOL codeInTerminal(void) {
+  NSTask *t = [NSTask new]; t.executableURL = [NSURL fileURLWithPath:@"/usr/bin/pgrep"]; t.arguments = @[ @"-f", @"claudecage( -[pd] [^ ]+)* claude( |$)" ]; t.standardOutput = NSFileHandle.fileHandleWithNullDevice;
+  if (![t launchAndReturnError:nil]) return NO; [t waitUntilExit]; return t.terminationStatus == 0;
+}
+
 @interface App : NSObject <NSApplicationDelegate>
 @property (strong) NSMutableDictionary<NSString *, Cage *> *cages;
 @property (strong) nw_path_monitor_t net;
@@ -455,6 +476,11 @@ static BOOL answering(int port) {
 // Quitting Claude Cage Native also stops the cage, unless something else still shows it
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)a {
   Cage *c = [self front]; if (!native() || self.keep || !c || c.leaving || !c.info || [NSRunningApplication runningApplicationsWithBundleIdentifier:@"local.goldcage.app"].count) return NSTerminateNow;
+  if (codeInTerminal()) {
+    NSAlert *q = [NSAlert new]; q.messageText = @"Claude Code is still running in Terminal"; q.informativeText = @"Quitting stops the cage, and with it what Claude Code is doing there.";
+    [q addButtonWithTitle:@"Quit and Keep It Running"]; [q addButtonWithTitle:@"Stop Everything"]; [q addButtonWithTitle:@"Cancel"]; NSModalResponse r = [q runModal];
+    if (r == NSAlertFirstButtonReturn) return NSTerminateNow; if (r != NSAlertSecondButtonReturn) return NSTerminateCancel;
+  }
   self.keep = YES; [c.window makeKeyAndOrderFront:nil]; c.busy = YES; [c drop]; [c.lock stop]; [c.bridge stop]; [c reveal:NO]; [c closed]; [c.home working:@"Stopping\u2026"];
   [c run:@[ @"stop" ] text:nil done:^(int status, NSString *out) { [NSApp replyToApplicationShouldTerminate:YES]; }]; return NSTerminateLater;
 }

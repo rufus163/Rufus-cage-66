@@ -160,7 +160,8 @@ NSArray<NSURL *> *withoutPlaces(NSArray<NSURL *> *files) {
 }
 - (void)locked:(NSDictionary *)d {
   NSString *why = text(d[@"why"]); NSDictionary *say = @{ @"offline" : @"Your VPN does not answer. Connect it, and this goes on by itself.", @"own" : @"Websites would see your own connection. Turn your VPN on, then check again.", @"around" : @"Your VPN app sends some websites around the VPN. Switch it from Rule or Bypass to Global mode, then check again.", @"leak" : @"Something got out that should not have, so it was locked again at once." };
-  [self set:@"lock.shield.fill" color:NSColor.systemRedColor title:@"Locked" info:say[why] ?: @"Claude stays offline until every check passes. What did not pass is at the top."]; [self button:@"Check Again" act:@"check" other:nil act:nil]; open = YES; [self list];
+  [self set:@"lock.shield.fill" color:NSColor.systemRedColor title:@"Locked" info:say[why] ?: @"Claude stays offline until every check passes. What did not pass is at the top."]; BOOL own = [why isEqual:@"own"] && text(d[@"net"]).length;
+  [self button:@"Check Again" act:@"check" other:own ? @"But That Is My VPN" : nil act:@"yes"]; open = YES; [self list];
 }
 - (void)paused:(NSString *)why { [self set:@"lock.shield.fill" color:NSColor.systemOrangeColor title:@"Paused" info:why]; spin.hidden = NO; [spin startAnimation:nil]; [self button:@"Check Now" act:@"check" other:nil act:nil]; }
 @end

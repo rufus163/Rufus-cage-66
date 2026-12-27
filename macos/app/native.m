@@ -110,7 +110,7 @@ static NSToolbarItemIdentifier const kState = @"state";
   NSMutableArray *a = [NSMutableArray arrayWithArray:@[ @{ @"key" : @"home", @"title" : @"Home", @"symbol" : @"house" }, @{ @"key" : @"claude", @"title" : @"Claude", @"symbol" : @"sparkle" }, @{ @"key" : @"!code", @"title" : @"Claude Code", @"symbol" : @"terminal" }, @{ @"key" : @"!browser", @"title" : @"Browser", @"symbol" : @"globe" }, @{ @"group" : @YES, @"title" : @"Folders" } ]];
   for (NSString *n in [self.projects.allKeys sortedArrayUsingSelector:@selector(localizedStandardCompare:)]) { NSDictionary *p = self.projects[n]; [a addObject:@{ @"key" : [@"p:" stringByAppendingString:n], @"title" : n, @"symbol" : text(p[@"trouble"]).length ? @"exclamationmark.triangle" : @"folder" }]; }
   [a addObject:@{ @"key" : @"!add", @"title" : @"Open Folder\u2026", @"symbol" : @"plus" }];
-  NSMutableArray *w = [NSMutableArray array]; for (NSDictionary *x in self.windows) if (![text(x[@"app"]).lowercaseString containsString:@"anthropic.claude"] && text(x[@"title"]).length) { NSString *t = [text(x[@"title"]) stringByReplacingOccurrencesOfString:@" - Google Chrome" withString:@""]; [w addObject:@{ @"key" : [@"!w:" stringByAppendingFormat:@"%@", x[@"id"]], @"title" : t, @"symbol" : [text(x[@"app"]).lowercaseString containsString:@"chrom"] ? @"globe" : @"macwindow", @"close" : x[@"id"] ?: @0 }]; }
+  NSMutableArray *w = [NSMutableArray array]; for (NSDictionary *x in self.windows) if (![text(x[@"app"]).lowercaseString containsString:@"anthropic.claude"] && text(x[@"title"]).length) { NSString *t = [text(x[@"title"]) stringByReplacingOccurrencesOfString:@" - Google Chrome" withString:@""]; [w addObject:@{ @"key" : [@"!w:" stringByAppendingFormat:@"%@", x[@"id"]], @"title" : t, @"symbol" : [text(x[@"app"]).lowercaseString containsString:@"chrom"] ? @"globe" : @"macwindow", @"close" : x[@"id"] }]; }
   if (w.count) { [a addObject:@{ @"group" : @YES, @"title" : @"Open" }]; [a addObjectsFromArray:w]; }
   if (![a isEqual:self.items]) { self.items = a; [self.side reloadData]; } [self mark];
 }
@@ -142,7 +142,7 @@ static NSToolbarItemIdentifier const kState = @"state";
 - (void)go:(NSString *)key {
   self.key = key; BOOL p = [key hasPrefix:@"p:"]; self.folderPage.hidden = !p; self.stage.hidden = p; self.wanted = [key isEqual:@"claude"];
   if (p) { NSString *n = [key substringFromIndex:2]; [self.folderPage show:self.projects[n] ?: @{} changes:self.changes[n]]; [self.sync say:[@"log\t" stringByAppendingString:n]]; }
-  else { if (!self.wanted && self.unlocked && !self.home.ready) [self.home open:self.last ?: @{}]; [self reveal:self.wanted]; if (self.wanted && self.unlocked && !self.web) [self load]; }
+  else { if (!self.wanted && self.unlocked && !self.aside && !self.home.ready) [self.home open:self.last ?: @{}]; [self reveal:self.wanted]; if (self.wanted && self.unlocked && !self.web) [self load]; }
   self.window.title = p ? [key substringFromIndex:2] : self.wanted ? @"Claude" : @"Claude Cage"; [self mark];
 }
 - (void)shield:(id)s { [self go:@"home"]; }
@@ -150,7 +150,7 @@ static NSToolbarItemIdentifier const kState = @"state";
 - (void)browser:(id)s { [self act:@"browser"]; }
 - (void)act:(NSString *)what {
   if ([what isEqual:@"add"]) { [self addFolder:nil]; return; }
-  if ([what isEqual:@"claude"] || [what isEqual:@"browser"]) { if (!self.unlocked) { [self go:@"home"]; return; } if (!self.windows.count) { self.opening = YES; dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 25 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ if (self.opening) { self.opening = NO; [self reveal:self.wanted]; } }); } [self launch:@[ what ]]; [self go:@"claude"]; return; }
+  if ([what isEqual:@"claude"] || [what isEqual:@"browser"]) { if (!self.unlocked) { [self go:@"home"]; return; } if (self.aside) [self take]; if (!self.windows.count) { self.opening = YES; dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 25 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ if (self.opening) { self.opening = NO; [self reveal:self.wanted]; } }); } [self launch:@[ what ]]; [self go:@"claude"]; return; }
   [super act:what];
 }
 - (void)reveal:(BOOL)on {      // nothing to see until the first window is there
@@ -206,7 +206,7 @@ static NSString *word(NSString *s) { return [[[s stringByReplacingOccurrencesOfS
 // ---------- from inside the cage ----------
 - (void)heard:(NSDictionary *)d {
   [super heard:d];
-  if (d[@"windows"]) { NSMutableArray *a = [NSMutableArray array]; for (id w in list(d[@"windows"])) if ([w isKindOfClass:NSDictionary.class] && a.count < 30) [a addObject:w]; BOOL had = self.windows.count > 0; self.windows = a; [self list];
+  if (d[@"windows"]) { NSMutableArray *a = [NSMutableArray array]; for (id w in list(d[@"windows"])) if ([w isKindOfClass:NSDictionary.class] && [w[@"id"] isKindOfClass:NSNumber.class] && a.count < 30) [a addObject:w]; BOOL had = self.windows.count > 0; self.windows = a; [self list];
     if (a.count && self.opening) { self.opening = NO; dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 400 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ [self reveal:self.wanted]; }); }      // it has drawn itself by then
     else if (had && !a.count && [self.key isEqual:@"claude"] && self.unlocked) [self go:@"home"]; }      // the last one was closed
   else if ([d[@"dialog"] isKindOfClass:NSNumber.class]) [self dialog:d];

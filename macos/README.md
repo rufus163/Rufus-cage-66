@@ -7,6 +7,8 @@ There are two apps, and both are installed. They show the same cage, with the sa
 - **Claude Cage Native** is only Claude, in an ordinary Mac window. File dialogs, notifications and downloads are the Mac's own, and Claude can work in folders anywhere on your Mac.
 - **Claude Cage** is a full Linux desktop in a window, where you can install and run other programs too.
 
+Only one of them can show the cage at a time; with both open, **Show It Here** switches.
+
 A macOS version of [jidouqie/goldcage](https://github.com/jidouqie/goldcage). The Terminal command is `claudecage`; its old name, `goldcage`, keeps working where you had it.
 
 ## You need
@@ -32,15 +34,15 @@ macOS cannot run containers by itself, which is what the engine is for: a small 
 
 ### First the check
 
-Both apps open with a page that checks everything, which takes about five seconds. Until all of it has passed, nothing in the cage can go online: not Claude, not Chrome, nothing else. That lock is in the gateway, outside the cage, so no program in there can open it.
+Both apps open with a page that checks everything, which takes some seconds. Until all of it has passed, nothing in the cage can go online: not Claude, not Chrome, nothing else. That lock is in the gateway, outside the cage, so no program in there can open it.
 
-From the inside, the check tries to get around your VPN, reach your network, read things about your Mac and break out, and it looks at what Chrome tells websites. Then it asks five websites in different countries where they see you. The first time, you are asked whether that is your VPN. After that:
+From the inside, the check tries to get around your VPN, reach your network, read things about your Mac and break out, and it looks at what Chrome tells websites. Then it asks five websites in different countries where they see you. The first time, you are asked whether that is your VPN; to show you the difference, your Mac then also asks ipinfo.io for its own address. After that:
 
 - **Ready**, with a green shield: everything passed. The page shows where websites see you.
 - **Locked**: something did not pass. It is at the top of the list, with what to do. **Check Again** when it is fixed.
-- **Paused**: your VPN stopped answering while you were working. The cage is cut off within seconds to half a minute, and goes on by itself when the VPN is back.
+- **Paused**: your VPN stopped answering while you were working. The cage is cut off, and goes on by itself when the VPN is back.
 
-If your VPN moves to another country or company, or turns out to be off, it locks and checks again. The cage's clock follows your VPN's location, unless you set it yourself.
+If your VPN moves to another country or company, or turns out to be off, it locks and checks again. An open app looks at once when your Mac wakes up or changes networks; otherwise it is looked at every 25 seconds. So if your VPN app keeps its port open and lets traffic out directly when you switch it off, websites could see your own address for up to that long. A VPN app with a kill switch closes that gap. The cage's clock follows your VPN's location, unless you set it yourself.
 
 The websites asked are ipinfo.io, Cloudflare, Amazon, ipify.org and one in China, myip.ipip.net (and ipwho.is if ipinfo.io does not answer); the one in China finds VPN apps that send some sites around the VPN. They see your VPN's address like any site you visit. No check can see what you type, the accounts you sign in to, or what your VPN company records.
 
@@ -48,7 +50,7 @@ The websites asked are ipinfo.io, Cloudflare, Amazon, ipify.org and one in China
 
 The sidebar has Claude, Claude Code (which opens in your Mac's Terminal), a browser for signing in and looking things up, and your folders. Quitting stops the cage and frees its memory; **Quit and Keep Claude Running** (Option-Cmd-Q) does not.
 
-- **Files.** When Claude or the browser asks for a file, the Mac's own dialog opens, and only a copy of what you choose goes in. You can also copy files in Finder and press Cmd-V, or drop them on the window. Photos go in without the place they were taken.
+- **Files.** When Claude or the browser asks for a file, the Mac's own dialog opens, and only a copy of what you choose goes in. You can also copy files in Finder and press Cmd-V, or drop them on the window. Photos go in without the place they were taken; videos are not changed.
 - **Downloads** appear in your own Downloads folder, and macOS checks them before they open, as with ones from the web.
 - **Microphone:** off until you choose **Cage > Microphone**.
 
@@ -62,7 +64,7 @@ The sidebar has Claude, Claude Code (which opens in your Mac's Terminal), a brow
 - **Everything can be undone.** **What Claude Changed** lists each change; the versions from before are kept for 30 days, up to 4 GB. If Claude deletes a large part of a folder at once, you are asked before anything goes in yours.
 - **Claude does not learn where the folder is.** If your account name is written inside one of the files, the page of the folder says so.
 
-What this cannot do: Claude reads the files it was given, and what it reads goes to Anthropic, as with any use of Claude. The check for keys knows many kinds, not all. So give it the folder it needs, not your whole Documents folder.
+What this cannot do: Claude reads the files it was given, and what it reads goes to Anthropic, as with any use of Claude. The check for keys knows many kinds, not all, and photos in the folder keep the place they were taken. So give it the folder it needs, not your whole Documents folder.
 
 Folders with parts that belong to one system, such as `node_modules`, are kept separate on each side; run `npm install` on both.
 
@@ -80,7 +82,7 @@ Or stay in Terminal:
 |---|---|
 | `claudecage claude` | Claude Code in your own Terminal, running inside the cage |
 | `claudecage check` | every check, and the lock |
-| `claudecage vpn` | the VPN you confirmed; `vpn forget` takes it back |
+| `claudecage vpn` | the VPN you confirmed. `vpn forget "AS20473 US"` takes one back |
 | `claudecage sync add FOLDER` | let Claude work in a folder; also `list`, `log NAME`, `undo NAME ID`, `remove NAME` |
 | `claudecage files` | your files, in Finder |
 | `claudecage apps` | the apps you added |
@@ -140,7 +142,7 @@ Scrolling follows your fingers directly, and the picture keeps pace with your sc
 
 ## If something is wrong
 
-- **"Locked" although the VPN is on:** the top line of the list says what did not pass. With an app that has "rule" and "global" modes, choose global. You said No to your own VPN by mistake? `claudecage vpn forget`.
+- **"Locked" although the VPN is on:** the top line of the list says what did not pass. With an app that has "rule" and "global" modes, choose global. You said No to your own VPN by mistake? **But That Is My VPN** puts it right.
 - **No internet inside:** `claudecage status` says whether the proxy answers. Changed ports? `claudecage config PROXY 7890`.
 - **Does not start:** `claudecage logs`. If the engine itself will not start, its log is `~/.goldcage/engine.log`.
 - **A web app in the desktop needs something on your Mac**, such as a local model on port 11434: `claudecage config HOST_PORTS 11434`. That opens only this port.

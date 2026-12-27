@@ -398,7 +398,7 @@ gate_address() {  # what websites see, against the VPN you confirmed. Leaves the
   main="$(printf '%s\n' "$all" | sort | uniq -c | sort -rn | awk 'NR == 1 { print $2 }')"; at="$(seen_as "$main")"; net="${at%%|*}"
   if [ -z "$net" ]; then line bad address "Websites see $main, but whose address that is could not be looked up"; echo offline > "$T/why"; return 1; fi
   if known VPN_NETS "$net"; then line ok address "Websites see $main: $(place "$at"). That is your VPN"; echo "$net|$main|$at" > "$T/main"
-  elif known OWN_NETS "$net"; then line bad address "Websites see $main: $(place "$at"). You said that is your own connection, so your VPN is not hiding you"; echo own > "$T/why"; return 1
+  elif known OWN_NETS "$net"; then line bad address "Websites see $main: $(place "$at"). You said that is your own connection, so your VPN is not hiding you"; echo own > "$T/why"; echo "$main|$at" > "$T/own"; return 1
   else line look address "Websites see $main: $(place "$at")"; echo "$main|$at" > "$T/ask"; return 1; fi
   for a in $(printf '%s\n' "$all" | sort -u); do
     [ "$a" = "$main" ] && continue
@@ -440,7 +440,7 @@ cmd_gate() {  # [--lines]    0: open. 1: locked. 2: locked until you say whether
   T="$(mktemp -d "$P/check.XXXXXX")" || die "Could not write to $P"
   while :; do
     unlocked || gate close check "Checking" >/dev/null
-    : > "$T/wrong"; : > "$T/why"; : > "$T/ask"; : > "$T/main"; : > "$T/zone"
+    : > "$T/wrong"; : > "$T/why"; : > "$T/ask"; : > "$T/main"; : > "$T/zone"; : > "$T/own"
     [ "$LINES_" = 1 ] || step "Checking before anything goes online..."
     gate_address > "$T/address" & x=$!
     gate_outside; gate_inside; wait $x; cat "$T/address"
@@ -471,7 +471,9 @@ cmd_gate() {  # [--lines]    0: open. 1: locked. 2: locked until you say whether
     answer ask "" "$ip" "$net" "$(place "$net|$(printf '%s' "$at" | cut -d'|' -f1,2)")" "$(printf '%s' "$at" | cut -d'|' -f3)" "$mac"
     [ "$LINES_" = 1 ] || warn "LOCKED: nothing goes online until you have said whether that is your VPN. In Terminal: claudecage vpn yes \"$net\"   or open Claude Cage."
   else
-    rc=1; x="$(cat "$T/why")"; gate close "${x:-check}" "$([ "$x" = offline ] && echo 'Your VPN does not answer' || echo 'A check did not pass')" >/dev/null; answer closed "${x:-check}" "" "" "" "" ""
+    rc=1; x="$(cat "$T/why")"; gate close "${x:-check}" "$([ "$x" = offline ] && echo 'Your VPN does not answer' || echo 'A check did not pass')" >/dev/null; 
+    ip=''; net=''; at=''; [ "$x" != own ] || IFS='|' read -r ip net at < "$T/own"      # in case that answer was a mistake
+    answer closed "${x:-check}" "$ip" "$net" "$([ -z "$net" ] || place "$net|$(printf '%s' "$at" | cut -d'|' -f1,2)")" "$(printf '%s' "$at" | cut -d'|' -f3)" ""
     [ "$LINES_" = 1 ] || warn "LOCKED: nothing goes online until every line is ok."
   fi
   rm -rf "${T:?}"; return $rc
