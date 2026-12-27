@@ -31,10 +31,15 @@ trace() {        # the address Cloudflare sees, and the country it puts it in
   t="$(fetch https://1.1.1.1/cdn-cgi/trace)"; now="$(echo "$t" | sed -n 's/^ip=//p')"; loc="$(echo "$t" | sed -n 's/^loc=//p')"
   is_ip "$now"
 }
+amazon() { fetch https://checkip.amazonaws.com/ | tr -d ' \r\n'; }
 look() {         # one look at the address websites see. 0: still your VPN. 1: could not tell. 2: something else, closed
   [ -s "$D/approved" ] || return 1
   IFS='|' read -r net ip was < "$D/approved"; new=''
-  trace || { now="$(fetch https://checkip.amazonaws.com/ | tr -d ' \r\n')"; loc=''; is_ip "$now" || return 1; }
+  # Mostly from Amazon, which only says the address. Cloudflare, which judges for many websites who is a robot, is not to get
+  # a question every 25 seconds: only every five minutes, when the address is another one, and when the Mac changed networks
+  turn=$(( (${turn:-0} + 1) % 12 )); now=''; loc=''
+  [ $turn = 1 ] || now="$(amazon)"
+  [ "$now" = "$ip" ] || trace || { now="$(amazon)"; loc=''; is_ip "$now" || return 1; }
   [ "$now" = "$ip" ] || { new="$(network "$now")"; [ -n "$new" ] || return 1; }
   # Address books disagree about VPNs, so each is only compared with what it said itself when you approved
   if [ "${new:-$net}" != "$net" ] || { [ -n "$loc" ] && [ -n "$was" ] && [ "$loc" != "$was" ]; }; then
@@ -74,7 +79,7 @@ EOF
     misses=0; n=0
     while :; do
       sleep 1; n=$((n + 1))
-      if [ -s "$D/now" ]; then : > "$D/now"; shut; else [ $n -ge $EVERY ] || continue; fi
+      if [ -s "$D/now" ]; then : > "$D/now"; shut; turn=0; else [ $n -ge $EVERY ] || continue; fi
       n=0; [ -s "$D/approved" ] || continue
       look; case $? in
         0) misses=0 ;;

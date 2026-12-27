@@ -79,7 +79,7 @@ async function browser(n) {
   if (state.lang && langs[0] !== state.lang) add('look', `Chrome asks for pages in ${langs[0]}, but the cage is set to ${state.lang}`);
   const version = navigator.userAgent.match(/Chrome\/(\d+)/)?.[1];
   facts = { Address: cage ? [cage.ip, cage.city, cage.country && country(cage.country)].filter(Boolean).join(', ') : address, Computer: `Linux${hints.architecture ? `, ${hints.architecture === 'arm' ? 'ARM' : 'Intel/AMD'} processor` : ''}, ${navigator.hardwareConcurrency} cores, at least ${navigator.deviceMemory ?? '?'} GB of memory`,
-    Browser: version ? `Chrome ${version}` : navigator.userAgent, Graphics: /swiftshader|llvmpipe|software/i.test(gpu) ? 'None (drawn by software)' : gpu || 'None', Screen: `${screen.width} × ${screen.height}, ${devicePixelRatio}× sharp`, Clock: zone.replace('_', ' '), Languages: langs.join(', ') };
+    Browser: version ? `Chrome ${version}` : navigator.userAgent, Graphics: /swiftshader|llvmpipe|software/i.test(gpu) ? 'None (drawn by software)' : gpu || 'None, so 3D pages do not work', Screen: `${screen.width} × ${screen.height}, ${devicePixelRatio}× sharp`, Clock: zone.replace('_', ' '), Languages: langs.join(', ') };
   webDone = true; draw();
 }
 

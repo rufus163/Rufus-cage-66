@@ -128,7 +128,7 @@ With Claude Cage's own engine, every download goes through your proxy, and the e
 
 ## Speed
 
-Scrolling follows your fingers directly, and the picture keeps pace with your screen, up to 120 times a second. Programs run on the real processor (Apple silicon stays arm64), can use every core, and get memory when they need it. The built-in engine may use up to half of the Mac's memory, and gives it back when you stop the desktop; `claudecage tune` raises that to three quarters. There is no emulated graphics card, so web pages with heavy 3D are slow, and picture encoding uses the CPU while things move and next to nothing when they don't.
+Scrolling follows your fingers directly, and the picture keeps pace with your screen, up to 120 times a second. Programs run on the real processor (Apple silicon stays arm64), can use every core, and get memory when they need it. The built-in engine may use up to half of the Mac's memory, and gives it back when you stop the desktop; `claudecage tune` raises that to three quarters. There is no graphics card in the cage; the processor draws 3D pages, such as Claude's 3D builds, so simple models turn smoothly and very detailed ones do not. And picture encoding uses the CPU while things move and next to nothing when they don't.
 
 ### Native commands (off until you turn them on)
 
@@ -142,6 +142,7 @@ Scrolling follows your fingers directly, and the picture keeps pace with your sc
 
 ## If something is wrong
 
+- **A website thinks you are a robot** ("Verify you are human" fails, or Cloudflare's Turnstile says 600010): Chrome in the cage is an ordinary Chrome with everything it normally has, so it is most often the VPN's address, which many people share. Try another server, or one your VPN calls residential or dedicated. Stay signed in and keep the cookies; both help. While Claude steers the browser, such checks are meant to fail: do that step yourself.
 - **"Locked" although the VPN is on:** the top line of the list says what did not pass. With an app that has "rule" and "global" modes, choose global. You said No to your own VPN by mistake? **But That Is My VPN** puts it right.
 - **No internet inside:** `claudecage status` says whether the proxy answers. Changed ports? `claudecage config PROXY 7890`.
 - **Does not start:** `claudecage logs`. If the engine itself will not start, its log is `~/.goldcage/engine.log`.
