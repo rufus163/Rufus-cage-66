@@ -152,7 +152,7 @@ class Cage : Window {
         // Another Wi-Fi, a cable, a VPN going on or off, the PC waking up: have the gateway look at once instead of within half a minute
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += (s, e) => Dispatcher.BeginInvoke((Action)(() => { network.Stop(); network.Start(); }));
         SystemEvents.PowerModeChanged += (s, e) => { if (e.Mode == PowerModes.Resume) Dispatcher.BeginInvoke((Action)(() => { network.Stop(); network.Start(); })); };
-        PreviewKeyDown += Keys; ContentRendered += (s, e) => { try { Jump(); } catch (Exception) { } }; Loaded += (s, e) => Start();       // the taskbar's menu is only a convenience
+        PreviewKeyDown += Hold; PreviewKeyUp += Hold; Deactivated += (s, e) => held.Clear(); PreviewKeyDown += Keys; ContentRendered += (s, e) => { try { Jump(); } catch (Exception) { } }; Loaded += (s, e) => Start();       // the taskbar's menu is only a convenience
     }
     protected virtual string Heading { get { return profile == "default" ? "Claude Cage" : "Claude Cage: " + profile; } }
     protected virtual UIElement Body() { return stage; }
@@ -410,8 +410,20 @@ class Cage : Window {
         else { WindowState = WindowState.Normal; WindowStyle = WindowStyle.SingleBorderWindow; ResizeMode = ResizeMode.CanResize; WindowState = before; Look.Title(this); }
     }
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
-    /// What is held down now. WPF does not know while the page has the keyboard, as that is another process.
-    protected static ModifierKeys Held { get { return (GetAsyncKeyState(0x11) < 0 ? ModifierKeys.Control : 0) | (GetAsyncKeyState(0x10) < 0 ? ModifierKeys.Shift : 0) | (GetAsyncKeyState(0x12) < 0 ? ModifierKeys.Alt : 0); } }
+    // What is held down with a key. While the page has the keyboard WPF does not know, as that is another process. What Windows says is
+    // how it is by now, and a quick finger is up again before word of the key gets here: so what came just before it counts as well.
+    readonly Dictionary<ModifierKeys, long> held = new Dictionary<ModifierKeys, long>();
+    static ModifierKeys Which(KeyEventArgs e) {
+        var k = e.Key == Key.System ? e.SystemKey : e.Key;
+        return k == Key.LeftCtrl || k == Key.RightCtrl ? ModifierKeys.Control : k == Key.LeftShift || k == Key.RightShift ? ModifierKeys.Shift : k == Key.LeftAlt || k == Key.RightAlt ? ModifierKeys.Alt : ModifierKeys.None;
+    }
+    void Hold(object s, KeyEventArgs e) { var m = Which(e); if (m != ModifierKeys.None) { if (e.RoutedEvent == PreviewKeyDownEvent) held[m] = Environment.TickCount; else held.Remove(m); } }
+    protected ModifierKeys Held { get {
+        if (GetAsyncKeyState(0xA5) < 0) return ModifierKeys.None;      // AltGr types letters
+        var m = Keyboard.Modifiers | (GetAsyncKeyState(0x11) < 0 ? ModifierKeys.Control : 0) | (GetAsyncKeyState(0x10) < 0 ? ModifierKeys.Shift : 0) | (GetAsyncKeyState(0x12) < 0 ? ModifierKeys.Alt : 0);
+        foreach (var x in held) if (Math.Abs(Environment.TickCount - x.Value) < 700) m |= x.Key;
+        return m & ~ModifierKeys.Windows;
+    } }
     protected bool InPage(KeyEventArgs e) { return shown && web != null && (e.Source == web || e.OriginalSource == web || web.IsKeyboardFocusWithin); }
     protected virtual void Keys(object s, KeyEventArgs e) {      // everything else, Ctrl-W and Ctrl-T included, goes to the cage
         if (e.Key == Key.F11) { e.Handled = true; if (!e.IsRepeat) Full(); return; }

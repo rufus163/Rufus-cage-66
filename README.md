@@ -5,7 +5,7 @@ Claude Desktop, Claude Code and Chrome in a sealed desktop on your own computer.
 | | |
 |---|---|
 | **[macOS](macos/)** | ready, as a full desktop or as Claude alone in a Mac window: see [macos/README.md](macos/README.md) |
-| **[Windows](windows/)** | Windows 11, or 10 22H2: see [windows/README.md](windows/README.md) |
+| **[Windows](windows/)** | Windows 11, or 10 22H2, also as a full desktop or as Claude alone in a Windows window: see [windows/README.md](windows/README.md) |
 
 To install on a Mac: **Code > Download ZIP**, unpack it, connect your VPN, and run this in Terminal:
 

@@ -142,7 +142,7 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
             case "update": NeedSetup(); if (!Running) Start(true); NeedOpen(); return InBox("box-update");
             case "apps": NeedSetup(); if (!Running) Start(); return InBox(new[] { "/usr/local/lib/cage/apps" }.Concat(a.Length > 0 ? a : new[] { "show" }).ToArray());
             case "rebuild": NeedSetup(); Engine.Up(p, true); Build("--pull", "--no-cache"); QuitApps(); Start(); return 0;
-            case "upgrade": NeedSetup(); Engine.Renew(p); BuildWindow(); Engine.Up(p, true); Build(); QuitApps(); More(); if (p.Native) { Ui.Yes = true; NativeOn(); } else Start(); Ready(); return 0;
+            case "upgrade": NeedSetup(); var open = CloseWindows(); Engine.Renew(p); BuildWindow(); Engine.Up(p, true); Build(); QuitApps(); More(); if (p.Native) { Ui.Yes = true; NativeOn(); } else Start(); Ready(); foreach (string x in open) if (File.Exists(x)) Process.Start(new ProcessStartInfo(x) { UseShellExecute = true }).Dispose(); return 0;
             case "native": return NativeCommands(a);
             case "native-host": return Native.Host(p);
             case "native-test": Session.Names(Native.Drive, p["WORKSPACE"]); return NativeTries(Console.In.ReadToEnd().Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries).ToList()) ? 0 : 1;
@@ -194,6 +194,17 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
         foreach (string old in Directory.GetFiles(Path.GetDirectoryName(to), "*.old")) try { File.Delete(old); } catch (UnauthorizedAccessException) { } catch (IOException) { }
         if (File.Exists(to)) File.Move(to, to + "." + Files.Random(3) + ".old");
         File.Copy(file, to);
+    }
+    /// A window that stays open while its program is replaced would go on being the old one, and be shown again whenever you open Claude Cage.
+    static List<string> CloseWindows() {
+        var were = new List<string>(); int here; using (var me = Process.GetCurrentProcess()) here = me.SessionId;
+        foreach (string to in new[] { Place.Window, Place.Alone }) foreach (var x in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(to))) using (x) try {
+            if (x.SessionId != here || !Files.Within(x.MainModule.FileName, Place.App)) continue;
+            if (were.Count == 0) Ui.Say("Closing Claude Cage's window. It opens again at the end.");
+            if (to == Place.Alone || !x.CloseMainWindow() || !x.WaitForExit(6000)) { x.Kill(); x.WaitForExit(6000); }       // the second one would stop the cage or ask you, and that restarts anyway
+            if (!were.Contains(to)) were.Add(to);
+        } catch (InvalidOperationException) { } catch (System.ComponentModel.Win32Exception) { }       // it closed by itself, or belongs to somebody else
+        return were;
     }
     /// The programs that run within the sandbox around native commands.
     static void BuildInside() {
