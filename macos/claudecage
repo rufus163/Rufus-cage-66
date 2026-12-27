@@ -220,7 +220,8 @@ dc() {
   ports="$(get HOST_PORTS)"; [ "$(get NATIVE)" = on ] && ports="$(get NATIVE_PORT)${ports:+,$ports}"
   if [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ] || [ "$(uname -m)" = arm64 ]; then export DOCKER_DEFAULT_PLATFORM=linux/arm64; else export DOCKER_DEFAULT_PLATFORM=linux/amd64; fi
   local compose; if docker compose version >/dev/null 2>&1; then compose="docker compose"; elif has docker-compose; then compose=docker-compose; else die "Docker Compose is missing. With Homebrew: brew install docker-compose"; fi
-  MEM_LIMIT="$mem" DPI="$dpi" MIC="$mic" BOX_UID="$uid" HOST_PORTS="$ports" BUILD_PROXY="$(proxy_url host.docker.internal)" $compose -p "$PROJ" --env-file "$CFG" "${files[@]}" "$@"
+  local desk; desk="$(get WORKSPACE)/Desktop"; [ -d "$desk" ] && [ ! -L "$desk" ] || desk="$(get WORKSPACE)"
+  DESK="$desk" MEM_LIMIT="$mem" DPI="$dpi" MIC="$mic" BOX_UID="$uid" HOST_PORTS="$ports" BUILD_PROXY="$(proxy_url host.docker.internal)" $compose -p "$PROJ" --env-file "$CFG" "${files[@]}" "$@"
 }
 box()     { docker ps -q --filter "label=com.docker.compose.project=$PROJ" --filter "label=com.docker.compose.service=desktop" 2>/dev/null | head -1; }
 running() { [ -n "$(box)" ]; }
@@ -305,7 +306,7 @@ check_workspace() {
   case "$w" in *[\"\'\\\$\`\&\;\|\<\>\(\),:]*) die "Please use a folder name without quotes or symbols: $w" ;; /*) ;; *) die "The shared folder must be a full path." ;; esac
   case "$w" in "$HOME"|/|/Users|/Users/Shared|/Volumes) die "Sharing $w would hand over far too much. Pick a folder made for this." ;; esac
   [ -d "$w" ] || { mkdir -p "$w" && chmod 700 "$w"; } || die "Could not create $w"
-  w="$(cd "$w" && pwd -P)"; put WORKSPACE "$w"
+  w="$(cd "$w" && pwd -P)"; put WORKSPACE "$w"; [ -e "$w/Desktop" ] || [ -L "$w/Desktop" ] || mkdir "$w/Desktop" 2>/dev/null || :
   case "$w" in "$HOME"/*) warn "Note: programs in the cage will be able to read your account name in the path $w" ;; esac
 }
 
@@ -419,7 +420,7 @@ gate_outside() {  # from out here, where nothing inside can pretend
   local b g i; b="$(box)"; g="$(gw)"
   i="$(docker inspect --format '{{.HostConfig.NetworkMode}} {{.HostConfig.Privileged}} {{.HostConfig.PidMode}}. {{.HostConfig.CapAdd}} {{.HostConfig.CapDrop}} {{len .HostConfig.Devices}} {{range .HostConfig.SecurityOpt}}{{printf "%.12s" .}} {{end}}{{range .Mounts}}[{{.Destination}}]{{end}}' "$b" 2>/dev/null)"
   case "$i" in "container:$g"*" false . [] ["*NET_RAW*"] 0 seccomp"*) line ok outside "Seen from your Mac: no network, devices or powers of its own" ;; *) line bad outside "The cage was started with other rights than it should have" ;; esac
-  case "$(printf '%s' "$i" | grep -o '\[/.*')" in "[/config][/workspace]"|"[/workspace][/config]") if files_on; then line ok outside "It has no disk of your Mac: the filter for your files runs out here"; else line ok outside "It was given the shared folder and its own data, nothing else of your Mac"; fi ;; *) line bad outside "It was given more folders than the shared one" ;; esac
+  case "$(printf '%s' "$i" | grep -o '\[/[^]]*\]' | sort | tr -d '\n')" in "[/config][/home/desk][/workspace]") if files_on; then line ok outside "It has no disk of your Mac: the filter for your files runs out here"; else line ok outside "It was given the shared folder and its own data, nothing else of your Mac"; fi ;; *) line bad outside "It was given more folders than the shared one" ;; esac
   if gate rules; then line ok outside "The firewall refuses everything that is not explicitly allowed"; else line bad outside "The firewall is not the one that belongs here"; fi
 }
 gate_inside() {  # the cage's own tests, sent in fresh each time rather than using the copy in there
