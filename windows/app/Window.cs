@@ -35,7 +35,7 @@ using Row = System.Collections.Generic.Dictionary<string, object>;
 [assembly: AssemblyTitle("Claude Cage")]
 #endif
 [assembly: AssemblyProduct("Claude Cage")]
-[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyVersion("2.0.0.0")]
 [assembly: AssemblyFileVersion("1.4.0.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 

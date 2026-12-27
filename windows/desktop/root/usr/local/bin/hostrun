@@ -15,7 +15,7 @@ Windows sees /workspace and nothing else of yours. Its internet access goes thro
 DOCS = """# Running things on Windows
 This Linux desktop runs on a Windows PC. `hostrun` runs a command on Windows itself, natively and with every CPU core.
 - Use it for what needs Windows: .NET, MSBuild and MSVC projects, .exe files, checking that something works there. Linux here has every CPU core too, so do all other work here.
-- Files must be under /workspace. The current folder is matched automatically, and /workspace in the command is translated ({dir}\\ on Windows, a drive that only these commands see).
+- Files must be under /workspace, not /home/me: copy what the command needs. The current folder is matched automatically, and /workspace in the command is translated ({dir}\\ on Windows, a drive that only these commands see).
 - `hostrun npm test` or `hostrun "npm ci && npm test"`. One argument is a script for cmd; for PowerShell: `hostrun powershell -Command '...'`. Output and exit code are the real ones. For long jobs, run it as a background task.
 - Build products differ: node_modules, virtualenvs and binaries made on Windows do not run here, and the other way round. Pick one side per project.
 - npm, pnpm and Yarn workspaces work, link packages and all; so do Python virtualenvs. Keep a project on one side, as its node_modules or virtualenv is built for that side.
@@ -215,7 +215,7 @@ def main():
     if not os.path.isdir(real):
         die(f"no such folder: {folder}")
     if not (real + "/").startswith("/workspace/"):
-        die(f"Windows can only see /workspace; {real} is not in it")
+        die(f"Commands on Windows only see /workspace, and {real} is not in it. Copy the project there, or run this in the cage")
     try:
         return run(conf, conf["DIR"] + (real[len("/workspace"):].replace("/", "\\") or "\\"), [translate(w, conf["DIR"]) for w in a], stdin)
     except (OSError, Lost):

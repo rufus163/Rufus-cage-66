@@ -65,8 +65,8 @@ static partial class Goldcage {
         Ui.Say("On. In the cage, 'hostrun COMMAND' runs on Windows, and Claude Code has been told about it.");
         if (p["NATIVE_TRUST"] != "on") Ui.Say("Downloads in .NET (NuGet) and PowerShell need one more switch, which makes the sandbox less strict: " + p.Prefix + " native trust on");
     }
-    static void NativeOff() {
-        bool was = p.Native; p["NATIVE"] = "off";
+    static void NativeOff(bool again = true) {
+        bool was = p.Native && again; p["NATIVE"] = "off";
         if (Running) { Engine.Docker("exec", Box, "sh", "-c", "rm -f /config/.config/hostrun/settings; hostrun --refresh-docs"); if (was) Start(); }
         if (p["NATIVE_KEY"] == "") return;
         try { OpenDoors(false); } catch (Problem) { Ui.Warn("Windows' permissions for the sandbox stay as they were. Nothing uses them now."); }

@@ -2,6 +2,8 @@
 rem Installs (or upgrades) Claude Cage for Windows. Everything goes into %LOCALAPPDATA%\ClaudeCage; double-click it, or run
 rem   install.cmd [--proxy PORT] [--workspace FOLDER]
 setlocal
+set "SORRY=Claude Cage is not ready yet; see above. You can start this again at any time."
+if "%~1"=="--remove" set "SORRY=Claude Cage is not removed, or not all of it; see above. You can start this again at any time."
 title Claude Cage
 set "CSC=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 if not exist "%CSC%" set "CSC=%WINDIR%\Microsoft.NET\Framework\v4.0.30319\csc.exe"
@@ -13,7 +15,7 @@ set "NEW=%TEMP%\ClaudeCage-%RANDOM%%RANDOM%"
 mkdir "%NEW%" || goto failed
 set "S=%~dp0app"
 "%CSC%" /nologo /optimize+ /codepage:65001 /platform:anycpu /out:"%NEW%\goldcage.exe" /win32icon:"%~dp0app\cage.ico" /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Management.dll ^
-  "%S%\Goldcage.cs" "%S%\Lock.cs" "%S%\Sync.cs" "%S%\Direct.cs" "%S%\Rules.cs" "%S%\Disk.cs" "%S%\Reach.cs" "%S%\Photos.cs" "%S%\Guard.cs" "%S%\Engine.cs" "%S%\Relay.cs" "%S%\Tools.cs" "%S%\Native.cs" "%S%\NativeCommands.cs" "%S%\Sandbox.cs" "%S%\Doors.cs" "%S%\Network.cs" "%S%\Ports.cs" || goto failed
+  "%S%\Goldcage.cs" "%S%\Lock.cs" "%S%\Sync.cs" "%S%\Direct.cs" "%S%\Rules.cs" "%S%\Disk.cs" "%S%\Reach.cs" "%S%\Photos.cs" "%S%\Guard.cs" "%S%\Engine.cs" "%S%\Relay.cs" "%S%\Tools.cs" "%S%\Native.cs" "%S%\NativeCommands.cs" "%S%\Sandbox.cs" "%S%\Doors.cs" "%S%\Network.cs" "%S%\Ports.cs" "%S%\Removal.cs" || goto failed
 "%NEW%\goldcage.exe" install "%~dp0." %*
 set "RC=%ERRORLEVEL%"
 rmdir /s /q "%NEW%"
@@ -23,6 +25,6 @@ exit /b 0
 
 :failed
 echo.
-echo Claude Cage is not ready yet; see above. You can start this again at any time.
+echo %SORRY%
 if not defined GOLDCAGE_NOPAUSE pause
 exit /b 1

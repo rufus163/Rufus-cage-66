@@ -4,8 +4,10 @@ Claude Desktop, Claude Code and Chrome (with the Claude extension), sealed off o
 
 There are two apps, and both are installed. They show the same cage, with the same logins and files, so use whichever you like:
 
-- **Claude Cage Native** is only Claude, in an ordinary Windows window. File dialogs, notifications and downloads are Windows' own, and Claude can work in folders anywhere on your PC.
+- **Claude Cage Native** is only Claude, in an ordinary Windows window. File dialogs, notifications and downloads are Windows' own.
 - **Claude Cage** is a full Linux desktop in a window, where you can install and run other programs too.
+
+In both, Claude reads and changes your real files, on this PC and in OneDrive. A filter stands in between, which leaves out what would say who you are, and your passwords and keys.
 
 Only one of them can show the cage at a time; with both open, **Show It Here** switches.
 
@@ -32,6 +34,8 @@ Nothing else needs an administrator, except the [native commands](#native-comman
 
 **For a newer version**, download the ZIP again and run its `install.cmd`. Your files, logins and apps stay. An app that is open closes meanwhile and comes back at the end. Later you can also choose **Help > Install Update...** in either app.
 
+**To remove it**, double-click **`remove.cmd`**, or run `claudecage uninstall`. It lists everything Claude Cage has put on your PC, of any version, and asks once. Then it deletes all of it: the apps, the engine with Claude and Chrome in it, and with them your login there and the kept versions of your files, its settings and its command. Your own files stay as they are; the folder it shared with your PC goes to the Recycle Bin.
+
 ## Use
 
 ### First the check
@@ -50,42 +54,52 @@ The websites asked are ipinfo.io, Cloudflare, Amazon, ipify.org and one in China
 
 ### Claude Cage Native
 
-The sidebar has Claude, Claude Code (which opens in your own terminal), a browser for signing in and looking things up, and your folders. Quitting stops the cage and frees its memory; **File > Quit and Keep Claude Running** does not.
+The sidebar has Claude, Claude Code (which opens in your own terminal), a browser for signing in and looking things up, and **My PC**, with what Claude changed. Quitting stops the cage and frees its memory; **File > Quit and Keep Claude Running** does not.
 
-- **Files.** When Claude or the browser asks for a file, Windows' own dialog opens, and only a copy of what you choose goes in. You can also copy files in Explorer and press Ctrl-V, or drop them on the window. Photos go in without the place they were taken; videos are not changed.
-- **Downloads** appear in your own Downloads folder, marked as from the internet, so Windows checks programs before they start.
-- **Microphone:** off until you choose **Cage > Microphone**.
-
-#### Folders on your PC
-
-**Open Folder...** lets Claude work in one of your own folders, wherever it is. You both work on the same files, but there is a layer in between: Claude has a copy in the cage, and a small program on your PC carries every change across, both ways, usually in a fraction of a second. What it does on the way:
-
-- **Passwords and keys stay with you.** `.env` files, private keys, password databases, and any file with something in it that looks like a key or token are not copied. **Kept From Claude** lists them, and lets you share one anyway.
-- **Git's own files stay with you**, as they hold your name, your e-mail address and the project's whole past. Claude cannot see the history or commit; you do that.
-- **Nothing that runs by itself comes back.** If Claude changes a file that Windows or your editor would run unasked, such as `.vscode/tasks.json` or a Git hook, it waits until you choose **Use Claude's Version**. Programs and scripts Claude writes are marked as from the internet, so Windows asks before they start.
-- **Shortcuts never cross**, in either direction. A `.lnk` holds your PC's name, and a `.lnk` or `.url` can make Windows connect to a stranger's server past your VPN just by being shown.
-- **Everything can be undone.** **What Claude Changed** lists each change; the versions from before are kept for 30 days, up to 4 GB. If Claude deletes a large part of a folder at once, you are asked before anything goes in yours.
-- **Claude does not learn where the folder is.** If your account name is written inside one of the files, the page of the folder says so.
-
-What this cannot do: Claude reads the files it was given, and what it reads goes to Anthropic, as with any use of Claude. The check for keys knows many kinds, not all, and photos in the folder keep the place they were taken. So give it the folder it needs, not your whole Documents folder.
-
-Folders with parts that belong to one system, such as `node_modules`, are kept separate on each side; run `npm install` on both.
+- **Files.** When Claude or the browser asks for a file or a folder, Windows' own dialog opens, and Claude gets the file itself, in its place. From where the filter does not reach, such as a network drive, only a copy goes in. You can also copy files in Explorer and press Ctrl-V, or drop them on the window.
+- **Downloads** from Claude go straight to your own Downloads folder, marked as from the internet, so Windows checks programs before they start. **File > Ask Where to Save** asks each time instead.
+- **Notifications** are Windows' own. A click brings you to the program they came from.
+- **Microphone:** off until you choose **Cage > Microphone**, or a program such as Claude's voice input asks and you choose Allow.
 
 ### Claude Cage, the desktop
 
 **Open Desktop** on the first page. Shortcuts such as Ctrl-C, Ctrl-T and Ctrl-W go to the desktop; F11 is full screen. Closing the window stops the video stream; your apps keep running. The Desktop menu has the rest, and **Safety Page** brings you back to the shield. The microphone is off until you allow it there.
 
-The green shield in the bar of the desktop, **Safety Check**, shows the same checks from in there, and what websites learn through Chrome.
+The green shield in the bar of the desktop, **Safety Check**, shows the same checks from in there, and what websites learn through Chrome. **Desktop > What Claude Changed on My PC** is the page about your files.
 
-Or stay in the terminal (open a new one after installing):
+### Your files, and what Claude does not get to see
+
+Your user folder, with OneDrive, is in the cage as `/home/me`. There is no copy and nothing to connect. A small program on your PC stands in between: whenever something in the cage wants to look at, read or change a file, that program answers, and it leaves out what would say who you are:
+
+- **What Windows and your apps keep about you is not there at all:** AppData (with your browsers, mail and messages), the registry, contacts, favorites, settings in names that start with a dot, shortcuts, and leftovers such as `desktop.ini`. Nor is your account name, the size of your disk, or the company in the name of a OneDrive folder.
+- **Passwords and keys are locked.** Claude sees that a `.env` file, a private key, a password database or an Outlook data file is there, but not what is in it. The same goes for text with a known kind of key in it, or with this PC's serial numbers. The window tells you when Claude wanted one of them, and **My PC > Kept From Claude** lets you share it.
+- **Git's own folder is locked** in projects you already have, as it holds your name, your e-mail address and the project's whole past. Share it there if Claude is to look at the history or commit.
+- **Photos do not say where they were taken.** Videos are not changed, and may.
+- **Nothing that runs by itself gets in.** If Claude changes a file that Windows or your editor would run unasked, such as `.vscode/tasks.json`, a PowerShell profile or a Git hook, it works with its own version until you choose **Use Claude's Version**. Shortcuts (`.lnk`, `.url`) never reach your PC, as one can make Windows connect to a stranger's server past your VPN just by being shown. Programs and scripts Claude writes are marked as from the internet, so Windows asks before they start.
+- **Everything can be undone.** **My PC > What Claude Changed** lists what it changed, created, moved or deleted. The versions from before are kept for 30 days, up to 20 GB, and those of the last three days in any case.
+
+**Folders on other drives** are not in the cage until you choose one with **My PC > Other Folders > Add a Folder...**, or in one of Claude's own dialogs. Windows' folders, programs and other people's files cannot be added.
+
+What this cannot do: Claude reads what is in your other files, and what it reads goes to Anthropic, as with any use of Claude. If a document has your name or address in it, Claude can read that. The check for keys knows many kinds, not all.
+
+If you would rather decide folder by folder, switch **File > Claude Works in All My Files** off (`claudecage pc off`). **Open Folder...** then connects one at a time. Claude gets a copy, and a program on your PC carries every change across, both ways, usually in a fraction of a second. Passwords, keys and Git's own files are not copied at all then, and if Claude deletes a large part of a folder at once, you are asked before anything goes in yours.
+
+Folders with parts that belong to one system, such as `node_modules` and `.venv`, are separate on each side in both cases; run `npm install` on both.
+
+If Windows says that it blocked `goldcage.exe` from changing a folder, "Controlled folder access" is on. Allow the program in Windows Security, under **Virus & threat protection > Ransomware protection**; the app says so too.
+
+### In the terminal
+
+Open a new one after installing:
 
 | | |
 |---|---|
-| `claudecage claude` | Claude Code in your own terminal, running inside the cage |
+| `claudecage claude` | Claude Code in your own terminal, running inside the cage, in the folder you are in |
 | `claudecage check` | every check, and the lock |
 | `claudecage vpn` | the VPN you confirmed. `vpn forget "AS20473 US"` takes one back |
-| `claudecage sync add FOLDER` | let Claude work in a folder; also `list`, `log NAME`, `undo NAME ID`, `remove NAME` |
-| `claudecage files` | your files, in Explorer |
+| `claudecage pc off` / `on` | whether Claude works in all your files |
+| `claudecage sync add FOLDER` | with that off: let Claude work in one folder; also `list`, `log NAME`, `undo NAME ID`, `remove NAME` |
+| `claudecage files` | the shared folder, in Explorer |
 | `claudecage apps` | the apps you added |
 | `claudecage update` | update Claude Desktop, Claude Code, Chrome and the apps you added |
 | `claudecage native on` | let Claude run commands on Windows itself |
@@ -93,13 +107,11 @@ Or stay in the terminal (open a new one after installing):
 | `claudecage backup` / `restore FILE` | logins, settings and your app list, in one file. Desktop, Documents, Downloads and Pictures are not in it: they are on the PC |
 | `claudecage help` | everything else |
 
-### Your files
+### The shared folder
 
-`C:\Users\Public\cage` on the PC is `/workspace` in the desktop. It is the only folder they share, and only your account can open it; folders you open in Claude Cage Native are copies in `Projects` there. The desktop's Desktop, Documents, Downloads and Pictures are inside it, so whatever you save there is in Explorer at once, and the other way round. A shortcut or other file that would make Windows connect somewhere just by being shown gets `.blocked` added to its name.
+`C:\Users\Public\cage` on the PC is `/workspace` in the cage, without a filter in between. Only your account can open it. The desktop's Desktop, Documents, Downloads and Pictures are inside it, so whatever you save there is in Explorer at once, and the other way round. A shortcut or other file that would make Windows connect somewhere just by being shown gets `.blocked` added to its name.
 
 It is not in your own user folder because its path can be seen inside, and that would give away your account name. `claudecage config WORKSPACE D:\cage` picks another one.
-
-Projects with thousands of small files (`node_modules`, large git repositories) are much faster in the desktop's own home folder, `~`, than in the shared one. That is so for every Linux on Windows.
 
 ### Your apps
 
@@ -110,8 +122,8 @@ An update replaces the Linux system, then brings back your logins and settings, 
 ## What is protected
 
 - **Internet address.** The engine has no network card. Its only way out is a pipe to `goldcage.exe`, which connects to your proxy and to nothing else. If the proxy stops, or `goldcage.exe` does, so does the traffic. Inside, a separate gateway container adds a firewall of its own that goes up before the desktop starts, and is locked until every check has passed. The permission runs out by itself every 100 seconds and is renewed only while websites still see your VPN. DNS goes through the proxy too, IPv6 is off, and Chrome's WebRTC cannot reveal another address.
-- **Your PC.** Programs see a random machine ID, a neutral host name, US English and Los Angeles time. No serial numbers, Wi-Fi names, network addresses, account name or files.
-- **Your files.** The cage has the shared folder and copies of the folders you open for Claude, without the passwords and keys in them.
+- **Your PC.** Programs see a random machine ID, a neutral host name, US English and Los Angeles time. No serial numbers, Wi-Fi names, network addresses or account name.
+- **Your files.** The cage never holds your disk. Every single request for a file is answered by a program on your PC, which knows what to leave out; see [above](#your-files-and-what-claude-does-not-get-to-see).
 - **Your drives.** An ordinary Linux in WSL can open `C:` and start Windows programs. This one is set up without either, and programs in the desktop cannot use the Hyper-V sockets that lead to them. Blocking those for certain is why 32-bit programs do not run.
 - **Your network.** The desktop cannot reach your router, other devices, or anything running on the PC.
 - **The windows.** They have a random password, and the cage listens only on this PC. The page in them cannot contact any other address, and receives your clipboard only when you press Ctrl-V.
@@ -127,7 +139,7 @@ Three things do not go through your proxy: Windows' own download of WSL, the que
 - **Picture.** The windows ask for as many pictures a second as your monitor shows, up to 240, and get them only while something moves. Your graphics card draws them in the window. In the cage there is none: programs draw and the picture is encoded on the processor. Encoding uses many cores, drawing a page mostly one, so a large window on a 4K screen is the hardest: on a small server with four cores, scrolling text ran at 81 pictures a second in 2560x1440 and 50 in 3840x2160. A fast desktop processor does better. Web pages with heavy 3D are slow.
 - **Processor.** Programs in the cage run on the real one and can use every core. Windows is told not to slow Claude Cage down to save power.
 - **Memory.** WSL may use up to half of it. With 16 GB or more, setup offers to raise that to three quarters, and `claudecage tune` does so later. It is taken only when needed and given back when the cage stops.
-- **Files.** Projects with thousands of small files are fastest in the desktop's own home folder, `~`; see [Your files](#your-files).
+- **Files.** Large files go through the filter at hundreds of megabytes a second. Projects with thousands of small ones are faster in the cage's own home folder, `~`, as every single one is looked at on the way.
 
 ### Native commands (off until you turn them on)
 
@@ -154,24 +166,23 @@ The cage already uses the real processor, so for speed you do not need these. Th
 - **A web app in the desktop needs something on your PC**, such as a local model on port 11434: `claudecage config HOST_PORTS 11434`. That opens only this port.
 - **Too big, too small or blurry:** `claudecage config SCALE 1.5`, the same as the display scale in Windows' settings (1, 1.25, 1.5, 1.75 or 2).
 - **Smart App Control blocks it:** that Windows 11 feature refuses programs without a paid signature, and these are made on your PC without one.
-
-Remove it with `claudecage uninstall`. It asks before deleting any logins, and leaves your shared folder alone.
+- **"Connecting..." stays on the page about your files:** `claudecage logs`, or **Cage > Show Log**, says why. Until then Claude gets copies of the files you choose.
 
 ## Different from the original's Windows scripts
 
 - No Docker Desktop, and no `sshd` or open firewall port on the PC. The original installs both and gives Claude an unrestricted shell on Windows by default. Here that shell is off, and sandboxed when you turn it on.
 - The network is absent rather than redirected, and your proxy app can stay on 127.0.0.1.
 - Chrome keeps its own sandbox. The window has a password. Nothing goes online before the safety check has passed.
-- Claude Cage Native, without a Linux desktop, and the layer that lets Claude work in your own folders.
+- Claude Cage Native, without a Linux desktop, and the filter that lets Claude work in your own files.
 - Not included: wallpapers, and forging the serial numbers of another PC maker. The PC's own never reach the desktop, so there is nothing to forge.
 
 ## How it fits together
 
 | | |
 |---|---|
-| `install.cmd` | compiles `goldcage.exe` and lets it do the rest |
-| `app/` | the command (`Goldcage.cs`, `Engine.cs`), the Windows end of the pipe (`Relay.cs`), the lock (`Lock.cs`), the layer for your folders (`Sync.cs`, `Rules.cs`, `Disk.cs`, `Photos.cs`), both windows (`Window.cs`, `Home.cs`, `Look.cs`, `Alone.cs`) and native commands (`Native.cs` and the files it names) |
-| `desktop/hostrun` | their other end, in the desktop |
+| `install.cmd`, `remove.cmd` | compile `goldcage.exe` and let it do the rest |
+| `app/` | the command (`Goldcage.cs`, `Engine.cs`), the Windows end of the pipe (`Relay.cs`), the lock (`Lock.cs`), the filter for your files (`Direct.cs`, `Reach.cs`), the layer for single folders (`Sync.cs`), what both leave out (`Rules.cs`, `Disk.cs`, `Photos.cs`), removing it all (`Removal.cs`), both windows (`Window.cs`, `Home.cs`, `Look.cs`, `Alone.cs`) and native commands (`Native.cs` and the files it names) |
+| `desktop/` | what the whole Linux desktop needs on top of `../macos/desktop`, and `hostrun`, the other end of native commands |
 | `engine/engine` | the Linux end of the pipe; starts Docker in a network of its own |
 | `engine.list` | what is downloaded, with checksums |
 | `test/` | what [the workflow](../.github/workflows/windows.yml) runs on a real Windows |

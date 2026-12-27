@@ -17,7 +17,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Claude Cage")]
 [assembly: AssemblyProduct("Claude Cage")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyVersion("2.0.0.0")]
 
 /// Where things are: everything in one folder of your account, %LOCALAPPDATA%\ClaudeCage.
 static class Place {
@@ -99,7 +99,8 @@ claudecage tune                  let WSL use most of the memory
 claudecage login on | off        start when you sign in to Windows
 claudecage backup [FILE] | restore FILE
 claudecage profiles | profile new NAME | profile rm NAME
-claudecage logs | uninstall
+claudecage logs
+claudecage uninstall             remove everything of Claude Cage from this PC. Lists it first
 claudecage docker ...            Docker commands for Claude Cage's own engine
 
 Add -p NAME before a command to use another profile: its own logins, folder, proxy and identity.";
@@ -161,7 +162,7 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
             case "app-info": AppInfo(); return 0;
             case "docker": Engine.Up(p); return Engine.Here(new[] { "docker" }.Concat(a).ToArray());
             case "logs": NeedSetup(); if (File.Exists(FilesLog) && new FileInfo(FilesLog).Length > 0) { Ui.Say("Your files:"); Ui.Say(File.ReadAllText(FilesLog)); } Engine.Up(p); PushEnvironment(); return Engine.Here("compose", p.Name, "logs", "--tail", "100");
-            case "uninstall": Uninstall(); return 0;
+            case "uninstall": return Uninstall();
             case "keeper": return Engine.Keep(new Profile(a[0]));
             case "help": case "-h": case "--help": case "/?": Ui.Say(Help); return 0;
             default: Ui.Say(Help); return 2;
@@ -174,6 +175,7 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
         int build; using (var k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion")) int.TryParse((k.GetValue("CurrentBuildNumber") ?? "").ToString(), out build);
         if (build < 19045) throw new Problem("Claude Cage needs Windows 11, or Windows 10 22H2.");
         if (a.Contains("-y")) { Ui.Yes = true; a = a.Where(x => x != "-y").ToArray(); }
+        if (a.Contains("--remove")) return Uninstall();      // remove.cmd
         string from = Path.GetFullPath(a[0]), mac = Path.Combine(from, "..", "macos"), fresh = Place.Src + "-new", payload = Path.Combine(fresh, "payload");
         if (!File.Exists(Path.Combine(mac, "compose.yaml"))) throw new Problem("The folder macos is missing next to windows. It holds the parts both versions share, so unpack the whole download.");
         if (Directory.Exists(fresh)) Directory.Delete(fresh, true);
@@ -201,11 +203,11 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
         File.Copy(file, to);
     }
     /// A window that stays open while its program is replaced would go on being the old one, and be shown again whenever you open Claude Cage.
-    static List<string> CloseWindows() {
+    static List<string> CloseWindows(bool back = true) {
         var were = new List<string>(); int here; using (var me = Process.GetCurrentProcess()) here = me.SessionId;
         foreach (string to in new[] { Place.Window, Place.Alone }) foreach (var x in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(to))) using (x) try {
             if (x.SessionId != here || !Files.Within(x.MainModule.FileName, Place.App)) continue;
-            if (were.Count == 0) Ui.Say("Closing Claude Cage's window. It opens again at the end.");
+            if (were.Count == 0) Ui.Say("Closing Claude Cage's window." + (back ? " It opens again at the end." : ""));
             if (to == Place.Alone || !x.CloseMainWindow() || !x.WaitForExit(6000)) { x.Kill(); x.WaitForExit(6000); }       // the second one would stop the cage or ask you, and that restarts anyway
             if (!were.Contains(to)) were.Add(to);
         } catch (InvalidOperationException) { } catch (System.ComponentModel.Win32Exception) { }       // it closed by itself, or belongs to somebody else
@@ -569,12 +571,11 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
     // ---------- profiles, removing ----------
     static int Profiles(string[] a) {
         if (a.Length >= 2 && a[0] == "new") { p = new Profile(a[1]); if (p.Exists) throw new Problem("There already is a profile called " + a[1] + "."); Setup(a.Skip(2).ToArray()); return 0; }
-        if (a.Length == 2 && a[0] == "rm") { p = new Profile(a[1]); NeedSetup(); Remove(true); if (Engine.Installed) Engine.DownIfIdle(); return 0; }
+        if (a.Length == 2 && a[0] == "rm") { p = new Profile(a[1]); NeedSetup(); Remove(); if (Engine.Installed) Engine.DownIfIdle(); return 0; }
         throw new Problem("Usage: claudecage profile new NAME | profile rm NAME");
     }
-    /// Returns whether its logins are still there.
-    static bool Remove(bool ask) {
-        if (ask && !Ui.Ask("Remove the profile " + p.Name + "? Its containers and settings go; you are asked about its logins next.")) return true;
+    static void Remove() {
+        if (!Ui.Ask("Remove the profile " + p.Name + "? Its containers and settings go; you are asked about its logins next.")) return;
         Login("off"); Engine.Up(p); QuitApps(); PushEnvironment(); Engine.Get("compose", p.Name, "down");
         if (p["NATIVE_KEY"] != "") { NativeOff(); Engine.Get("compose", p.Name, "down"); }
         bool yes = Ui.Yes, kept = true; Ui.Yes = false;       // never by -y
@@ -582,14 +583,5 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
         if (kept) Ui.Say("Its logins are kept in the Docker volume " + p["DATA_VOLUME"] + ".");
         Ui.Yes = yes; string to = Path.Combine(Place.Home, "removed-" + p.Name + "-" + DateTime.Now.ToString("yyyyMMddHHmmss")), folder = p["WORKSPACE"];
         Directory.Move(p.Dir, to); Ui.Say("Settings moved to " + to + ". Your files in " + folder + " were not touched.");
-        return kept;
-    }
-    static void Uninstall() {
-        if (!Ui.Ask("Remove Claude Cage: its containers, engine, app and start-up items? You are asked about logins separately.")) return;
-        bool kept = false; if (Engine.Installed) foreach (var x in Profile.All().ToList()) { p = x; kept |= Remove(false); }
-        if (kept) Engine.Down(); else Engine.Remove();
-        OnPath(false); foreach (string x in new[] { Place.Window, Place.Alone }.Select(Shortcut)) if (File.Exists(x)) File.Delete(x);
-        Ui.Say(); Ui.Say("Done. Left for you to delete: " + Place.Home + " (the program itself and old settings). Your shared folders are yours.");
-        if (kept) Ui.Say("The logins you kept are on the engine's disk, in the same folder. To delete them too, first run: wsl --unregister ClaudeCage");
     }
 }

@@ -15,4 +15,6 @@ cd ~/Downloads/ClaudeCage-main/macos && bash install.sh
 
 The same command updates an existing installation and keeps your files, logins and apps. To remove everything of it: `bash remove.sh`.
 
+On Windows: unpack it, connect your VPN, and double-click `windows\install.cmd`. The same updates it, and `windows\remove.cmd` removes everything of it.
+
 Based on [jidouqie/goldcage](https://github.com/jidouqie/goldcage). License: [PolyForm Noncommercial 1.0.0](LICENSE), free for personal and other noncommercial use.

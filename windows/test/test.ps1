@@ -172,7 +172,12 @@ $t = Cage stop; Ok 'stop' ($rc -eq 0 -and $t -match 'Stopped') $t
 $t = & wsl.exe --list --running | Out-String; Ok 'and nothing keeps running' ($t -notmatch 'ClaudeCage') $t
 
 Write-Host "`nRemoving it"
-$t = '' | & $cage -y uninstall 2>&1 | Out-String; $rc = $LASTEXITCODE; $t; Ok 'uninstall keeps logins unless you say so' ($rc -eq 0 -and $t -match 'kept') ''
-$t = & wsl.exe --list --quiet | Out-String; Ok 'on the engine''s disk' ($t -match 'ClaudeCage') $t
+$t = '' | & $cage uninstall 2>&1 | Out-String; Ok 'it lists what would go, and does nothing without a yes' ($LASTEXITCODE -eq 1 -and $t -match 'deleted for good' -and $t -match 'Recycle Bin' -and $t -match 'Nothing was changed' -and (Test-Path $cage)) $t; $t
+Set-Content "$share\keep.txt" 'x'; Push-Location $home_; $t = '' | & $cage -y uninstall 2>&1 | Out-String; $rc = $LASTEXITCODE; Pop-Location; $t; Ok 'with a yes it goes' ($rc -eq 0 -and $t -match 'is gone from this PC') ''
+Ok 'the engine too' ((& wsl.exe --list --quiet | Out-String) -notmatch 'ClaudeCage') ''; Ok 'its folder too' (-not (Test-Path $home_)) (Get-ChildItem $home_ -Recurse -ErrorAction SilentlyContinue | Select-Object -First 9 | Out-String)
+Ok 'and its place in the Start menu, and the command' (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Claude Cage*.lnk") -and [Environment]::GetEnvironmentVariable('Path', 'User') -notmatch 'ClaudeCage') ''
+$t = (New-Object -ComObject Shell.Application).NameSpace(10).Items() | ForEach-Object { $_.Name }; Ok 'the shared folder is in the Recycle Bin' (-not (Test-Path $share) -and $t -contains 'cage') "$t"
+Ok 'your own files are as they were' ((Get-Content "$mine\src\b.py") -eq 'direct' -and (Get-Content "$mine\.env") -eq 'KEY=1') ''; $w = [Diagnostics.Stopwatch]::StartNew(); while ($w.Elapsed.TotalSeconds -lt 20 -and (Get-ChildItem $env:LOCALAPPDATA -Filter 'ClaudeCage-removing-*')) { Start-Sleep 1 }; Ok 'and nothing is left of what removed it' (-not (Get-ChildItem $env:LOCALAPPDATA -Filter 'ClaudeCage-removing-*')) ''
+$t = '' | cmd /c "$PSScriptRoot\..\remove.cmd" 2>&1 | Out-String; Ok 'run again from the download: nothing there' ($LASTEXITCODE -eq 0 -and $t -match 'There is nothing of Claude Cage') $t
 
 Write-Host "`n$bad problem(s)"; exit $bad
