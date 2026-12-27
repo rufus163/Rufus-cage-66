@@ -63,7 +63,7 @@ EOF
     wait)"; echo "$all"
     for a in $(echo "$all" | cut -d'|' -f3 | sort -u); do echo "about|$a|$(about "$a")" & done; wait ;;
   now) echo 1 > "$D/now" ;;                 # the Mac woke up, or changed networks: look at once
-  follow) last=''; n=0
+  follow) last=''; n=0; exec 3<&0; ( cat <&3 >/dev/null; kill $$ ) &       # ends with whoever listens
     while :; do      # almost free: a file is read once a second, and the firewall itself asked now and then
       n=$((n + 1)); if [ $((n % 15)) = 1 ]; then s="$("$0" status)"; else read -r s < "$D/state" || s="$last"; fi
       [ "$s" = "$last" ] || { echo "$s"; last="$s"; }; sleep 1

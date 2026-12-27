@@ -136,7 +136,7 @@ def file_becomes_folder(m):
 @case
 def put_and_take(m):
     write(m.home / "Pictures/ä b.png", "pic"); p = m.run("put", m.home / "Pictures/ä b.png").stdout.strip(); assert p.startswith("/workspace/Uploads/") and (m.shared / p[len("/workspace/"):]).read_text() == "pic"
-    write(m.shared / "Downloads/report.pdf", "r"); (m.home / "Downloads").mkdir(); a = m.run("take", "Downloads/report.pdf", m.home / "Downloads").stdout.strip(); b = m.run("take", "Downloads/report.pdf", m.home / "Downloads").stdout.strip(); assert a.endswith("/report.pdf") and b.endswith("/report 1.pdf") and Path(b).read_text() == "r"; assert m.run("take", "../../state/x", m.home / "Downloads", ok=False).returncode
+    write(m.shared / "Downloads/report.pdf", "r"); (m.home / "Downloads").mkdir(); a = m.run("take", "Downloads/report.pdf", m.home / "Downloads").stdout.strip(); b = m.run("take", "Downloads/report.pdf", m.home / "Downloads").stdout.strip(); assert a.endswith("/report.pdf") and b.endswith("/report 2.pdf") and Path(b).read_text() == "r"; assert m.run("take", "../../state/x", m.home / "Downloads", ok=False).returncode
 @case
 def serve(m):
     write(m.mine / "a", "1"); m.add(); p = subprocess.Popen([PROGRAM, str(m.state), str(m.shared), "serve"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env={"HOME": str(m.home), "ASAN_OPTIONS": "detect_leaks=0"}); seen = []

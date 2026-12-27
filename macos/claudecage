@@ -6,6 +6,7 @@ self="$0"; while [ -L "$self" ]; do l="$(readlink "$self")"; case "$l" in /*) se
 SRC="$(cd "$(dirname "$self")" && pwd -P)"
 ROOT="${GOLDCAGE_HOME:-$HOME/.goldcage}"
 for APP in "$HOME/Applications/Claude Cage.app" "/Applications/Claude Cage.app"; do [ -d "$APP" ] && break; done     # install.sh leaves one
+ALONE="${APP%/*}/Claude Cage Native.app"      # only Claude, without a Linux desktop; next to the other
 AGENTS="$HOME/Library/LaunchAgents"
 export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.orbstack/bin:/Applications/OrbStack.app/Contents/MacOS/xbin:/Applications/Docker.app/Contents/Resources/bin:/usr/sbin:/sbin"
 
@@ -17,6 +18,7 @@ claudecage files                 your files in Finder: the desktop's Desktop, Do
 claudecage claude                Claude Code right here in Terminal, inside the cage, no window needed
 claudecage shell                 a shell inside the cage
 claudecage check                 every privacy check. Nothing goes online until all of them have passed
+claudecage sync                  your own folders that Claude works in: sync add FOLDER | list | log NAME | undo NAME ID | remove NAME
 claudecage vpn                   the VPN you confirmed; vpn forget "AS20473 US" takes one back
 claudecage update                update Claude Desktop, Claude Code, Chrome and your own apps
 claudecage apps                  the apps you installed yourself; they come back after an update (apps forget NAME: not this one)
@@ -32,6 +34,7 @@ claudecage logs | uninstall
 claudecage docker ...           Docker commands for Claude Cage's own engine
 
 Add -p NAME before a command to use another profile: its own logins, folder, proxy and identity.
+Add -d FOLDER before claude or shell to start in that folder of the cage, such as /workspace/Projects/NAME.
 EOF
 }
 
@@ -44,10 +47,11 @@ ask()  { local a; [ "${YES:-0}" = 1 ] && return 0; [ -t 0 ] || return 1; read -r
 rand() { od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'; }
 
 # ---------- profiles and settings ----------
-PROFILE=default; YES=0
+PROFILE=default; YES=0; DIR=''
 while :; do case "${1:-}" in
   -p) PROFILE="${2:-}"; shift 2 || die "-p needs a profile name" ;;
   -y) YES=1; shift ;;
+  -d) DIR="${2:-}"; shift 2 || die "-d needs a folder in the cage"; case "$DIR" in /workspace|/workspace/*) ;; *) die "-d takes a folder in /workspace" ;; esac ;;
   *) break ;;
 esac; done
 case "$PROFILE" in ''|*[!a-z0-9-]*) die "Profile names use a-z, 0-9 and -" ;; esac
@@ -364,7 +368,7 @@ cmd_stop() {
 inside() {  # inside [-u user] cmd...   with a terminal when there is one
   running || cmd_start >/dev/null || exit 1
   local t=-i; [ -t 0 ] && [ -t 1 ] && t=-it
-  docker exec $t -e TERM="${TERM:-xterm-256color}" -e COLORTERM="${COLORTERM:-}" "$@"
+  docker exec $t -e TERM="${TERM:-xterm-256color}" -e COLORTERM="${COLORTERM:-}" -e CAGE_DIR="$DIR" "$@"
 }
 
 # ---------- the lock ----------
@@ -504,7 +508,15 @@ cmd_open() {
   local u; u="http://desktop:$(get WINDOW_PASSWORD)@127.0.0.1:$(get DESKTOP_PORT)/"
   if [ -d "/Applications/Google Chrome.app" ]; then open -na "Google Chrome" --args --app="$u"; else open "$u"; fi
 }
-cmd_app_info() { need_setup; printf 'port=%s\npassword=%s\nscale=%s\nfolder=%s\nnative=%s\nlogin=%s\nmicrophone=%s\nwayland=%s\n' "$(get DESKTOP_PORT)" "$(get WINDOW_PASSWORD)" "$(get SCALE)" "$(get WORKSPACE)" "$(get NATIVE)" "$([ -f "$AGENTS/$LABEL.start.plist" ] && echo on || echo off)" "$(get MICROPHONE)" "$(get WAYLAND)"; }
+cmd_app_info() { need_setup; printf 'port=%s\npassword=%s\nscale=%s\nfolder=%s\nnative=%s\nlogin=%s\nmicrophone=%s\nwayland=%s\nsync=%s\n' "$(get DESKTOP_PORT)" "$(get WINDOW_PASSWORD)" "$(get SCALE)" "$(get WORKSPACE)" "$(get NATIVE)" "$([ -f "$AGENTS/$LABEL.start.plist" ] && echo on || echo off)" "$(get MICROPHONE)" "$(get WAYLAND)" "$([ -d "$P/sync" ] && ls "$P/sync" | wc -l | tr -d ' ')"; }
+
+# ---------- your own folders ----------
+# app/sync.c keeps a copy of them in the shared folder up to date, both ways, without the passwords and keys in them
+cmd_sync() {
+  need_setup; check_workspace; local s="$SRC/bin/cage-sync"
+  [ -x "$s" ] || die "This part is missing. It is built together with the app: get Apple's command line tools (xcode-select --install), then run the installer again."
+  exec "$s" "$P/sync" "$(get WORKSPACE)" "${@:-list}"
+}
 
 cmd_config() {
   need_setup
@@ -704,8 +716,8 @@ cmd_uninstall() {
     "$SRC/claudecage" -y -p "$p" remove-profile </dev/null; done
   if own_engine; then own_colima stop >/dev/null 2>&1; else docker image rm goldcage-desktop goldcage-gateway >/dev/null 2>&1; fi
   for d in {/opt/homebrew/bin,/usr/local/bin,"$HOME/.local/bin"}/{claudecage,goldcage}; do [ -L "$d" ] && unlink "$d"; done
-  if own_engine; then say "Done. To remove the rest, delete $APP and $ROOT. That folder also holds the engine and any logins you kept. Your shared folders are yours."
-  else say "Done. Left for you to delete by hand if you want: $APP, $ROOT, your shared folders, and any Docker volumes named above."; fi
+  if own_engine; then say "Done. To remove the rest, delete $APP, $ALONE and $ROOT. That folder also holds the engine and any logins you kept. Your shared folders are yours."
+  else say "Done. Left for you to delete by hand if you want: $APP, $ALONE, $ROOT, your shared folders, and any Docker volumes named above."; fi
 }
 
 cmd="${1:-help}"; [ $# -gt 0 ] && shift
@@ -718,8 +730,10 @@ case "$cmd" in
   open) cmd_open ;;
   files) need_setup; check_workspace; open "$(get WORKSPACE)" ;;
   claude) need_setup; running || QUIET=1 cmd_start >/dev/null || exit 1; need_open; inside -u abc "$(box)" cage-shell claude-code "$@" ;;
-  gate) case "${1:-}" in ''|--lines) cmd_gate "$@" ;; follow|now|status) g="$(gw)"; [ -n "$g" ] || exit 1; exec docker exec "$g" gate "$1" ;; *) die "Usage: claudecage gate [--lines]" ;; esac ;;
+  gate) case "${1:-}" in ''|--lines) cmd_gate "$@" ;; follow|now|status) g="$(gw)"; [ -n "$g" ] || exit 1; exec docker exec -i "$g" gate "$1" ;; *) die "Usage: claudecage gate [--lines]" ;; esac ;;
   vpn) need_setup; cmd_vpn "$@" ;;
+  bridge) need_setup; running || exit 1; exec docker exec -i -u abc "$(box)" /usr/local/lib/cage/bridge "${1:-desktop}" ;;     # for the app
+  sync) cmd_sync "$@" ;;
   shell) need_setup; inside -u abc "$(running || cmd_start >/dev/null; box)" cage-shell "$@" ;;
   check) cmd_check ;;
   update) need_setup; running || QUIET=1 cmd_start; need_open; docker exec "$(box)" box-update ;;

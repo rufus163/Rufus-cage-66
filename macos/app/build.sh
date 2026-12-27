@@ -1,17 +1,32 @@
 #!/bin/bash
-# Builds "Claude Cage.app" with Apple's own compiler.   build.sh /path/to/goldcage "/path/to/Claude Cage.app"
+# Builds the two apps and the layer for your folders with Apple's own compiler.
+#   build.sh /path/to/claudecage FOLDER      puts "Claude Cage.app" and "Claude Cage Native.app" into FOLDER
 set -euo pipefail
 cd "$(dirname "$0")"
-cli="$1"; out="$2"; tmp="$(mktemp -d)/Claude Cage.app"
-mkdir -p "$tmp/Contents/MacOS" "$tmp/Contents/Resources" "$(dirname "$out")"
-xcrun clang -O2 -fobjc-arc -mmacosx-version-min=13.0 -framework Cocoa -framework WebKit -framework AVFoundation -framework CoreServices main.m -o "$tmp/Contents/MacOS/ClaudeCage"
+cli="$1"; to="$2"; tmp="$(mktemp -d)"; mkdir -p "$to" "$(dirname "$cli")/bin"
 esc="$(printf '%s' "$cli" | sed 's/&/\&amp;/g; s/</\&lt;/g')"
-C="$esc" awk '{ i = index($0, "__COMMAND__"); if (i) print substr($0, 1, i - 1) ENVIRON["C"] substr($0, i + 11); else print }' Info.plist > "$tmp/Contents/Info.plist"
-cp page.js AppIcon.icns "$tmp/Contents/Resources/"
-plutil -lint -s "$tmp/Contents/Info.plist"
-codesign --force --sign - "$tmp"
-if [ -d "$out" ]; then   # replace only what is really this app
-  [ "$(defaults read "$out/Contents/Info" CFBundleIdentifier 2>/dev/null)" = local.goldcage.app ] || { echo "$out is something else; leaving it alone" >&2; exit 1; }
-  mv "$out" "$(dirname "$tmp")/old.app"
-fi
-mv "$tmp" "$out"
+
+xcrun clang -std=gnu11 -O2 -mmacosx-version-min=13.0 -framework CoreServices sync.c -o "$tmp/cage-sync" & sync=$!
+xcrun clang -O2 -fobjc-arc -mmacosx-version-min=13.0 -framework Cocoa -framework WebKit -framework AVFoundation -framework CoreServices \
+  -framework Network -framework UniformTypeIdentifiers -framework UserNotifications -framework ImageIO -framework QuartzCore main.m home.m native.m -o "$tmp/program"
+wait $sync
+codesign --force --sign - "$tmp/cage-sync"; mv "$tmp/cage-sync" "$(dirname "$cli")/bin/cage-sync"
+
+make() {  # make NAME PROGRAM ICON ID STYLE SCHEME
+  local app="$tmp/$1.app" out="$to/$1.app" was
+  mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+  cp "$tmp/program" "$app/Contents/MacOS/$2"; cp page.js "$app/Contents/Resources/"; cp "$3" "$app/Contents/Resources/AppIcon.icns"
+  C="$esc" N="$1" X="$2" I="$4" S="$5" U="$6" awk '
+    BEGIN { split("COMMAND NAME PROGRAM ID STYLE SCHEME", k, " "); split("C N X I S U", v, " ") }
+    { for (n in k) while (i = index($0, "__" k[n] "__")) $0 = substr($0, 1, i - 1) ENVIRON[v[n]] substr($0, i + length(k[n]) + 4); print }' Info.plist > "$app/Contents/Info.plist"
+  plutil -lint -s "$app/Contents/Info.plist"
+  codesign --force --sign - "$app"
+  if [ -d "$out" ]; then   # replace only what is really this app
+    was="$(defaults read "$out/Contents/Info" CFBundleIdentifier 2>/dev/null || true)"
+    [ "$was" = "$4" ] || { echo "$out is something else; leaving it alone" >&2; return 1; }
+    mv "$out" "$tmp/old $1.app"
+  fi
+  mv "$app" "$out"
+}
+make "Claude Cage" ClaudeCage AppIcon.icns local.goldcage.app desktop goldcage
+make "Claude Cage Native" ClaudeCageNative NativeIcon.icns local.goldcage.native native goldcage-native

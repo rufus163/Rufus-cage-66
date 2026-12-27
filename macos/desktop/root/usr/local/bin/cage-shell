@@ -6,4 +6,4 @@ exec env -i HOME=/config USER=abc LOGNAME=abc SHELL=/bin/bash TERM="${TERM:-xter
   TZ="$TZ" LANG="$LANG" LC_ALL="$LC_ALL" LANGUAGE="$LANGUAGE" DBUS_SESSION_BUS_ADDRESS=unix:path=/config/.XDG/bus \
   PULSE_SERVER=unix:/config/.XDG/pulse/native \
   PATH=/config/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-  bash -lc 'cd /workspace 2>/dev/null || cd; exec "$@"' _ "${@:-bash}"
+  bash -lc 'cd "$1" 2>/dev/null || cd /workspace 2>/dev/null || cd; shift; exec "$@"' _ "${CAGE_DIR:-/workspace}" "${@:-bash}"

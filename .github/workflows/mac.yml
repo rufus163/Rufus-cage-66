@@ -1,5 +1,5 @@
 name: Mac
-# Builds the apps and tests the layer for your folders on a real Mac. Only by hand or from the branch for it: Mac minutes cost ten times as much.
+# Builds the apps and tests them on a real Mac. Only by hand or from the branch for it: Mac minutes cost ten times as much.
 on:
   workflow_dispatch:
   push: { branches: [ 'claude/mac-test' ] }
@@ -12,11 +12,16 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
-      - name: What this machine has
-        run: sw_vers; uname -m; xcrun clang --version | head -1; df -h / | tail -1; diskutil info / | grep -i "personality"
-      - name: The layer between your folders and the cage
+      - name: Build
+        run: cd macos && cp test/fake-cage fake-cage && app/build.sh "$PWD/fake-cage" /tmp/out && ls -la /tmp/out bin
+      - name: Try
         run: |
-          cd macos && xcrun clang -std=gnu11 -O1 -g -fsanitize=address,undefined -Wall -Wextra -Wno-misleading-indentation -framework CoreServices -o /tmp/cage-sync app/sync.c
-          python3 test/sync_test.py /tmp/cage-sync cases; for i in 1 2 3; do python3 test/sync_test.py /tmp/cage-sync fuzz 25 $i & done; wait
-      - name: The app
-        run: cd macos && app/build.sh "$PWD/claudecage" "/tmp/out/Claude Cage.app" && ls -la "/tmp/out/Claude Cage.app/Contents/MacOS"
+          cd macos; D=/tmp/fake-cage; mkdir -p $D /tmp/shots; echo ask > $D/gate
+          (cd test && python3 -m http.server 3900 --bind 127.0.0.1 >/dev/null 2>&1 &)
+          open "/tmp/out/Claude Cage Native.app"; sleep 6; screencapture -x /tmp/shots/1.png; ls -la /tmp/shots; cat $D/calls
+          osascript -e 'tell application "System Events" to tell process "ClaudeCageNative" to get entire contents of window 1' 2>&1 | tr ',' '\n' | head -60
+          osascript -e 'tell application "System Events" to tell process "ClaudeCageNative" to click (first button of window 1 whose name contains "Yes")' 2>&1
+          sleep 3; screencapture -x /tmp/shots/2.png; ls ~/Library/Logs/DiagnosticReports 2>/dev/null
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots, path: /tmp/shots, if-no-files-found: ignore }

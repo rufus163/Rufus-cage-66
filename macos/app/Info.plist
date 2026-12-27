@@ -1,20 +1,27 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleName</key><string>Claude Cage</string>
-<key>CFBundleDisplayName</key><string>Claude Cage</string>
-<key>CFBundleIdentifier</key><string>local.goldcage.app</string>
-<key>CFBundleExecutable</key><string>ClaudeCage</string>
+<key>CFBundleName</key><string>__NAME__</string>
+<key>CFBundleDisplayName</key><string>__NAME__</string>
+<key>CFBundleIdentifier</key><string>__ID__</string>
+<key>CFBundleExecutable</key><string>__PROGRAM__</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.3.1</string>
-<key>CFBundleVersion</key><string>6</string>
+<key>CFBundleShortVersionString</key><string>1.4</string>
+<key>CFBundleVersion</key><string>7</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSPrincipalClass</key><string>NSApplication</string>
-<key>NSMicrophoneUsageDescription</key><string>For programs in the cage that listen, such as voice input. Only while Desktop > Microphone is on.</string>
+<key>NSMicrophoneUsageDescription</key><string>For programs in the cage that listen, such as voice input. Only while Microphone is on in the menu.</string>
 <!-- The window only ever opens the desktop on this Mac, over plain http on 127.0.0.1; main.m blocks every other address. -->
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/><key>NSAllowsArbitraryLoadsInWebContent</key><true/></dict>
-<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>local.goldcage.app</string><key>CFBundleURLSchemes</key><array><string>goldcage</string></array></dict></array>
+<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>__ID__</string><key>CFBundleURLSchemes</key><array><string>__SCHEME__</string></array></dict></array>
+<key>NSDesktopFolderUsageDescription</key><string>For folders you let Claude work in, and files you give it.</string>
+<key>NSDocumentsFolderUsageDescription</key><string>For folders you let Claude work in, and files you give it.</string>
+<key>NSDownloadsFolderUsageDescription</key><string>To put what Claude and its browser download into your Downloads folder, and to give Claude files you choose.</string>
+<key>NSRemovableVolumesUsageDescription</key><string>For folders you let Claude work in, and files you give it.</string>
+<key>NSNetworkVolumesUsageDescription</key><string>For folders you let Claude work in, and files you give it.</string>
+<key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
+<key>GoldCageStyle</key><string>__STYLE__</string>
 <key>GoldCageCommand</key><string>__COMMAND__</string>
 </dict></plist>

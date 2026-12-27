@@ -1,0 +1,4 @@
+<!doctype html><meta charset=utf-8><title>stand-in</title><style>body{margin:0;font:18px -apple-system;background:#f5f2ea;color:#333;height:100vh;display:grid;grid-template-columns:260px 1fr}nav{background:#ece7db;padding:20px}main{display:grid;place-items:center}.b{width:560px;padding:26px;border-radius:18px;background:#fff;border:1px solid #ddd}aside.sidebar,.toggle-handle{position:fixed;left:0;top:200px;width:30px;height:90px;background:red}</style>
+<nav>New chat<p>Recents</nav><main><div class=b id=t>How can I help you today?</div></main><aside class=sidebar></aside><div class=toggle-handle></div>
+<script>const n=[];addEventListener('keydown',e=>{n.push((e.metaKey?'cmd ':'')+e.key);t.textContent=n.join(', ')});addEventListener('message',e=>{if(e.data&&e.data.type)t.textContent='message '+JSON.stringify(e.data)});
+window.selkiesTransport={send(m){t.textContent+=' ['+m+']';fetch('/sent?'+encodeURIComponent(m))}};</script>

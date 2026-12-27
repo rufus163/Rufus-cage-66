@@ -114,6 +114,9 @@ def heard(fd, why):
         if "close" in m and desk and m["close"] in desk.windows: desk.do("close", m["close"])
         if "dialog" in m: answered(m["dialog"], m.get("paths"))
         if "clicked" in m: clicked(int(m["clicked"]))
+        if "paste" in m:      # files from Finder: on the clipboard in here, and then the window presses Ctrl+V
+            uris = "".join("file://" + urllib.parse.quote(p) + "\r\n" for p in m["paste"] if isinstance(p, str) and p.startswith("/workspace/"))
+            if uris: subprocess.run(["wl-copy", "-t", "text/uri-list"], input=uris.encode(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5); tell(pasted=True)
     return True
 rest = b""
 

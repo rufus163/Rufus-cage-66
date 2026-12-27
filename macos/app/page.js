@@ -1,4 +1,4 @@
-// Runs in the desktop's page before its own code. SCALE and WAYLAND are filled in by the app.
+// Runs in the desktop's page before its own code. SCALE, WAYLAND and ALONE (Claude Cage Native) are filled in by the app.
 (() => {
   // The desktop draws at a fixed scale, so keep it when the window moves to a monitor with another one.
   Object.defineProperty(window, 'devicePixelRatio', { get: () => SCALE, configurable: true });
@@ -109,6 +109,9 @@
   });
 
   // A copy made in the cage reaches the Mac without needing a click first. The other way stays Cmd-V only.
+  // Claude Cage Native has no panel at the side. Its Microphone menu does what the button in there would.
+  if (ALONE) document.addEventListener('DOMContentLoaded', () => { document.head.append(Object.assign(document.createElement('style'), { textContent: '.toggle-handle, aside.sidebar { display: none !important }' })); });
+  window.cageMicrophone = (enabled) => window.postMessage({ type: 'pipelineControl', pipeline: 'microphone', enabled }, location.origin);
   const clip = navigator.clipboard, port = window.webkit?.messageHandlers?.clipboard;
   if (!clip || !port) return;
   Element.prototype.requestFullscreen = async () => { await port.postMessage({ fullscreen: true }); };     // the Mac's own full screen; again to leave it

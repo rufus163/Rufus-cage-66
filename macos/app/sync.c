@@ -550,22 +550,27 @@ static void answer_delete(Project *p, bool yes) {
 }
 
 // ---------- single files ----------
+static char *place(int to, const char *tmp, const char *name) {      // under its own name, or "name 2" where there is one already; never over it
+  const char *dot = strrchr(name, '.'); if (!dot || dot == name) dot = name + strlen(name); char *n = must(strdup(name));
+  for (int i = 2; linkat(to, tmp, to, n, 0); i++) { if (errno != EEXIST || i > 9999) { unlinkat(to, tmp, 0); free(n); return 0; } free(n); n = fmt("%.*s %d%s", (int)(dot - name), name, i, dot); }
+  unlinkat(to, tmp, 0); return n;
+}
 static int put_single(char **files, int n) {
   char tmp[64]; unsigned char h[32]; int rc = 0; char where[64]; unsigned r[2]; int u = open("/dev/urandom", O_RDONLY); if (u < 0 || read(u, r, sizeof r) != sizeof r) return 1; close(u); snprintf(where, sizeof where, "Uploads/%08x%08x", r[0], r[1]);
   int to = walk_dir(shared_fd, where, true); if (to < 0) { fputs("The shared folder cannot be written to\n", stderr); return 1; }
   for (int i = 0; i < n; i++) {
     char *real = realpath(files[i], 0), *sl = real ? strrchr(real, '/') : 0; if (!sl) { rc = 1; free(real); continue; } *sl = 0; int d = open(*real ? real : "/", O_RDONLY | O_DIRECTORY | O_CLOEXEC); const char *shown = strrchr(files[i], '/') ? strrchr(files[i], '/') + 1 : files[i];
-    if (d < 0 || copy_into(d, sl + 1, (Sig){ 0 }, to, tmp, h, 0, 0, COPY) != DONE || renameat(to, tmp, to, shown)) { fprintf(stderr, "%s: %s\n", files[i], strerror(errno)); rc = 1; } else printf("/workspace/%s/%s\n", where, shown);
-    if (d >= 0) close(d); free(real);
+    char *as = d >= 0 && copy_into(d, sl + 1, (Sig){ 0 }, to, tmp, h, 0, 0, COPY) == DONE ? place(to, tmp, shown) : 0;
+    if (as) printf("/workspace/%s/%s\n", where, as); else { fprintf(stderr, "%s could not be copied\n", files[i]); rc = 1; }
+    if (d >= 0) close(d); free(as); free(real);
   }
   close(to); return rc;
 }
 static int take_single(const char *rel, const char *folder) {      // REL is in the shared folder, and nothing on the way may be a link
   char *c = must(strdup(rel)), *sl = strrchr(c, '/'), tmp[64]; unsigned char h[32]; if (sl) *sl = 0; const char *name = sl ? sl + 1 : c; int from = sl ? walk_dir(shared_fd, c, false) : dup(shared_fd), to = open(folder, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
   if (from < 0 || to < 0 || copy_into(from, name, (Sig){ 0 }, to, tmp, h, 0, 0, YOURS) != DONE) { fprintf(stderr, "%s could not be copied\n", name); return 1; }
-  const char *dot = strrchr(name, '.'); if (!dot || dot == name) dot = name + strlen(name); char *n = must(strdup(name));
-  for (int i = 1; linkat(to, tmp, to, n, 0); i++) { if (errno != EEXIST || i > 9999) { unlinkat(to, tmp, 0); return 1; } free(n); n = fmt("%.*s %d%s", (int)(dot - name), name, i, dot); }       // never over a file that is there
-  unlinkat(to, tmp, 0); fchmodat(to, n, 0644, 0); printf("%s/%s\n", folder, n); free(n); free(c); return 0;
+  char *n = place(to, tmp, name); if (!n) { fprintf(stderr, "%s could not be saved\n", name); return 1; }
+  fchmodat(to, n, 0644, 0); printf("%s/%s\n", folder, n); free(n); free(c); return 0;
 }
 
 // ---------- serving ----------
@@ -643,7 +648,7 @@ int main(int n, char **a) {
   state_fd = open(a[1], O_RDONLY | O_DIRECTORY | O_CLOEXEC); shared_path = realpath(a[2], 0); shared_fd = shared_path ? open(shared_path, O_RDONLY | O_DIRECTORY | O_CLOEXEC) : -1; if (state_fd < 0 || shared_fd < 0) { fprintf(stderr, "Cannot open %s\n", state_fd < 0 ? a[1] : a[2]); return 1; }
   if (!strcmp(a[3], "put")) return put_single(a + 4, n - 4);
   if (!strcmp(a[3], "take") && n == 6) return take_single(a[4], a[5]);
-  int lock = openat(state_fd, ".lock", O_RDWR | O_CREAT | O_CLOEXEC, 0600); if (lock < 0 || flock(lock, LOCK_EX | LOCK_NB)) { fputs("Claude Cage Native is looking after your projects right now. Use its window, or quit it first.\n", stderr); return 4; }
+  int lock = openat(state_fd, ".lock", O_RDWR | O_CREAT | O_CLOEXEC, 0600); if (lock < 0 || flock(lock, LOCK_EX | LOCK_NB)) { fputs("A Claude Cage app is looking after your folders right now. Use the window of Claude Cage Native, or quit the app first.\n", stderr); return 4; }
   open_projects(); if (!strcmp(a[3], "serve")) return serve();
   int rc = command(n - 3, a + 3); for (int i = 0; i < nprojects; i++) save(projects[i]); return rc;
 }
