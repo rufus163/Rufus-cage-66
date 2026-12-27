@@ -108,7 +108,7 @@ class Alone : Cage {
         foreach (var r in rows) r.Value.Tag = r.Key == k ? "on" : null; Title = title;
     }
     void Go(string k) {
-        if (k == "claude") Act(k); else if (k == "!add") AddFolder(); else if (k == "!code") Act("code"); else if (k == "!browser") Act("browser");
+        later = null; if (k == "claude") Act(k); else if (k == "!add") AddFolder(); else if (k == "!code") Act("code"); else if (k == "!browser") Act("browser");
         else if (k.StartsWith("!w:")) { if (!unlocked) { Turn("home"); return; } bridge.Tell("activate", long.Parse(k.Substring(3))); Turn("claude"); } else Turn(k);
     }
     void Turn(string k) {
@@ -117,15 +117,16 @@ class Alone : Cage {
     }
     void Refresh() { Row p; object[] c; string n = key.Substring(2); projects.TryGetValue(n, out p); changes.TryGetValue(n, out c); page.Show(p ?? new Row(), c); }
     protected override void Shield() { Turn("home"); }
+    string later;      // what you pressed while everything was still being checked
     protected override async void Act(string what) {
         if (what == "add") { AddFolder(); return; }
         if (what == "code") { if (unlocked) Terminal(null); else Turn("home"); return; }
         if (what != "claude" && what != "browser") { base.Act(what); return; }
-        if (!unlocked) { Turn("home"); return; } if (aside) Take(); bool wait = windows.Count == 0; if (wait) opening = true; Launch(what); Turn("claude"); if (!wait) return;
+        if (!unlocked) { Turn("home"); later = what; return; } later = null; if (aside) Take(); bool wait = windows.Count == 0; if (wait) opening = true; Launch(what); Turn("claude"); if (!wait) return;
         await Task.Delay(25000); if (opening) { opening = false; Reveal(wanted); }
     }
     protected override void Reveal(bool on) { if (on && unlocked && opening && windows.Count == 0) { base.Reveal(false); home.Working("Opening\u2026"); } else base.Reveal(on); }      // nothing to see until the first window is there
-    protected override void Opened() { sync.Start(); WatchDownloads(); if (wanted && windows.Count == 0) Act("claude"); }      // your folders go on being looked after when it is locked: that has nothing to do with the internet
+    protected override void Opened() { sync.Start(); WatchDownloads(); if (later != null) Act(later); else if (wanted && windows.Count == 0) Act("claude"); }      // your folders go on being looked after when it is locked: that has nothing to do with the internet
 
     // ---------- your folders ----------
     static string Word(string s) { return s.Replace("%", "%25").Replace("\t", "%09").Replace("\n", "%0A").Replace("\r", "%0D"); }

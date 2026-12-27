@@ -62,9 +62,14 @@ function Press($name, [int]$sec = 60) {      # a button in the window, once it i
   $any = [Windows.Automation.AutomationElement]; $w = [Diagnostics.Stopwatch]::StartNew(); $is = New-Object Windows.Automation.AndCondition (New-Object Windows.Automation.PropertyCondition $any::NameProperty, $name), (New-Object Windows.Automation.PropertyCondition $any::ControlTypeProperty, ([Windows.Automation.ControlType]::Button)), (New-Object Windows.Automation.PropertyCondition $any::IsOffscreenProperty, $false)
   while ($w.Elapsed.TotalSeconds -lt $sec) { try { $app.Refresh(); $e = $any::FromHandle($app.MainWindowHandle).FindFirst([Windows.Automation.TreeScope]::Descendants, $is); if ($e) { $e.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); return $true } } catch { }; Start-Sleep -Milliseconds 300 }; $false
 }
+function Painted {      # more than one plain colour where the picture should be
+  $r = [Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle).Current.BoundingRectangle; $b = New-Object Drawing.Bitmap 300, 200; $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen([int]($r.X + $r.Width * 0.4), [int]($r.Y + $r.Height / 2 - 100), 0, 0, $b.Size)
+  $seen = @{}; foreach ($x in 0..59) { foreach ($y in 0..39) { $seen[$b.GetPixel($x * 5, $y * 5).ToArgb()] = 1 } }; $dark = $b.GetPixel(299, 199).GetBrightness(); $g.Dispose(); $b.Dispose(); $seen.Count -gt 3 -or $dark -lt 0.3
+}
+function Windows_ { Root 'su abc -s /bin/bash -c "XDG_RUNTIME_DIR=/config/.XDG WAYLAND_DISPLAY=wayland-0 /usr/local/lib/cage/windows" 2>&1 | head -5' }
 $app = Start-Process "$home_\app\Claude Cage.exe" -PassThru; $ready = Press 'Open Desktop'; Start-Sleep 6; $app.Refresh()
 Ok 'the window opens once every check has passed' ($ready -and -not $app.HasExited -and $app.MainWindowTitle -eq 'Claude Cage') "$($app.MainWindowTitle)"
-$null = [W]::SetForegroundWindow($app.MainWindowHandle); Start-Sleep 1; Shot 'window-1'
+$null = [W]::SetForegroundWindow($app.MainWindowHandle); Start-Sleep 1; Shot 'window-1'; Ok 'and the desktop can be seen' (Painted) ''
 $r = [Windows.Forms.Screen]::PrimaryScreen.Bounds; [Windows.Forms.Cursor]::Position = New-Object Drawing.Point ($r.Width / 2), ($r.Height / 2); [W]::mouse_event(2, 0, 0, 0, 0); [W]::mouse_event(4, 0, 0, 0, 0); Start-Sleep 1
 Keys 'echo typed > /workspace/typed.txt{ENTER}'; Ok 'typing reaches the desktop' ((Get-Content "$share\typed.txt" -ErrorAction SilentlyContinue) -eq 'typed') ''
 Keys 'cat > /workspace/pasted.txt{ENTER}'; Set-Clipboard "one`r`ntwo"; Keys '^+v'; Start-Sleep 1; Keys '{ENTER}'; Keys '^d'
@@ -76,7 +81,7 @@ Ok 'the window talks to 127.0.0.1 only' (@($conn).Count -gt 0 -and -not ($conn |
 $null = $app.CloseMainWindow(); $gone = $app.WaitForExit(10000); Ok 'it closes, and the desktop keeps running' ($gone -and (Cage status) -match 'running') ''
 
 Write-Host "`nClaude Cage Native"
-$app = Start-Process "$home_\app\Claude Cage Native.exe" -PassThru; $ready = Press 'Claude'; $null = [W]::SetForegroundWindow($app.MainWindowHandle); Start-Sleep 25; Shot 'native-1'; $app.Refresh(); Ok 'it opens' ($ready -and -not $app.HasExited) ''
+$app = Start-Process "$home_\app\Claude Cage Native.exe" -PassThru; $ready = Press 'Claude'; $null = [W]::SetForegroundWindow($app.MainWindowHandle); Start-Sleep 25; $app.Refresh(); $t = Windows_; Ok 'it opens, and Claude in it' ($ready -and -not $app.HasExited -and $t -match 'anthropic.claude') $t; Ok 'which can be seen' (Painted) ''; Shot 'native-1'
 $t = Root 'su abc -s /bin/bash -c "XDG_RUNTIME_DIR=/config/.XDG WAYLAND_DISPLAY=wayland-0 /usr/local/lib/cage/windows" 2>&1 | head -5; ls /config/.XDG/cage-app; pgrep -fc claude-desktop'; $t; Ok 'the panel stays away' ($t -match '(?m)^/config/.XDG/cage-app') $t
 $w = [Diagnostics.Stopwatch]::StartNew(); $null = In 'echo three > /workspace/Projects/work/src/a.py; mkdir -p /workspace/Projects/work/.vscode; echo {} > /workspace/Projects/work/.vscode/tasks.json'; $from = $w.ElapsedMilliseconds; while ($w.ElapsedMilliseconds -lt 15000 -and (Get-Content "$mine\src\a.py") -ne 'three') { Start-Sleep -Milliseconds 20 }
 Ok "a change made in the cage is in your folder $($w.ElapsedMilliseconds - $from) ms after its command has ended" ((Get-Content "$mine\src\a.py") -eq 'three') ''; Ok 'but not one that Windows would run' (-not (Test-Path "$mine\.vscode\tasks.json")) ''
