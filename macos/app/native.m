@@ -174,7 +174,7 @@ static NSString *word(NSString *s) { return [[[s stringByReplacingOccurrencesOfS
   [a addButtonWithTitle:@"Connect"]; [a addButtonWithTitle:@"Cancel"];
   [a beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse r) {
     if (r != NSAlertFirstButtonReturn) { then(nil); return; }
-    self.added = ^(NSString *name, NSString *why) { if (why) dispatch_async(dispatch_get_main_queue(), ^{ alert(self.window, @"That folder cannot be connected", why); }); then(name ? [@"/workspace/Projects/" stringByAppendingString:name] : nil); };
+    __weak Native *me = self; self.added = ^(NSString *name, NSString *why) { if (why) dispatch_async(dispatch_get_main_queue(), ^{ alert(me.window, @"That folder cannot be connected", why); }); then(name ? [@"/workspace/Projects/" stringByAppendingString:name] : nil); };
     [self.sync start]; [self.sync say:[@"add\t" stringByAppendingString:word(path)]];
   }];
 }

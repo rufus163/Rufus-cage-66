@@ -81,7 +81,7 @@ NSArray<NSURL *> *withoutPlaces(NSArray<NSURL *> *files) {
 }
 - (BOOL)wantsUpdateLayer { return YES; }
 - (void)updateLayer {
-  NSColor *c = self.tag ? NSColor.controlAccentColor : NSColor.quaternarySystemFillColor; if (over || self.highlighted) c = self.tag ? [c blendedColorWithFraction:0.15 ofColor:NSColor.blackColor] ?: c : NSColor.tertiarySystemFillColor;
+  BOOL lit = over || self.highlighted; NSColor *c = self.tag ? NSColor.controlAccentColor : [NSColor.labelColor colorWithAlphaComponent:lit ? 0.12 : 0.07]; if (self.tag && lit) c = [c blendedColorWithFraction:0.15 ofColor:NSColor.blackColor] ?: c;
   self.layer.backgroundColor = c.CGColor; self.layer.cornerRadius = 14; self.layer.cornerCurve = kCACornerCurveContinuous;
 }
 - (void)updateTrackingAreas { [super updateTrackingAreas]; if (area) [self removeTrackingArea:area]; area = [[NSTrackingArea alloc] initWithRect:NSZeroRect options:NSTrackingMouseEnteredAndExited | NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect owner:self userInfo:nil]; [self addTrackingArea:area]; }
@@ -96,7 +96,7 @@ NSArray<NSURL *> *withoutPlaces(NSArray<NSURL *> *files) {
 - (BOOL)isFlipped { return YES; }
 @end
 
-@implementation Home { NSStackView *column, *tiles, *buttons, *rows; NSImageView *shield; NSTextField *title, *info, *count; NSButton *first, *second, *more; NSScrollView *scroll; NSProgressIndicator *spin; NSString *actFirst, *actSecond; NSMutableArray<NSDictionary *> *all; BOOL ready, open; }
+@implementation Home { NSStackView *column, *grid, *buttons, *rows; NSImageView *shield; NSTextField *title, *info, *count; NSButton *first, *second, *more; NSScrollView *scroll; NSProgressIndicator *spin; NSString *actFirst, *actSecond; NSMutableArray<NSDictionary *> *all; BOOL ready, open; }
 - (BOOL)ready { return ready; }
 - (instancetype)initWithFrame:(NSRect)f {
   if (!(self = [super initWithFrame:f])) return nil;
@@ -104,12 +104,12 @@ NSArray<NSURL *> *withoutPlaces(NSArray<NSURL *> *files) {
   shield = [NSImageView new]; title = label(@"", [NSFont systemFontOfSize:26 weight:NSFontWeightBold], NSColor.labelColor); info = label(@"", [NSFont systemFontOfSize:13], NSColor.secondaryLabelColor); info.selectable = YES;
   title.alignment = info.alignment = NSTextAlignmentCenter; spin = [NSProgressIndicator new]; spin.style = NSProgressIndicatorStyleSpinning; spin.controlSize = NSControlSizeSmall; spin.displayedWhenStopped = NO;
   first = [NSButton buttonWithTitle:@"" target:self action:@selector(pressed:)]; second = [NSButton buttonWithTitle:@"" target:self action:@selector(pressed:)]; first.controlSize = second.controlSize = NSControlSizeLarge; first.keyEquivalent = @"\r";
-  buttons = [NSStackView stackViewWithViews:@[ second, first ]]; buttons.spacing = 10; tiles = [NSStackView stackViewWithViews:@[]]; tiles.spacing = 12;
+  buttons = [NSStackView stackViewWithViews:@[ second, first ]]; buttons.spacing = 10; grid = [NSStackView stackViewWithViews:@[]]; grid.spacing = 12;
   more = [NSButton buttonWithTitle:@"" target:self action:@selector(toggle:)]; more.bordered = NO; more.contentTintColor = NSColor.secondaryLabelColor; more.imagePosition = NSImageTrailing; more.font = [NSFont systemFontOfSize:12];
   rows = [NSStackView stackViewWithViews:@[]]; rows.orientation = NSUserInterfaceLayoutOrientationVertical; rows.alignment = NSLayoutAttributeLeading; rows.spacing = 7; rows.translatesAutoresizingMaskIntoConstraints = NO;
   Flipped *paper = [Flipped new]; paper.translatesAutoresizingMaskIntoConstraints = NO; [paper addSubview:rows]; scroll = [NSScrollView new]; scroll.documentView = paper; scroll.drawsBackground = NO; scroll.hasVerticalScroller = YES; scroll.autohidesScrollers = YES;
-  column = [NSStackView stackViewWithViews:@[ shield, title, info, spin, buttons, tiles, more, scroll ]]; column.orientation = NSUserInterfaceLayoutOrientationVertical; column.spacing = 12; column.detachesHiddenViews = YES; column.translatesAutoresizingMaskIntoConstraints = NO;
-  [column setCustomSpacing:6 afterView:title]; [column setCustomSpacing:22 afterView:info]; [column setCustomSpacing:24 afterView:tiles]; [column setCustomSpacing:18 afterView:buttons]; [self addSubview:column];
+  column = [NSStackView stackViewWithViews:@[ shield, title, info, spin, buttons, grid, more, scroll ]]; column.orientation = NSUserInterfaceLayoutOrientationVertical; column.spacing = 12; column.detachesHiddenViews = YES; column.translatesAutoresizingMaskIntoConstraints = NO;
+  [column setCustomSpacing:6 afterView:title]; [column setCustomSpacing:22 afterView:info]; [column setCustomSpacing:24 afterView:grid]; [column setCustomSpacing:18 afterView:buttons]; [self addSubview:column];
   NSLayoutConstraint *tall = [scroll.heightAnchor constraintEqualToConstant:250]; tall.priority = NSLayoutPriorityDefaultHigh;
   [NSLayoutConstraint activateConstraints:@[ [column.centerXAnchor constraintEqualToAnchor:self.centerXAnchor], [column.centerYAnchor constraintEqualToAnchor:self.centerYAnchor], [column.widthAnchor constraintLessThanOrEqualToAnchor:self.widthAnchor constant:-48], [column.topAnchor constraintGreaterThanOrEqualToAnchor:self.topAnchor constant:16],
     [title.widthAnchor constraintLessThanOrEqualToConstant:560], [info.widthAnchor constraintLessThanOrEqualToConstant:520], [scroll.widthAnchor constraintEqualToConstant:560], tall, [scroll.heightAnchor constraintLessThanOrEqualToConstant:250],
@@ -120,7 +120,7 @@ NSArray<NSURL *> *withoutPlaces(NSArray<NSURL *> *files) {
 - (void)updateLayer { self.layer.backgroundColor = NSColor.windowBackgroundColor.CGColor; }
 - (void)set:(NSString *)sym color:(NSColor *)c title:(NSString *)t info:(NSString *)i {
   ready = NO; shield.image = symbol(sym, 64, NSFontWeightRegular); shield.contentTintColor = c; title.stringValue = t ?: @""; info.stringValue = i ?: @""; info.hidden = !i.length;
-  buttons.hidden = tiles.hidden = more.hidden = scroll.hidden = YES; [spin stopAnimation:nil]; spin.hidden = YES;
+  buttons.hidden = grid.hidden = more.hidden = scroll.hidden = YES; [spin stopAnimation:nil]; spin.hidden = YES;
 }
 - (void)button:(NSString *)a act:(NSString *)x other:(NSString *)b act:(NSString *)y { first.title = a; actFirst = x; second.hidden = !b; if (b) second.title = b; actSecond = y; buttons.hidden = NO; }
 - (void)pressed:(NSButton *)b { NSString *a = b == first ? actFirst : actSecond; if (a && self.act) self.act(a); }
@@ -149,9 +149,9 @@ NSArray<NSURL *> *withoutPlaces(NSArray<NSURL *> *files) {
 - (NSString *)where:(NSDictionary *)d { NSMutableArray *a = [NSMutableArray array]; for (NSString *k in @[ @"place", @"org", @"ip" ]) if (text(d[k]).length) [a addObject:text(d[k])]; return [a componentsJoinedByString:@"  ·  "]; }
 - (void)open:(NSDictionary *)d {
   [self set:@"checkmark.shield.fill" color:NSColor.systemGreenColor title:@"Claude Cage is ready" info:[NSString stringWithFormat:@"Every check passed. Claude sees the internet from here:\n%@", [self where:d]]]; ready = YES;
-  for (NSView *v in tiles.arrangedSubviews.copy) [v removeFromSuperview];
-  for (NSArray *t in self.tiles) { Tile *b = [[Tile alloc] initWith:t main:t == self.tiles.firstObject]; b.target = self; b.action = @selector(tile:); [tiles addArrangedSubview:b]; }
-  tiles.hidden = NO; open = NO; [self list];
+  for (NSView *v in grid.arrangedSubviews.copy) [v removeFromSuperview];
+  for (NSArray *t in self.tiles) { Tile *b = [[Tile alloc] initWith:t main:t == self.tiles.firstObject]; b.target = self; b.action = @selector(tile:); [grid addArrangedSubview:b]; }
+  grid.hidden = NO; open = NO; [self list];
 }
 - (void)ask:(NSDictionary *)d {
   NSString *mac = text(d[@"mac"]), *same = !mac.length ? @"" : [mac isEqual:text(d[@"ip"])] ? @"\n\nYour Mac has this address too. That is right if your VPN covers the whole Mac; if your VPN is off, it is your own." : [NSString stringWithFormat:@"\n\nYour Mac itself has another address, %@.", mac];

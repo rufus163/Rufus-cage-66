@@ -14,14 +14,13 @@ jobs:
       - uses: actions/checkout@v5
       - name: Build
         run: cd macos && cp test/fake-cage fake-cage && app/build.sh "$PWD/fake-cage" /tmp/out && ls -la /tmp/out bin
-      - name: Try
+      - name: The layer between your folders and the cage
         run: |
-          cd macos; D=/tmp/fake-cage; mkdir -p $D /tmp/shots; echo ask > $D/gate
-          (cd test && python3 -m http.server 3900 --bind 127.0.0.1 >/dev/null 2>&1 &)
-          open "/tmp/out/Claude Cage Native.app"; sleep 6; screencapture -x /tmp/shots/1.png; ls -la /tmp/shots; cat $D/calls
-          osascript -e 'tell application "System Events" to tell process "ClaudeCageNative" to get entire contents of window 1' 2>&1 | tr ',' '\n' | head -60
-          osascript -e 'tell application "System Events" to tell process "ClaudeCageNative" to click (first button of window 1 whose name contains "Yes")' 2>&1
-          sleep 3; screencapture -x /tmp/shots/2.png; ls ~/Library/Logs/DiagnosticReports 2>/dev/null
-      - uses: actions/upload-artifact@v4
+          cd macos && xcrun clang -std=gnu11 -O1 -g -fsanitize=address,undefined -framework CoreServices -o /tmp/cage-sync app/sync.c 2>/dev/null
+          python3 test/sync_test.py /tmp/cage-sync all & wait $!
+      - name: Click through the apps
+        if: success() || failure()
+        run: cd macos && bash test/ui.sh /tmp/out /tmp/shots
+      - name: Pictures
         if: always()
-        with: { name: shots, path: /tmp/shots, if-no-files-found: ignore }
+        run: cd /tmp/shots && for f in *.png; do sips -Z 1300 -s format jpeg -s formatOptions 60 "$f" --out s.jpg >/dev/null; echo "PICTURE $f $(base64 -i s.jpg | tr -d '\n')"; done
