@@ -1,0 +1,19 @@
+# The part of test.ps1 that clicks through the window, with a picture at every step
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing, WindowsBase
+$Any = [Windows.Automation.AutomationElement]; $Tree = [Windows.Automation.TreeScope]; $Sort = [Windows.Automation.ControlType]
+function Shot($name) { $h = $script:proc.MainWindowHandle; $q = $Any::FromHandle($h).Current.BoundingRectangle; $i = New-Object Drawing.Bitmap ([int]$q.Width), ([int]$q.Height); $g = [Drawing.Graphics]::FromImage($i); $g.CopyFromScreen([int]$q.X, [int]$q.Y, 0, 0, $i.Size); $e = [Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object MimeType -eq 'image/jpeg'; $p = New-Object Drawing.Imaging.EncoderParameters 1; $p.Param[0] = New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality), ([long]72); $i.Save("$Out\$name.jpg", $e, $p); $g.Dispose(); $i.Dispose() }
+function Soon([scriptblock]$test, [int]$sec = 12) { $t = [Diagnostics.Stopwatch]::StartNew(); while ($t.Elapsed.TotalSeconds -lt $sec) { try { if (& $test) { return $true } } catch { }; Start-Sleep -Milliseconds 200 }; $false }
+function All($type) { $c = New-Object Windows.Automation.PropertyCondition $Any::ControlTypeProperty, $type; $Any::FromHandle($script:proc.MainWindowHandle).FindAll($Tree::Descendants, $c) }
+function Shown($text) { [bool](All $Sort::Text | Where-Object { $_.Current.Name -like "*$text*" } | Select-Object -First 1) }
+function Press($name) { $b = All $Sort::Button | Where-Object { $_.Current.Name -eq $name } | Select-Object -First 1; $b.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 500 }
+function Go($name) { $i = All $Sort::ListItem | Where-Object { $_.Current.Name -eq $name } | Select-Object -First 1; $i.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep -Milliseconds 700 }
+function Open([string[]]$with) { $script:proc = if ($with) { Start-Process $Exe -ArgumentList $with -PassThru } else { Start-Process $Exe -PassThru }; $null = Soon { $script:proc.Refresh(); $script:proc.MainWindowHandle -ne 0 } 30; Start-Sleep 1 }
+function Quit { $null = $script:proc.CloseMainWindow(); if (-not $script:proc.WaitForExit(5000)) { $script:proc.Kill() } }
+Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction SilentlyContinue
+
+Open; Ok 'the window opens and says something at once' (Soon { Shown 'Might be a risk' } 20); Ok 'and the answers from outside come in' (Soon { Shown "What Claude's servers see" } 40); Start-Sleep 1; Shot 'real'
+$null = Soon { (All $Sort::Button | Where-Object { $_.Current.Name -eq 'Check Again' }).Current.IsEnabled } 40; Press 'Copy Report'; Ok 'Copy Report' ((Get-Clipboard -Raw) -match '^Claude Check for Windows' ); Go 'Claude on This PC'; Shot 'real-claude'
+New-NetIPAddress -InterfaceAlias $card -IPAddress 10.99.99.9 -PrefixLength 24 -PolicyStore ActiveStore | Out-Null; Go 'Every Network Address'; Ok 'it looks again by itself when the network changes' (Soon { All $Sort::Edit | Where-Object { $_.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -eq '10.99.99.9' } } 60); Remove-NetIPAddress -IPAddress 10.99.99.9 -Confirm:$false; Quit
+Open '--demo'; Shot 'demo'; Press 'Keys & Private Files'; Ok 'a row of the summary leads to its group' (Shown 'What Claude can open without asking'); foreach ($g in 'Your Real Address', 'Every Network Address', 'VPN & Router', 'Claude on This PC', 'Keys & Private Files', 'What You Do Here', 'Camera, Screen & Location', 'This PC') { Go $g; Shot ('demo-' + ($g -replace '\W+', '-').ToLower()) }
+Go 'Your Real Address'; Press 'Copy Undo'; Ok 'a button copies its command' ((Get-Clipboard -Raw) -match "^Enable-NetAdapterBinding -Name 'Wi-Fi'"); Quit
+Open '--demo', '--dark'; Shot 'dark'; Go 'Your Real Address'; Shot 'dark-address'; Quit

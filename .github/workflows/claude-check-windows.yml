@@ -1,0 +1,27 @@
+name: Claude Check for Windows
+# Builds the app and tries it on a real Windows, with the real Claude installed. Only when it changes, because Windows minutes cost double.
+on:
+  workflow_dispatch:
+  push:
+    paths: [ 'claude-check/windows/**', '.github/workflows/claude-check-windows.yml', '!**.md' ]
+concurrency: { group: 'claude-check-windows-${{ github.ref }}', cancel-in-progress: true }
+permissions: { contents: read }
+
+jobs:
+  check:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    defaults: { run: { shell: powershell } }
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build with the compiler of Windows, and judge made-up PCs
+        run: |
+          cmd /c "claude-check\windows\build.cmd C:\out"; if ($LASTEXITCODE) { exit 1 }
+          & 'C:\out\Claude Check.exe' --test | Out-Host; exit $LASTEXITCODE
+      - name: Judge this PC, before and after Claude is installed
+        run: .\claude-check\windows\test.ps1 -Exe 'C:\out\Claude Check.exe' -Out "$env:RUNNER_TEMP\out"
+      - name: Pictures, and the program itself for downloading
+        if: always()
+        run: |
+          Get-ChildItem "$env:RUNNER_TEMP\out\*.jpg" -ErrorAction SilentlyContinue | ForEach-Object { "PICTURE $($_.Name) " + [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)) }
+          $b = [IO.File]::ReadAllBytes('C:\out\Claude Check.exe'); "SHA256 " + (Get-FileHash 'C:\out\Claude Check.exe').Hash.ToLower() + " $($b.Length)"; $t = [Convert]::ToBase64String($b); for ($i = 0; $i * 8000 -lt $t.Length; $i++) { "EXEPART $i " + $t.Substring($i * 8000, [Math]::Min(8000, $t.Length - $i * 8000)) }; exit 0
