@@ -143,7 +143,6 @@ static NSToolbarItemIdentifier const kState = @"state";
   else { if (!self.wanted && self.unlocked && !self.home.ready) [self.home open:self.last ?: @{}]; [self reveal:self.wanted]; if (self.wanted && self.unlocked && !self.web) [self load]; }
   self.window.title = p ? [key substringFromIndex:2] : self.wanted ? @"Claude" : @"Claude Cage"; [self mark];
 }
-- (NSDictionary *)main { for (NSDictionary *w in self.windows) if ([text(w[@"app"]).lowercaseString containsString:@"anthropic.claude"]) return w; return nil; }
 - (void)shield:(id)s { [self go:@"home"]; }
 - (void)claude:(id)s { [self act:@"claude"]; }
 - (void)browser:(id)s { [self act:@"browser"]; }
@@ -155,7 +154,7 @@ static NSToolbarItemIdentifier const kState = @"state";
 - (void)reveal:(BOOL)on {      // nothing to see until the first window is there
   if (on && self.unlocked && self.opening && !self.windows.count) { [super reveal:NO]; [self.home working:@"Opening\u2026"]; } else [super reveal:on];
 }
-- (void)opened { [self state]; [self.sync start]; [self watchDownloads]; }
+- (void)opened { [self state]; [self.sync start]; [self watchDownloads]; __weak Native *me = self; self.bridge.began = ^{ me.windows = @[]; [me list]; }; if (self.wanted && !self.windows.count) [self act:@"claude"]; }
 - (void)closed { [self state]; }      // your folders go on being looked after: that has nothing to do with the internet
 
 // ---------- your folders ----------
