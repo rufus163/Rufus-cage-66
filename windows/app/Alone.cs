@@ -262,9 +262,9 @@ class Alone : Cage {
 
     // ---------- menus, keys, quitting ----------
     protected override void Menus() {
-        var f = Top("File"); Add(f, "Open Folder\u2026", AddFolder, "up", "Ctrl+Shift+O"); Add(f, "Show Shared Folder in Explorer", Files, "up"); Gap(f); Add(f, "Start When I Sign In", ToggleLogin, "up", null, () => Info("login") == "on"); Gap(f); Add(f, "Quit and Keep Claude Running", () => { keep = true; Close(); }); Add(f, "Quit", Close);
-        var v = Top("View"); Add(v, "Home", () => Turn("home"), "", "Ctrl+Alt+1"); Add(v, "Claude", () => Act("claude"), "open", "Ctrl+Alt+2"); Add(v, "Browser", () => Act("browser"), "open", "Ctrl+Alt+3"); Gap(v); Add(v, "Sidebar", () => left.Visibility = left.IsVisible ? Visibility.Collapsed : Visibility.Visible, "", null, () => left.IsVisible); Add(v, "Full Screen", Full, "", "F11");
-        var c = Top("Cage"); Add(c, "Claude Code in Terminal", () => Terminal(null), "open"); Gap(c); Add(c, "Check Again", () => { Turn("home"); Check(true); }, "up"); Add(c, "Microphone", ToggleMicrophone, "up", null, () => Info("microphone") == "true"); Add(c, "Native Windows Commands", Native, "up", null, () => Info("native") == "on"); Gap(c);
+        var f = Heads("File"); Add(f, "Open Folder\u2026", AddFolder, "up", "Ctrl+Shift+O"); Add(f, "Show Shared Folder in Explorer", Files, "up"); Gap(f); Add(f, "Start When I Sign In", ToggleLogin, "up", null, () => Info("login") == "on"); Gap(f); Add(f, "Quit and Keep Claude Running", () => { keep = true; Close(); }); Add(f, "Quit", Close);
+        var v = Heads("View"); Add(v, "Home", () => Turn("home"), "", "Ctrl+Alt+1"); Add(v, "Claude", () => Act("claude"), "open", "Ctrl+Alt+2"); Add(v, "Browser", () => Act("browser"), "open", "Ctrl+Alt+3"); Gap(v); Add(v, "Sidebar", () => left.Visibility = left.IsVisible ? Visibility.Collapsed : Visibility.Visible, "", null, () => left.IsVisible); Add(v, "Full Screen", Full, "", "F11");
+        var c = Heads("Cage"); Add(c, "Claude Code in Terminal", () => Terminal(null), "open"); Gap(c); Add(c, "Check Again", () => { Turn("home"); Check(true); }, "up"); Add(c, "Microphone", ToggleMicrophone, "up", null, () => Info("microphone") == "true"); Add(c, "Native Windows Commands", Native, "up", null, () => Info("native") == "on"); Gap(c);
         Add(c, "Update Claude and Chrome", () => Output("Updating Claude and Chrome", "update"), "open"); Add(c, "Reload Window", Open, "open"); Add(c, "Restart", () => Change("Restarting\u2026", "restart"), "up"); Add(c, "Stop", () => Change("Stopping\u2026", "stop"), "up"); Gap(c); Add(c, "Show Log", () => Output("Log", "logs"), "up"); Help();
     }
     protected override void Keys(object s, KeyEventArgs e) {
@@ -287,9 +287,9 @@ class Alone : Cage {
     }
     async void Stopping() {      // the window goes at once, the rest takes a few seconds
         if (stopping) return; stopping = busy = true; Hide(); Quiet(); unlocked = false; Turn("home"); await Command.Run(profile, null, "stop"); stopping = busy = false;
-        if (reopen) { reopen = false; State_(); Front(); } else { Leaving = true; Close(); }
+        if (reopen) { reopen = false; Fresh(); Front(); } else { Leaving = true; Close(); }
     }
-    void State_() { opening = false; windows.Clear(); List(); }
+    void Fresh() { opening = false; windows.Clear(); List(); }
 }
 
 /// Windows' dialog for choosing a folder. .NET only offers an old one.

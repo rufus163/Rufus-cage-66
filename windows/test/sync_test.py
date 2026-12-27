@@ -25,7 +25,7 @@ class PC:
     def done(self): shutil.rmtree(self.top, ignore_errors=True)
 def write(p, text, x=False): p.parent.mkdir(parents=True, exist_ok=True); p.write_bytes(text if isinstance(text, bytes) else text.encode()); p.chmod(0o755 if x else 0o644)
 def link(at, to): at.symlink_to(to, target_is_directory=(at.parent / to).is_dir())
-def tree(p): return {str(f.relative_to(p)): (os.readlink(f) if f.is_symlink() else f.read_bytes()) for f in sorted(p.rglob("*")) if f.is_symlink() or f.is_file()}
+def tree(p): return {f.relative_to(p).as_posix(): (os.readlink(f) if f.is_symlink() else f.read_bytes()) for f in sorted(p.rglob("*")) if f.is_symlink() or f.is_file()}
 CASES = []
 def case(f): CASES.append(f); return f
 
@@ -141,7 +141,7 @@ def file_becomes_folder(m):
 @case
 def put_and_take(m):
     write(m.home / "Pictures/ä b.png", "pic"); p = m.run("put", m.home / "Pictures/ä b.png").stdout.strip(); assert p.startswith("/workspace/Uploads/") and (m.shared / p[len("/workspace/"):]).read_text() == "pic"
-    write(m.shared / "Downloads/report.pdf", "r"); (m.home / "Downloads").mkdir(); a = m.run("take", "Downloads/report.pdf", m.home / "Downloads").stdout.strip(); b = m.run("take", "Downloads/report.pdf", m.home / "Downloads").stdout.strip(); assert a.endswith("/report.pdf") and b.endswith("/report 2.pdf") and Path(b).read_text() == "r"; assert m.run("take", "../../state/x", m.home / "Downloads", ok=False).returncode
+    write(m.shared / "Downloads/report.pdf", "r"); (m.home / "Downloads").mkdir(); a, b = (m.run("take", "Downloads/report.pdf", m.home / "Downloads").stdout.strip().replace("\\", "/") for _ in range(2)); assert a.endswith("/report.pdf") and b.endswith("/report 2.pdf") and Path(b).read_text() == "r"; assert m.run("take", "../../state/x", m.home / "Downloads", ok=False).returncode
 @case
 def serve(m):
     write(m.mine / "a", "1"); m.add(); p = subprocess.Popen([*BEGIN, str(m.state), str(m.shared), "serve"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8", env=m.env()); seen = []

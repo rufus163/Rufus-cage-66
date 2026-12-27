@@ -181,7 +181,7 @@ class Cage : Window {
     }
     protected virtual void Front() { Show(); if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal; Activate(); if (!busy && !checking && !unlocked) Start(); else if (unlocked && web == null && !aside) Open(); }
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e) { base.OnClosing(e); if (e.Cancel) return; Remember(); Quiet(); Task.Delay(150).ContinueWith(t => Dispatcher.BeginInvoke((Action)Application.Current.Shutdown)); }
-    protected void Quiet() { Drop(); gate.Stop(); bridge.Stop(); sync.Stop(); }                         // no viewer, no video to encode; programs keep running
+    protected void Quiet() { Unload(); gate.Stop(); bridge.Stop(); sync.Stop(); }                         // no viewer, no video to encode; programs keep running
 
     // ---------- opening, watching ----------
     protected virtual void Reveal(bool on) {      // the cage itself, or the page with the shield
@@ -222,7 +222,7 @@ class Cage : Window {
         try {
             bool up = await Answering(); if (now != web || busy) return;
             if (up) { bool back = misses > 1; misses = 0; if (back) Start(); return; }      // it started again, and so it is locked again
-            misses++; if (misses == 2) { unlocked = false; State(); Reveal(false); Closed(); home.Working("Waiting for the cage to come back\u2026"); } if (misses == 10) home.Say("The cage is not running", null, "Start", "start");
+            misses++; if (misses == 2) { unlocked = false; State(); Reveal(false); Shut(); home.Working("Waiting for the cage to come back\u2026"); } if (misses == 10) home.Say("The cage is not running", null, "Start", "start");
         } finally { looking = false; }
     }
 
@@ -232,7 +232,7 @@ class Cage : Window {
         var r = await Command.Run(profile, l => { var d = J.Read(l); if (d == null) return; if (d.ContainsKey("gate")) end = d; else if (d.ContainsKey("note")) { home.Checking(); home.Note(J.Text(d, "note")); } else home.Add(d); }, "gate", "--lines");
         checking = false; string g = J.Text(end, "gate"); bool was = unlocked; unlocked = r.Key == 0 && g == "open"; asked = !unlocked && J.Text(end, "net") != "" ? J.Text(end, "net") : null; State();
         if (unlocked) { last = end; offline = resting = false; home.Open(end); gate.Start(); Take(); if (web == null) Open(); Opened(); Reveal(wanted); return; }
-        Reveal(false); if (was) Closed();
+        Reveal(false); if (was) Shut();
         if (g == "ask") home.Ask(end); else if (end != null) { home.Locked(end); offline = J.Text(end, "why") == "offline"; if (offline) Again(); } else Tell("The check could not run", r.Value);
     }
     async void Again() { await Task.Delay(6000); if (offline && !unlocked && !checking && IsVisible) { offline = false; Check(false); } }      // your VPN did not answer: look now and then whether it is back, as long as the window is there
@@ -240,19 +240,19 @@ class Cage : Window {
         if (checking || busy) return; bool now = line.StartsWith("open|"); if (now == unlocked || !now && !line.StartsWith("closed")) return;
         if (aside) { unlocked = now; State(); return; }      // the other app sees to it
         if (now) { if (resting) { resting = false; unlocked = true; State(); Opened(); home.Open(last); Reveal(wanted); } return; }
-        unlocked = false; State(); Reveal(false); Closed();
+        unlocked = false; State(); Reveal(false); Shut();
         if (line.StartsWith("closed offline")) { resting = true; home.Paused("Your VPN does not answer. Nothing leaves until it is back, and then this goes on by itself."); }
         else { home.Working("Your VPN changed"); Check(false); }      // to another place, or it is off: everything is checked again
     }
     // Both apps show the same cage, each in its own way, so one at a time. The one opened last has it.
     protected void Take() { aside = false; bridge.Start(); Program.Tell(Program.Taken, profile); }
     void Elsewhere() {
-        if (aside || info.Count == 0) return; aside = true; wanted = offline = resting = false; Drop(); bridge.Stop(); Reveal(false);
+        if (aside || info.Count == 0) return; aside = true; wanted = offline = resting = false; Unload(); bridge.Stop(); Reveal(false);
         home.Say("Open in " + Program.Other, "Only one of the two apps can show the cage at a time.", "Show It Here", "here");
     }
     async void LookNow() { if (aside) return; if (unlocked || resting) await Command.Run(profile, null, "gate", "now"); else if (IsVisible && !checking && !busy && offline) { offline = false; Check(false); } }
     protected virtual void Opened() { Folders(); }
-    protected virtual void Closed() { }
+    protected virtual void Shut() { }
     protected static bool Running(string app) { var all = Process.GetProcessesByName(app); foreach (var p in all) p.Dispose(); return all.Length > 0; }
     void Folders() { if (Running(Program.Other) || Info("sync") == "" || Info("sync") == "0") sync.Stop(); else sync.Start(); }      // folders connected in Claude Cage Native are kept up to date while only this app is open, too
 
@@ -275,7 +275,7 @@ class Cage : Window {
 
     // ---------- the page ----------
     protected async void Open() {
-        if (aside) Take(); Drop(); declined = false; tries = 0; string ours = "http://127.0.0.1:" + Port + "/", why = null; bool missing = false;
+        if (aside) Take(); Unload(); declined = false; tries = 0; string ours = "http://127.0.0.1:" + Port + "/", why = null; bool missing = false;
         try {
             var options = new CoreWebView2EnvironmentOptions("--proxy-server=http://127.0.0.1:9 --proxy-bypass-list=<-loopback>;127.0.0.1:" + Port + " --force-webrtc-ip-handling-policy=disable_non_proxied_udp --disable-background-networking --disable-component-update --disable-domain-reliability --no-pings --autoplay-policy=no-user-gesture-required");
             var environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Path.GetFullPath(folder), (Program.Native ? "webview-native-" : "webview-") + Port), options);
@@ -300,7 +300,7 @@ class Cage : Window {
         } catch (WebView2RuntimeNotFoundException) { missing = true; } catch (Exception e) { why = e.Message; }
         if (missing) { modal++; if (Look.Ask(this, "Microsoft\u2019s WebView2 Runtime is missing", "The window needs it, and this PC does not have it.", "Get It from Microsoft", "Cancel") == 0) Process.Start("https://go.microsoft.com/fwlink/p/?LinkId=2124703"); modal--; } else if (why != null) Tell("The window could not open", why);
     }
-    protected void Drop() { watch.Stop(); live = false; misses = 0; if (web != null) { var w = web; web = null; stage.Children.Remove(w); w.Dispose(); } }
+    protected void Unload() { watch.Stop(); live = false; misses = 0; if (web != null) { var w = web; web = null; stage.Children.Remove(w); w.Dispose(); } }
 
     /// From the page. A copy made in the cage, "!fullscreen", or "!drop" and "!upload" with files you chose. Only while you are looking at it.
     void Said(CoreWebView2WebMessageReceivedEventArgs e) {
@@ -352,7 +352,7 @@ class Cage : Window {
     async void Listen() { if (!Program.Native || Info("microphone") != "true") return; await Task.Delay(2000); Script("window.cageMicrophone?.(true)"); }
 
     // ---------- menus ----------
-    protected MenuItem Top(string name) { var m = new MenuItem { Header = name }; menu.Items.Add(m); return m; }
+    protected MenuItem Heads(string name) { var m = new MenuItem { Header = name }; menu.Items.Add(m); return m; }
     /// `when`: which of them can be used now. Empty: always. "up": once it runs. "open": once it is unlocked.
     protected MenuItem Add(MenuItem m, string t, Action act, string when = "", string key = null, Func<bool> on = null) {
         var i = new MenuItem { Header = t, InputGestureText = key ?? "" }; i.Click += (s, e) => act(); m.Items.Add(i);
@@ -360,21 +360,20 @@ class Cage : Window {
     }
     protected static void Gap(MenuItem m) { m.Items.Add(new Separator()); }
     protected virtual void Menus() {
-        var d = Top("Desktop"); Add(d, "Claude Code in Terminal", () => Terminal(null), "open"); Add(d, "Show My Files in Explorer", Files, "up"); Gap(d);
+        var d = Heads("Desktop"); Add(d, "Claude Code in Terminal", () => Terminal(null), "open"); Add(d, "Show My Files in Explorer", Files, "up"); Gap(d);
         Add(d, "Safety Page", Shield, "up"); Add(d, "Check Again", () => Check(true), "up"); Add(d, "Microphone", ToggleMicrophone, "up", null, () => Info("microphone") == "true"); Add(d, "Native Windows Commands", Native, "up", null, () => Info("native") == "on"); Gap(d);
         Add(d, "Update Claude and Chrome", () => Output("Updating Claude and Chrome", "update"), "open"); Add(d, "Restart Desktop", () => Change("Restarting\u2026", "restart"), "up"); Add(d, "Stop Desktop", () => Change("Stopping\u2026", "stop"), "up"); Add(d, "Show Log", () => Output("Log", "logs"), "up"); Gap(d);
         Add(d, "Start When I Sign In", ToggleLogin, "up", null, () => Info("login") == "on"); Gap(d); Add(d, "Close Window (Desktop Keeps Running)", Close); Add(d, "Stop Desktop and Quit", () => Change("Stopping\u2026", "stop", true), "up");
-        var v = Top("View"); Add(v, "Full Screen", Full, "", "F11"); Add(v, "Reload Window", Open, "open"); Help();
+        var v = Heads("View"); Add(v, "Full Screen", Full, "", "F11"); Add(v, "Reload Window", Open, "open"); Help();
     }
-    protected void Help() { var h = Top("Help"); Add(h, "Install Update\u2026", Update); Add(h, "About " + Program.Name, () => Alert(Program.Name + " " + Assembly.GetExecutingAssembly().GetName().Version.ToString(2), "Claude in a sealed desktop. A personal version of GoldCage by jidouqie, free for noncommercial use.")); }
-    protected void Again_() { Check(true); }
+    protected void Help() { var h = Heads("Help"); Add(h, "Install Update\u2026", Update); Add(h, "About " + Program.Name, () => Alert(Program.Name + " " + Assembly.GetExecutingAssembly().GetName().Version.ToString(2), "Claude in a sealed desktop. A personal version of GoldCage by jidouqie, free for noncommercial use.")); }
     protected virtual void Shield() { wanted = false; Reveal(false); if (unlocked && !aside && !home.Ready) home.Open(last); }
     protected async void Files() { var r = await Command.Run(profile, null, "files"); if (r.Key != 0) Alert("That did not work", r.Value); }
     protected void Terminal(string at) { try { if (at == null) Command.Terminal(profile, "claude"); else Command.Terminal(profile, "-d", at, "claude"); } catch (System.ComponentModel.Win32Exception e) { Alert("The terminal could not be opened", e.Message); } }
     protected void ToggleMicrophone() { if (Info("microphone") == "true") SetMicrophone(false); else { declined = false; if (Allowed()) SetMicrophone(true); } }
     protected async void ToggleLogin() { await Command.Run(profile, null, "login", Info("login") == "on" ? "off" : "on"); await ReadInfo(); }
     protected async void Change(string text, string what, bool quit = false) {
-        if (busy) return; busy = true; unlocked = resting = offline = false; State(); Drop(); gate.Stop(); bridge.Stop(); Reveal(false); Closed(); home.Working(text);
+        if (busy) return; busy = true; unlocked = resting = offline = false; State(); Unload(); gate.Stop(); bridge.Stop(); Reveal(false); Shut(); home.Working(text);
         var r = await Command.Run(profile, null, "stop"); busy = false; if (quit) { Leaving = true; Close(); } else if (r.Key != 0) Tell("That did not work", r.Value); else if (what == "stop") home.Say("Stopped", "Your files and logins are kept.", "Start", "start"); else Start();
     }
     const string NATIVE = "For work that needs Windows itself, such as .NET or .exe files. They run in a sandbox.\n\nThey can use:  the files in your shared folder, and the internet through your proxy only.\n\n"
