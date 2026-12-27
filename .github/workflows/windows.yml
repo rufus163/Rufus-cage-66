@@ -9,7 +9,6 @@ permissions: { contents: read }
 
 jobs:
   desktop:
-    if: "!contains(github.event.head_commit.message, '[probe]')"
     runs-on: windows-2025
     timeout-minutes: 45
     env: { GOLDCAGE_NOPAUSE: '1', GOLDCAGE_ALLOW_ADMIN: '1', WSL_UTF8: '1' }
@@ -40,6 +39,27 @@ jobs:
         run: |
           Get-Content "$env:LOCALAPPDATA\ClaudeCage\engine.log" -ErrorAction SilentlyContinue | Select-Object -Last 40
           wsl.exe -d ClaudeCage -u root --cd / --exec /bin/sh -c 'tail -n 30 /run/cage/docker.log | cut -c1-300'; exit 0
+      - name: Pictures
+        if: always()
+        run: Get-ChildItem "$env:RUNNER_TEMP\out\*.jpg" -ErrorAction SilentlyContinue | ForEach-Object { "PICTURE $($_.Name) " + [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)) }; exit 0
+
+  apps:      # the two windows, against a stand-in for the cage, and what keeps your folders and Claude's copies the same
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults: { run: { shell: powershell } }
+    steps:
+      - uses: actions/checkout@v5
+      - name: Folders
+        run: |
+          $csc = "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe"; $s = 'windows\app'; New-Item -ItemType Directory C:\t | Out-Null
+          $parts = [regex]::Matches((Get-Content windows\install.cmd -Raw), '%S%\\(\w+\.cs)') | ForEach-Object { "$s\$($_.Groups[1].Value)" }
+          & $csc /nologo /optimize+ /codepage:65001 /platform:anycpu /out:C:\t\goldcage.exe /win32icon:$s\cage.ico /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Management.dll $parts; if ($LASTEXITCODE) { exit 1 }
+          $env:PYTHONUTF8 = '1'; $env:GOLDCAGE_ALLOW_ADMIN = '1'; C:\t\goldcage.exe help | Select-Object -First 3
+          $j = @(@('cases'), @('fuzz', '60', '11'), @('fuzz', '60', '12')) | ForEach-Object { $n = $_ -join '-'; Start-Process python -ArgumentList (@('windows\test\sync_test.py', 'C:\t\goldcage.exe') + $_) -PassThru -NoNewWindow -RedirectStandardOutput "C:\t\$n.txt" -RedirectStandardError "C:\t\$n.err" }
+          $j | ForEach-Object { $null = $_.Handle }; $j | Wait-Process; Get-Content C:\t\*.txt, C:\t\*.err; if ($j | Where-Object ExitCode -ne 0) { exit 1 }
+      - name: Windows
+        if: always()
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force; .\windows\test\ui.ps1 -Out "$env:RUNNER_TEMP\out"
       - name: Pictures
         if: always()
         run: Get-ChildItem "$env:RUNNER_TEMP\out\*.jpg" -ErrorAction SilentlyContinue | ForEach-Object { "PICTURE $($_.Name) " + [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)) }; exit 0
