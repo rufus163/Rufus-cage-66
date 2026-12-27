@@ -13,7 +13,7 @@ set "NEW=%TEMP%\ClaudeCage-%RANDOM%%RANDOM%"
 mkdir "%NEW%" || goto failed
 set "S=%~dp0app"
 "%CSC%" /nologo /optimize+ /codepage:65001 /platform:anycpu /out:"%NEW%\goldcage.exe" /win32icon:"%~dp0app\cage.ico" /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Management.dll ^
-  "%S%\Goldcage.cs" "%S%\Lock.cs" "%S%\Sync.cs" "%S%\Rules.cs" "%S%\Disk.cs" "%S%\Photos.cs" "%S%\Guard.cs" "%S%\Engine.cs" "%S%\Relay.cs" "%S%\Tools.cs" "%S%\Native.cs" "%S%\NativeCommands.cs" "%S%\Sandbox.cs" "%S%\Doors.cs" "%S%\Network.cs" "%S%\Ports.cs" || goto failed
+  "%S%\Goldcage.cs" "%S%\Lock.cs" "%S%\Sync.cs" "%S%\Direct.cs" "%S%\Rules.cs" "%S%\Disk.cs" "%S%\Reach.cs" "%S%\Photos.cs" "%S%\Guard.cs" "%S%\Engine.cs" "%S%\Relay.cs" "%S%\Tools.cs" "%S%\Native.cs" "%S%\NativeCommands.cs" "%S%\Sandbox.cs" "%S%\Doors.cs" "%S%\Network.cs" "%S%\Ports.cs" || goto failed
 "%NEW%\goldcage.exe" install "%~dp0." %*
 set "RC=%ERRORLEVEL%"
 rmdir /s /q "%NEW%"

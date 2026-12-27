@@ -52,6 +52,8 @@ class Profile {
     public string Prefix { get { return "claudecage" + (Default ? "" : " -p " + Name); } }
     public string Project { get { return Default ? "goldcage" : "goldcage-" + Name; } }
     public bool Native { get { return this["NATIVE"] == "on"; } }
+    public bool Files { get { return this["PC_FILES"] != "off"; } }      // Claude works in your real files, see Direct.cs
+    public string FilesDir { get { return Path.Combine(Dir, "pc"); } }
     public IEnumerable<int> HostPorts { get { return this["HOST_PORTS"].Split(',').Where(x => x != "").Select(int.Parse); } }
 
     public bool ProxyIsHere { get { return IsHere(this["PROXY_HOST"]); } }
@@ -80,11 +82,12 @@ static partial class Goldcage {
     const string Help = @"claudecage setup                 first-time setup (asks for your proxy)
 claudecage open                  start it if needed and open the window
 claudecage start | stop | restart | status
-claudecage files                 your files in Explorer: the desktop's Desktop, Documents, Downloads and Pictures
-claudecage claude                Claude Code right here in the terminal, inside the cage, no window needed
+claudecage files                 the shared folder, in Explorer
+claudecage pc on | off           Claude works in your real files, without what says who you are; off: only in folders you connect
+claudecage claude                Claude Code right here in the terminal, in the folder you are in; no window needed
 claudecage shell                 a shell inside the cage
 claudecage check                 every privacy check. Nothing goes online until all of them have passed
-claudecage sync                  your own folders that Claude works in: sync add FOLDER | list | log NAME | undo NAME ID | remove NAME
+claudecage sync                  folders you connect while pc is off: sync add FOLDER | list | log NAME | undo NAME ID | remove NAME
 claudecage vpn                   the VPN you confirmed; vpn forget ""AS20473 US"" takes one back
 claudecage update                update Claude Desktop, Claude Code, Chrome and your own apps
 claudecage apps                  the apps you installed yourself; they come back after an update (apps forget NAME: not this one)
@@ -109,12 +112,13 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
             var a = all.ToList(); string name = "default";
             while (a.Count > 0 && (a[0] == "-p" || a[0] == "-y" || a[0] == "-d")) {
                 if (a[0] == "-y") { Ui.Yes = true; a.RemoveAt(0); }
-                else if (a[0] == "-d") { if (a.Count < 2 || !Regex.IsMatch(a[1], "^/workspace(/|$)")) throw new Problem("-d takes a folder in /workspace"); folder = a[1]; a.RemoveRange(0, 2); }
+                else if (a[0] == "-d") { if (a.Count < 2 || !Regex.IsMatch(a[1], "^/(workspace|home/me)(/|$)")) throw new Problem("-d takes a folder in /home/me or /workspace"); folder = a[1]; a.RemoveRange(0, 2); }
                 else { if (a.Count < 2) throw new Problem("-p needs a profile name"); name = a[1]; a.RemoveRange(0, 2); }
             }
             p = new Profile(name);
             string cmd = a.Count > 0 ? a[0] : "help"; var rest = a.Skip(1).ToArray();
-            if (cmd == "layer") return Layer.Run(rest);       // for the tests
+            if (cmd == "layer") return Layer.Run(rest);       // for the tests, like the next: filter STATE HOME UID GID COMMAND...
+            if (cmd == "filter") { Run.NoMark(); return Direct.Run(rest[0], rest[1], uint.Parse(rest[2]), uint.Parse(rest[3]), false, Run.Info(rest[4], rest.Skip(5).ToArray()), null); }
             if (cmd == "doors") return Doors.Do(rest);        // the one thing that needs an administrator, see NativeCommands.cs
             if (new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator) && Environment.GetEnvironmentVariable("GOLDCAGE_ALLOW_ADMIN") == null)
                 throw new Problem("Please run this as yourself, not as administrator.");
@@ -132,8 +136,9 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
             case "status": return Status() ? 0 : 1;
             case "open": Open(); return 0;
             case "files": NeedSetup(); CheckWorkspace(); Process.Start("explorer.exe", Run.Quote(new[] { p["WORKSPACE"] })); return 0;
-            case "claude": NeedSetup(); if (!Running) Start(true); NeedOpen(); using (new System.Threading.Mutex(false, "Local\\ClaudeCage-terminal-" + p.Name)) return Inside(new[] { "cage-shell", "claude-code" }.Concat(a));
-            case "shell": return Inside(new[] { "cage-shell" }.Concat(a));
+            case "pc": return Pc(a.FirstOrDefault());
+            case "claude": NeedSetup(); if (!Running) Start(true); NeedOpen(); using (new System.Threading.Mutex(false, "Local\\ClaudeCage-terminal-" + p.Name)) using (BringFiles()) return Inside(new[] { "cage-shell", "claude-code" }.Concat(a));
+            case "shell": NeedSetup(); if (!Running) Start(); using (BringFiles()) return Inside(new[] { "cage-shell" }.Concat(a));
             case "check": NeedSetup(); if (!Running) Start(true); return CheckGate(false);
             case "gate": NeedSetup(); return GateCommand(a);
             case "vpn": NeedSetup(); Vpn(a); if (a.Length > 0) Ui.Say("Remembered."); return 0;
@@ -155,7 +160,7 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
             case "profile": return Profiles(a);
             case "app-info": AppInfo(); return 0;
             case "docker": Engine.Up(p); return Engine.Here(new[] { "docker" }.Concat(a).ToArray());
-            case "logs": NeedSetup(); Engine.Up(p); PushEnvironment(); return Engine.Here("compose", p.Name, "logs", "--tail", "100");
+            case "logs": NeedSetup(); if (File.Exists(FilesLog) && new FileInfo(FilesLog).Length > 0) { Ui.Say("Your files:"); Ui.Say(File.ReadAllText(FilesLog)); } Engine.Up(p); PushEnvironment(); return Engine.Here("compose", p.Name, "logs", "--tail", "100");
             case "uninstall": Uninstall(); return 0;
             case "keeper": return Engine.Keep(new Profile(a[0]));
             case "help": case "-h": case "--help": case "/?": Ui.Say(Help); return 0;
@@ -341,7 +346,7 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
         if (!ImagesReady()) Build();
         More(); Start();
         Ready();
-        Ui.Say("Files in " + p["WORKSPACE"] + " are shared with the cage. Nothing else on this PC is.");
+        Ui.Say(p.Files ? "Claude works in your files where they are, through a filter that keeps back passwords, keys and what says who you are. To turn that off: " + p.Prefix + " pc off" : "Files in " + p["WORKSPACE"] + " are shared with the cage. Nothing else on this PC is.");
     }
     static void Ready() { Ui.Say(); Ui.Step("Ready. In the Start menu: Claude Cage Native is just Claude, Claude Cage is the whole desktop."); }
     static void CheckWorkspace() {
@@ -434,13 +439,34 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
         NeedSetup(); if (!Running) Start();
         return Engine.Here(new[] { "docker", "exec", "-e", "CAGE_DIR=" + folder, Console.IsInputRedirected || Console.IsOutputRedirected ? "-i" : "-it", "-e", "TERM=xterm-256color", "-e", "COLORTERM=truecolor", "-u", "abc", Box }.Concat(words).ToArray());
     }
+    // ---------- your files ----------
+    // Direct.cs stands behind the folder /home/me in the cage and answers for your files: Claude works in the real ones, and never
+    // gets to see what Windows and your apps keep about you next to them.
+    static string FilesLog { get { return Path.Combine(p.Dir, "pc.log"); } }
+    static string FilesWord { get { return p.Files ? "on: Claude works in your files, without what says who you are" : "off: Claude sees only the shared folder, and folders you connect"; } }
+    static int Pc(string what) {
+        NeedSetup();
+        if (what == "on" || what == "off") { p["PC_FILES"] = what; if (what == "off") Direct.Leave(p.FilesDir); Ui.Say(what == "on" ? "Claude works in your files from now on. Close and reopen the window." : "Claude sees only the shared folder, and folders you connect. Close and reopen the window."); return 0; }
+        if (what != "serve") { Ui.Say(FilesWord); return 0; }      // serve: for the window, which talks to it
+        string box = Box; if (box == "") return 1; Run.NoMark();
+        return Direct.Run(p.FilesDir, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), 1000, 1000, true, Engine.GiveFiles(box), FilesLog);
+    }
+    /// For Claude Code in a terminal: the folder you are in, and your files for as long as it runs, if no window brings them.
+    static IDisposable BringFiles() {
+        if (!p.Files) return null; string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), here = folder == "" ? Direct.Where(p.FilesDir, home, Environment.CurrentDirectory) : null; if (here != null) folder = here;
+        Func<bool> there = () => Engine.Docker("exec", Box, "mountpoint", "-q", "/home/me").Ok; if (there()) return null;
+        var i = Run.Info(Place.Command, "-p", p.Name, "pc", "serve"); i.CreateNoWindow = i.RedirectStandardInput = i.RedirectStandardOutput = i.RedirectStandardError = true; Run.NoMark();
+        var x = Process.Start(i); var done = new ManualResetEvent(false); x.OutputDataReceived += (s, e) => { if (e.Data == null || e.Data.StartsWith("{\"mounted\"")) done.Set(); }; x.ErrorDataReceived += (s, e) => { }; x.BeginOutputReadLine(); x.BeginErrorReadLine();
+        if (!done.WaitOne(8000) || x.HasExited && !there()) { Ui.Warn("Your files could not be reached; only the shared folder is there. See: " + p.Prefix + " logs"); if (folder.StartsWith("/home/me")) folder = ""; }
+        return x;      // ends when we do: its input closes
+    }
     static bool Status() {
         if (!p.Exists) { Ui.Say("not set up"); return false; }
         if (!Engine.IsUp) { Ui.Say("stopped"); return false; }
         string box = Box;
         if (box != "") { Ui.Say("running    profile " + p.Name + ", " + Engine.Docker("stats", "--no-stream", "--format", "{{.CPUPerc}} CPU, {{.MemUsage}}", box).Line); Ui.Say("internet   " + (Unlocked ? "open, through your VPN" : "LOCKED until every check has passed: " + p.Prefix + " check")); } else Ui.Say("stopped    profile " + p.Name);
         Ui.Say("proxy      " + p.ProxyFromHere + (ProxyWorks(p.ProxyFromHere, 5) ? ", working" : ", NOT ANSWERING"));
-        Ui.Say("folder     " + p["WORKSPACE"]); Ui.Say("native     " + p["NATIVE"] + (p["NATIVE_GPU"] == "on" ? ", with GPU" : ""));
+        Ui.Say("folder     " + p["WORKSPACE"]); Ui.Say("your files " + FilesWord); Ui.Say("native     " + p["NATIVE"] + (p["NATIVE_GPU"] == "on" ? ", with GPU" : ""));
         return box != "";
     }
     static void Open() {
@@ -452,7 +478,7 @@ Add -p NAME before a command to use another profile: its own logins, folder, pro
     static int Folders { get { string d = Path.Combine(p.Dir, "sync"); return Directory.Exists(d) ? Directory.GetDirectories(d).Count(x => !Path.GetFileName(x).StartsWith(".")) : 0; } }
     static void AppInfo() {
         NeedSetup();
-        foreach (var x in new[] { "port=" + p["DESKTOP_PORT"], "password=" + p["WINDOW_PASSWORD"], "scale=" + p.Scale.ToString(System.Globalization.CultureInfo.InvariantCulture), "folder=" + p["WORKSPACE"], "native=" + p["NATIVE"], "login=" + (LoginOn ? "on" : "off"), "microphone=" + p["MICROPHONE"], "wayland=" + (p["WAYLAND"] == "false" ? "false" : "true"), "sync=" + Folders, "vpn=" + p["VPN_NETS"] }) Ui.Say(x);
+        foreach (var x in new[] { "port=" + p["DESKTOP_PORT"], "password=" + p["WINDOW_PASSWORD"], "scale=" + p.Scale.ToString(System.Globalization.CultureInfo.InvariantCulture), "folder=" + p["WORKSPACE"], "native=" + p["NATIVE"], "login=" + (LoginOn ? "on" : "off"), "microphone=" + p["MICROPHONE"], "wayland=" + (p["WAYLAND"] == "false" ? "false" : "true"), "files=" + (p.Files ? "on" : "off"), "sync=" + Folders, "vpn=" + p["VPN_NETS"] }) Ui.Say(x);
     }
 
     // ---------- settings ----------

@@ -37,6 +37,7 @@ static class Engine {
     public static Output Get(params string[] words) { return Run.Get(Inside(words)); }
     public static Output Get(Action<Stream> input, Action<Stream> output, params string[] words) { return Run.Get(Inside(words), input, output); }
     public static int Here(params string[] words) { return Run.Here(Inside(words)); }
+    public static ProcessStartInfo GiveFiles(string box) { return Inside("files", box); }      // see Direct.cs
     public static Output Docker(params string[] words) { return Get(new[] { "docker" }.Concat(words).ToArray()); }
 
     public static bool Installed {

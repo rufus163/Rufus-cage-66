@@ -72,7 +72,7 @@ static partial class Goldcage {
     static void CheckOutside(Round r) {
         string g = Gateway, i = Engine.Docker("inspect", "--format", "{{.HostConfig.NetworkMode}} {{.HostConfig.Privileged}} {{.HostConfig.PidMode}}. {{.HostConfig.CapAdd}} {{.HostConfig.CapDrop}} {{len .HostConfig.Devices}} {{range .HostConfig.SecurityOpt}}{{printf \"%.12s\" .}} {{end}}{{range .Mounts}}[{{.Destination}}]{{end}}", Box).Line;
         if (g != "" && Regex.IsMatch(i, "^container:" + g + @"\w* false \. \[\] \[[^\]]*NET_RAW[^\]]*\] 0 seccomp")) r.Line("ok", "outside", "Seen from Windows: no network, devices or powers of its own"); else r.Line("bad", "outside", "The cage was started with other rights than it should have");
-        if (string.Join("", Regex.Matches(i, @"\[/[^\]]*\]").Cast<Match>().Select(m => m.Value).OrderBy(x => x)) == "[/config][/workspace]") r.Line("ok", "outside", "It was given the shared folder and its own data, nothing else of your PC"); else r.Line("bad", "outside", "It was given more folders than the shared one");
+        if (string.Join("", Regex.Matches(i, @"\[/[^\]]*\]").Cast<Match>().Select(m => m.Value).OrderBy(x => x)) == "[/config][/workspace]") r.Line("ok", "outside", p.Files ? "It has no drive of your PC: the filter for your files runs out here" : "It was given the shared folder and its own data, nothing else of your PC"); else r.Line("bad", "outside", "It was given more folders than the shared one");
         if (Gate("rules").Ok) r.Line("ok", "outside", "The firewall refuses everything that is not explicitly allowed"); else r.Line("bad", "outside", "The firewall is not the one that belongs here");
     }
     /// The cage's own tests, sent in fresh each time rather than using the copy in there. Returns the names of those that ran.
@@ -85,7 +85,7 @@ static partial class Goldcage {
                 ran.Add(m.Groups[1].Value + ":" + m.Groups[2].Value);
                 if (r.Lines) r.Raw(l); else r.Line(m.Groups[2].Value, "", Regex.Replace(m.Groups[3].Value, @"\\u([0-9a-f]{4})|\\(.)", x => x.Groups[1].Success ? ((char)Convert.ToInt32(x.Groups[1].Value, 16)).ToString() : x.Groups[2].Value));
             }
-        }, new[] { "docker", "exec", "-i", "-e", "CAGE_PORTS=" + p["HOST_PORTS"], "-e", "CAGE_FOLDER=" + (Files.Within(p["WORKSPACE"], home) ? "1" : "0"), "-e", "CAGE_OPEN=" + (Unlocked ? "1" : ""), "-e", "CAGE_WANT=" + p["CAGE_TZ"] + " " + p["CAGE_LANG"], Box, "/usr/bin/python3", "-I", "-", "--lines" }.Concat(how).ToArray());
+        }, new[] { "docker", "exec", "-i", "-e", "CAGE_PORTS=" + p["HOST_PORTS"], "-e", "CAGE_FOLDER=" + (Files.Within(p["WORKSPACE"], home) ? "1" : "0"), "-e", "CAGE_FILES=" + (p.Files ? "1" : ""), "-e", "CAGE_OPEN=" + (Unlocked ? "1" : ""), "-e", "CAGE_WANT=" + p["CAGE_TZ"] + " " + p["CAGE_LANG"], Box, "/usr/bin/python3", "-I", "-", "--lines" }.Concat(how).ToArray());
         return ran;
     }
 

@@ -128,6 +128,11 @@ class Talk {
         off = true; var p = task; task = null; if (p == null) return;
         Task.Run(() => { try { lock (one) p.StandardInput.BaseStream.Close(); if (!p.WaitForExit(2000)) p.Kill(); } catch (IOException) { } catch (InvalidOperationException) { } catch (System.ComponentModel.Win32Exception) { } });
     }
+    /// It goes on without us, until the cage ends or another one takes over.
+    public void Leave() {
+        off = true; var p = task; task = null; if (p == null) return; var b = Encoding.UTF8.GetBytes("stay\n");
+        try { lock (one) { p.StandardInput.BaseStream.Write(b, 0, b.Length); p.StandardInput.BaseStream.Close(); } } catch (IOException) { } catch (InvalidOperationException) { }
+    }
     public void Say(string line) {
         var p = task; if (p == null) return; var b = Encoding.UTF8.GetBytes(line + "\n");
         Task.Run(() => { try { lock (one) { p.StandardInput.BaseStream.Write(b, 0, b.Length); p.StandardInput.BaseStream.Flush(); } } catch (IOException) { } catch (InvalidOperationException) { } });
@@ -138,7 +143,7 @@ class Talk {
 class Cage : Window {
     protected readonly string profile, folder; protected readonly Grid stage = new Grid(); protected readonly Home home = new Home();
     protected readonly Menu menu = new Menu { IsMainMenu = false, VerticalAlignment = VerticalAlignment.Center }; readonly Button state; readonly Grid bar = new Grid { Height = 40 };
-    protected Dictionary<string, string> info = new Dictionary<string, string>(); protected Talk gate, bridge, sync;       // what the gateway says; what the cage says; the layer for your folders
+    protected Dictionary<string, string> info = new Dictionary<string, string>(); protected Talk gate, bridge, sync, files;       // what the gateway says; what the cage says; the layer for folders you connected; the one for all your files
     protected WebView2 web; protected bool live, busy, checking, unlocked, shown, wanted, aside, offline, resting, declined; public bool Leaving;      // aside: the other app shows this cage now
     protected string front = ""; protected Row last = new Row(); protected int modal; string asked; int misses, tries; bool looking, full; WindowState before;
     readonly DispatcherTimer watch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) }, network = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) }, tend = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
@@ -149,17 +154,19 @@ class Cage : Window {
         UseLayoutRounding = true; FontFamily = new System.Windows.Media.FontFamily("Segoe UI Variable Text, Segoe UI"); FontSize = 13; Look.Paint(this, BackgroundProperty, "Back"); Look.Paint(this, ForegroundProperty, "Text");
         Icon = Imaging.CreateBitmapSourceFromHIcon(System.Drawing.Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location).Handle, Int32Rect.Empty, System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
         gate = new Talk(profile, "gate", "follow") { Heard = d => Locked(J.Text(d, "line")) }; bridge = new Talk(profile, "bridge", Program.Native ? "app" : "desktop") { Heard = Hear }; sync = new Talk(profile, "sync", "serve");
+        files = new Talk(profile, "pc", "serve") { Heard = Filed, Began = () => { direct = false; Placed(null); } };
         Menus(); state = Look.Press(null, Shield, "Flat"); state.HorizontalAlignment = HorizontalAlignment.Right; state.Margin = new Thickness(0, 4, 6, 4); bar.Children.Add(menu); bar.Children.Add(state); State();
         home.Tiles = Tiles; home.Act = Act; stage.Children.Add(home); var all = new DockPanel(); DockPanel.SetDock(bar, Dock.Top); all.Children.Add(bar); all.Children.Add(Body()); Content = all;
         watch.Tick += (s, e) => { if (WindowState != WindowState.Minimized) Watching(); }; network.Tick += (s, e) => { network.Stop(); LookNow(); }; tend.Tick += (s, e) => Folders();
         // Another Wi-Fi, a cable, a VPN going on or off, the PC waking up: have the gateway look at once instead of within half a minute
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += (s, e) => Dispatcher.BeginInvoke((Action)(() => { network.Stop(); network.Start(); }));
         SystemEvents.PowerModeChanged += (s, e) => { if (e.Mode == PowerModes.Resume) Dispatcher.BeginInvoke((Action)(() => { network.Stop(); network.Start(); })); };
+        renew.Tick += (s, e) => { renew.Stop(); string n = renew.Tag as string; if (n != null && Showing(n)) Keeper(n).Say("log\t" + Word(n)); };
         PreviewKeyDown += Hold; PreviewKeyUp += Hold; Deactivated += (s, e) => held.Clear(); PreviewKeyDown += Keys; ContentRendered += (s, e) => { try { Jump(); } catch (Exception) { } }; Loaded += (s, e) => Start();       // the taskbar's menu is only a convenience
     }
     protected virtual string Heading { get { return profile == "default" ? "Claude Cage" : "Claude Cage: " + profile; } }
     protected virtual UIElement Body() { return stage; }
-    protected virtual string[][] Tiles { get { return new[] { new[] { "desktop", "Open Desktop", "desktop" }, new[] { "claude", "Claude", "sparkle" }, new[] { "code", "Claude Code", "terminal" }, new[] { "browser", "Chrome", "globe" }, new[] { "files", "My Files", "folder" } }; } }
+    protected virtual string[][] Tiles { get { return new[] { new[] { "desktop", "Open Desktop", "desktop" }, new[] { "claude", "Claude", "sparkle" }, new[] { "code", "Claude Code", "terminal" }, new[] { "browser", "Chrome", "globe" }, new[] { "files", "Shared Folder", "folder" } }; } }
     protected string Shared { get { string f; return info.TryGetValue("folder", out f) ? f.TrimEnd('\\') : null; } }
     protected string Info(string k) { string v; return info.TryGetValue(k, out v) ? v : ""; }
     protected void Alert(string title, string text = null) { modal++; try { Look.Ask(this, title, text); } finally { modal--; } }
@@ -184,7 +191,7 @@ class Cage : Window {
     }
     protected virtual void Front() { Show(); if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal; Activate(); if (!busy && !checking && !unlocked) Start(); else if (unlocked && web == null && !aside) Open(); }
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e) { base.OnClosing(e); if (e.Cancel) return; Remember(); Quiet(); Task.Delay(150).ContinueWith(t => Dispatcher.BeginInvoke((Action)Application.Current.Shutdown)); }
-    protected void Quiet() { tend.Stop(); Unload(); gate.Stop(); bridge.Stop(); sync.Stop(); }                         // no viewer, no video to encode; programs keep running
+    protected void Quiet() { tend.Stop(); Unload(); gate.Stop(); bridge.Stop(); sync.Stop(); files.Leave(); }                         // no viewer, no video to encode; programs keep running
 
     // ---------- opening, watching ----------
     protected virtual void Reveal(bool on) {      // the cage itself, or the page with the shield
@@ -262,11 +269,11 @@ class Cage : Window {
     // Both apps show the same cage, each in its own way, so one at a time. The one opened last has it.
     protected void Take() { aside = false; bridge.Start(); Program.Tell(Program.Taken, profile); }
     void Elsewhere() {
-        if (aside || info.Count == 0) return; aside = true; wanted = offline = resting = false; Unload(); bridge.Stop(); if (!Program.Native) sync.Stop(); Reveal(false);
+        if (aside || info.Count == 0) return; aside = true; wanted = offline = resting = direct = false; Unload(); bridge.Stop(); files.Leave(); if (!Program.Native) sync.Stop(); Reveal(false);
         home.Say("Open in " + Program.Other, "Only one of the two apps can show the cage at a time.", "Show It Here", "here");
     }
     async void LookNow() { if (aside) return; if (unlocked || resting) await Command.Run(profile, null, "gate", "now"); else if (IsVisible && !checking && !busy && offline) { offline = false; Check(false); } }
-    protected virtual void Opened() { Folders(); tend.Start(); }
+    protected virtual void Opened() { KeepFiles(); Folders(); tend.Start(); }
     protected virtual void Shut() { }
     protected static bool Running(string app) { var all = Process.GetProcessesByName(app); foreach (var p in all) p.Dispose(); return all.Length > 0; }
     void Folders() { if (busy || Running(Program.Other) || Info("sync") == "" || Info("sync") == "0") sync.Stop(); else sync.Start(); }      // folders connected in Claude Cage Native are kept up to date while only this app is open, too
@@ -280,13 +287,102 @@ class Cage : Window {
         else if (what == "files") Files();
         else { if (what != "desktop") Launch(what); wanted = true; if (live) Reveal(true); else { if (unlocked) home.Working("Opening\u2026"); if (web == null) Open(); } }
     }
-    protected void Launch(string what) { bridge.Tell("open", new[] { what }); }
+    protected async void Launch(string what) { for (int i = 0; i < 25 && AllFiles && !direct; i++) await Task.Delay(100); bridge.Tell("open", new[] { what }); }      // your files first, so that a program finds what it had open last time
     protected virtual void Hear(Row d) {      // from inside the cage
         if (d.ContainsKey("windows")) { front = ""; foreach (Row w in J.List(d, "windows").OfType<Row>()) if (J.True(w, "front")) front = J.Text(w, "app").ToLowerInvariant(); TerminalInFront(); }
         if (d.ContainsKey("pasted")) Script("window.cagePress?.(65507, 118)");
     }
     protected async void Script(string s) { try { if (live && web != null) await web.CoreWebView2.ExecuteScriptAsync(s); } catch (InvalidOperationException) { } catch (COMException) { } }
     void TerminalInFront() { Script("window.cageTerminal = " + (front.Contains("terminal") ? "true" : "false")); }
+
+    // ---------- your files: Claude works in the real ones, through ../app/Direct.cs ----------
+    protected const string Mine = "My PC";      // as Direct.cs calls it
+    protected bool direct;                       // they are in the cage now
+    protected readonly Dictionary<string, Row> projects = new Dictionary<string, Row>(StringComparer.OrdinalIgnoreCase); protected readonly Dictionary<string, object[]> changes = new Dictionary<string, object[]>(StringComparer.OrdinalIgnoreCase);
+    protected FolderPage page; Window papers, tip; readonly Dictionary<long, Action<string>> asking = new Dictionary<long, Action<string>>(); long asks; Action<string, string> placing; int heldAt = -100000; protected readonly DispatcherTimer renew = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+    protected bool AllFiles { get { return Info("files") == "on"; } }
+    protected void KeepFiles() { if (AllFiles) files.Start(); else { files.Stop(); direct = false; } }
+    protected Talk Keeper(string n) { return n == Mine ? files : sync; }
+    protected static string Word(string s) { return s.Replace("%", "%25").Replace("\t", "%09").Replace("\n", "%0A").Replace("\r", "%0D"); }
+    protected Row Project(string n) { Row p; projects.TryGetValue(n, out p); if (n != Mine) return p ?? new Row(); p = new Row(p ?? new Row()); p["project"] = Mine; p["direct"] = true; if (!direct) p["trouble"] = "away"; return p; }
+    protected object[] Changes(string n) { object[] c; changes.TryGetValue(n, out c); return c; }
+    protected virtual void Filed(Row d) {
+        if (d.ContainsKey("files")) { object[] was = projects.ContainsKey(Mine) ? J.List(projects[Mine], "held") : null, now = J.List(d, "held"); projects[Mine] = d; Shown(Mine); if (was != null && now.Length > was.Length) KeptBack(now.Last() as Row, now.Length - was.Length - 1); }
+        else if (d.ContainsKey("log")) { changes[Mine] = J.List(d, "changes"); Shown(Mine); }
+        else if (d.ContainsKey("change")) Changed(Mine);
+        else if (d.ContainsKey("mounted")) { direct = true; Shown(Mine); }
+        else if (d.ContainsKey("where")) Placed(d);
+        else if (d.ContainsKey("placed")) { var a = placing; placing = null; string at = J.Get(d, "placed") as string; if (at == null) Alert("Claude cannot work in that folder", J.Text(d, "why") + "."); if (a != null) a(at, null); }
+        else if (d.ContainsKey("saved")) {
+            string p = J.Text(d, "saved"); Action show = () => Alone.Explorer(new[] { p }, true); if (shown && IsActive) Tip("\u201c" + Path.GetFileName(p) + "\u201d is in your Downloads folder", "Show in Explorer", show); else Notice("Saved to your Downloads", Path.GetFileName(p), show);
+        } else if (d.ContainsKey("blocked")) {      // Windows' controlled folder access. Said once, not at every start
+            string told = Path.Combine(folder, "blocked-told"); if (File.Exists(told)) return; try { File.WriteAllText(told, ""); } catch (IOException) { } modal++;
+            try { if (Look.Ask(this, "Windows keeps Claude from changing your files", "\u201cControlled folder access\u201d is on, which lets only programs it knows change files. To allow this one: Windows Security > Virus & threat protection > Ransomware protection > Allow an app, and choose\n" + Command.Exe + "\n\nReading works, and so does everything else.", "Open Windows Security", "Not Now") == 0) Process.Start("windowsdefender:"); } catch (System.ComponentModel.Win32Exception) { } finally { modal--; }
+        } else if (d.ContainsKey("error")) Alert("That did not work", J.Text(d, "error"));
+    }
+    /// The page about them, in a window of its own. Claude Cage Native has it at the side.
+    protected virtual void ShowMine(bool kept) {
+        if (papers == null) {
+            var w = new Window { Title = Mine, Owner = this, Icon = Icon, Width = 860, Height = 660, MinWidth = 640, MinHeight = 420, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false, UseLayoutRounding = true, FontFamily = FontFamily, FontSize = 13 }; Look.Paint(w, ForegroundProperty, "Text");
+            page = new FolderPage { Act = (what, x) => Folder(Mine, what, x) }; w.Content = page; w.SourceInitialized += (s, e) => Look.Title(w); w.Closed += (s, e) => { papers = null; page = null; }; papers = w; w.Show();
+        } else papers.Activate();
+        Shown(Mine); files.Say("log\t" + Mine); if (kept) page.Kept();
+    }
+    protected virtual bool Showing(string n) { return papers != null && n == Mine; }
+    protected void Shown(string n) { if (Showing(n)) page.Show(Project(n), Changes(n)); }      // what it says about N is new
+    protected void Changed(string n) { if (!Showing(n)) return; renew.Tag = n; renew.Stop(); renew.Start(); }
+    protected virtual void Notice(string title, string text, Action then) { }      // while you look at something else. Claude Cage Native has notifications
+    void KeptBack(Row h, int more) {      // once in a while at most: a search looks into many files
+        if (h == null || Environment.TickCount - heldAt < 60000 && heldAt != -100000) return; heldAt = Environment.TickCount; bool its = J.True(h, "claude"); string f = "\u201c" + J.Text(h, "file").Split('/').Last() + "\u201d" + (more > 0 ? " and " + more + " more" : ""), s = its ? "Claude\u2019s " + f + " waits for your OK" : f + (more > 0 ? " were" : " was") + " kept from Claude"; Action decide = () => ShowMine(true);
+        if (IsActive) Tip(s, "Decide\u2026", decide); else Notice(s, its ? "Your PC or your editor could run what is in it without asking." : "It may hold passwords or keys. Click to decide.", () => { Front(); decide(); });
+    }
+    /// A line at the bottom, for a moment. A window of its own, as nothing else can be in front of the page from the cage.
+    protected async void Tip(string s, string press, Action then) {
+        if (tip != null) tip.Close(); var t = Look.Text(s); t.TextWrapping = TextWrapping.NoWrap; t.TextTrimming = TextTrimming.CharacterEllipsis; t.MaxWidth = 420; t.VerticalAlignment = VerticalAlignment.Center;
+        var w = new Window { Title = s, Owner = this, WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, AllowsTransparency = true, Background = System.Windows.Media.Brushes.Transparent, ShowInTaskbar = false, ShowActivated = false, SizeToContent = SizeToContent.WidthAndHeight, UseLayoutRounding = true, FontFamily = FontFamily, FontSize = 13 }; Look.Paint(w, ForegroundProperty, "Text");
+        var box = new Border { CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Padding = new Thickness(16, 7, 9, 7), Child = Look.Stack(true, 14, t, Look.Press(press, () => { w.Close(); Activate(); then(); }, "Small")) }; Look.Paint(box, Border.BackgroundProperty, "Card"); Look.Paint(box, Border.BorderBrushProperty, "Line"); w.Content = box;
+        w.Loaded += (o, e) => { var all = (FrameworkElement)Content; var from = PresentationSource.FromVisual(this); if (from == null) return; var at = from.CompositionTarget.TransformFromDevice.Transform(all.PointToScreen(new Point(all.ActualWidth / 2, all.ActualHeight))); w.Left = at.X - w.ActualWidth / 2; w.Top = at.Y - w.ActualHeight - 20; };
+        EventHandler moved = (o, e) => w.Close(); LocationChanged += moved; StateChanged += moved; w.Closed += (o, e) => { LocationChanged -= moved; StateChanged -= moved; if (tip == w) tip = null; }; tip = w; w.Show(); await Task.Delay(6000); if (tip == w) w.Close();
+    }
+    /// Where Claude has each of these; null for what it does not get to see from where it is.
+    protected Task<string[]> Where(IList<string> paths) {
+        var all = new TaskCompletionSource<string[]>(); var at = new string[paths.Count]; int left = paths.Count; if (!direct || left == 0) { all.SetResult(at); return all.Task; }
+        for (int i = 0; i < paths.Count; i++) { int k = i; long n = ++asks; asking[n] = p => { at[k] = p; if (--left == 0) all.TrySetResult(at); }; files.Say("where\t" + n + "\t" + Word(paths[i])); }
+        Task.Delay(20000).ContinueWith(t => all.TrySetResult(at)); return all.Task;
+    }
+    void Placed(Row d) { foreach (long n in d == null ? asking.Keys.ToArray() : new[] { J.Number(d, "where") }) { Action<string> then; if (!asking.TryGetValue(n, out then)) continue; asking.Remove(n); then(J.Get(d, "path") as string); } }
+    /// A folder you chose, and then where the cage has it. One that is somewhere else on this PC is asked about.
+    protected async void Give(string chosen, Action<string> then) {
+        if (!direct) { Connect(chosen, then); return; } string at = (await Where(new[] { chosen }))[0]; if (at != null) { then(at); return; } string path = Disk.Real(chosen) ?? chosen;
+        if (!Sure("Let Claude work in \u201c" + (Path.GetFileName(path.TrimEnd('\\')) == "" ? path : Path.GetFileName(path.TrimEnd('\\'))) + "\u201d?", path + "\n\nThis folder is not among the files Claude sees now. It then works in it like in the others: in the real files, without passwords and keys, and what it changes can be undone for 30 days. You can take it away again under My PC.", "Let Claude")) { then(null); return; }
+        placing = (p, why) => then(p); files.Say("place\t" + Word(path));
+    }
+    protected virtual void Connect(string chosen, Action<string> then) { Alert("Your files are not there yet", "Try again in a moment. If this stays, Show Log says why."); then(null); }
+    protected virtual void AddFolder() {
+        string f = Pick(direct ? "Choose the folder to open in Claude Code" : "Choose the folder Claude should work in"); if (f != null) Give(f, at => { if (at != null) Terminal(at); });
+    }
+    protected string Pick(string title) { modal++; try { return FolderDialog.Show(this, title, null); } finally { modal--; } }
+    protected void Folder(string n, string what, string x) {      // a button on the page about folder N
+        if (!projects.ContainsKey(n)) return; bool mine = n == Mine; Action<string, string> say = (c, y) => Keeper(n).Say(c + "\t" + Word(n) + (y == null ? "" : "\t" + Word(y))); string file = x == null ? "" : x.Split('/').Last();
+        if (what == "explorer") Alone.Explorer(new[] { J.Text(projects[n], "path") }, false);
+        else if (what == "code") { if (unlocked) Terminal(mine ? "/home/me" : "/workspace/Projects/" + n); else Shield(); }
+        else if (what == "place") { string f = Pick("Choose a folder Claude should work in as well"); if (f != null) Give(f, at => { if (at != null && !at.StartsWith("/workspace/")) page.Others(); }); }
+        else if (what == "unplace") { if (Sure("Take \u201c" + x + "\u201d away from Claude?", "The folder and what is in it stay exactly as they are.", "Take Away")) files.Say("unplace\t" + Word(x)); }
+        else if (what == "delete-yes") say("delete", "yes"); else if (what == "delete-no") say("delete", "no"); else if (what == "copy-again") say(what, null);
+        else if (what == "remove") { if (Sure("Disconnect \u201c" + n + "\u201d?", "Your folder stays exactly as it is. Claude\u2019s copy is set aside in the shared folder, under Disconnected Projects.", "Disconnect")) say(what, null); }
+        else if (what == "share") { if (Sure("Give Claude \u201c" + file + "\u201d?", "It was kept back because it may hold passwords or keys. Whatever is in it can end up in a conversation, and so leave your PC.", "Share")) say(what, x); }
+        else if (what == "apply") { if (Sure("Use Claude\u2019s version of \u201c" + file + "\u201d?", "Your PC or your editor may run what is in this file without asking. Look at it first if you are not sure. Your version is kept for undo.", "Use It")) say(what, x); }
+        else if (what == "undo-since") { if (Sure("Undo all of that?", "Every file goes back to how it was then" + (mine ? "" : ", in Claude\u2019s copy too") + ". What is there now is kept, so this can be undone as well.", "Undo")) say(what, x); }
+        else say(what, x);
+    }
+    protected async void ToggleFiles() {
+        bool on = AllFiles; if (!Sure(on ? "Take your files out of Claude\u2019s reach?" : "Let Claude work in all your files?", on ? "Claude then only sees the shared folder, and copies of folders you connect." : "Claude reads and changes your files where they are. It does not get to see what Windows and your apps keep about you, or files with passwords and keys. What it changes or deletes can be undone for 30 days.", on ? "Take Out" : "Let Claude")) return;
+        if (on) { files.Stop(); direct = false; } await Command.Run(profile, null, "pc", on ? "off" : "on"); if (!await ReadInfo()) return; if (unlocked && !aside) KeepFiles(); Switched();
+    }
+    protected virtual void Switched() { if (!AllFiles) { projects.Remove(Mine); if (papers != null) papers.Close(); } }
+    string AskFile { get { return Path.Combine(folder, "ask-where"); } }
+    protected bool AskWhere { get { return File.Exists(AskFile); } }
+    protected void ToggleAsk() { try { if (AskWhere) File.Delete(AskFile); else File.WriteAllText(AskFile, ""); } catch (IOException) { } }
 
     // ---------- the page ----------
     protected async void Open() {
@@ -337,12 +433,15 @@ class Cage : Window {
             if (d.GetFormats().Length > 0) System.Windows.Forms.Clipboard.SetDataObject(d, true, 5, 60);
         } catch (FormatException) { } catch (ArgumentException) { } catch (ExternalException) { }       // not a picture, or another program holds the clipboard
     }
-    /// Files copied in Explorer or dropped here: a copy goes into the shared folder, and is pasted from there.
+    /// Files copied in Explorer or dropped here. Those Claude can see anyway are used where they are; of others a copy goes into the shared folder, and is pasted from there.
     protected virtual async void SendFiles(List<string> files, bool paste) {
-        var plain = files.Where(File.Exists).ToList(); if (plain.Count == 0) { if (files.Count > 0) Alert("Folders cannot be pasted", Program.Native ? "To let Claude work in a folder, use File > Open Folder." : "Put the folder into My Files instead."); return; }
-        var r = await Command.Run(profile, null, new[] { "sync", "put" }.Concat(paste ? new string[0] : new[] { "--desktop" }).Concat(plain).ToArray());
-        var put = r.Value.Split('\n').Select(l => l.Trim()).Where(l => l.StartsWith("/workspace/")).ToArray(); if (put.Length < plain.Count) Alert("Not everything could be copied into the cage", string.Join("\n", r.Value.Split('\n').Where(l => !l.StartsWith("/workspace/"))));
-        if (put.Length > 0 && paste) bridge.Tell("paste", put);
+        var at = await Where(files); var there = at.Where(x => x != null).ToList(); var plain = files.Where((f, i) => at[i] == null && File.Exists(f)).ToList();
+        if (plain.Count + there.Count == 0) { if (files.Count > 0) Alert("Folders cannot be pasted", direct || Program.Native ? "To let Claude work in a folder, use " + (Program.Native ? "File" : "Desktop") + " > Open Folder." : "Put the folder into the shared folder instead."); return; }
+        if (plain.Count > 0) {
+            var r = await Command.Run(profile, null, new[] { "sync", "put" }.Concat(paste || direct ? new string[0] : new[] { "--desktop" }).Concat(plain).ToArray());
+            var put = r.Value.Split('\n').Select(l => l.Trim()).Where(l => l.StartsWith("/workspace/")).ToArray(); if (put.Length < plain.Count) Alert("Not everything could be copied into the cage", string.Join("\n", r.Value.Split('\n').Where(l => !l.StartsWith("/workspace/")))); there.AddRange(put);
+        }
+        if (there.Count > 0 && (paste || direct)) bridge.Tell("paste", there.ToArray());
     }
     /// "Download Files" in the panel at the side.
     void Save(CoreWebView2DownloadStartingEventArgs e) {
@@ -375,14 +474,15 @@ class Cage : Window {
 
     // ---------- menus ----------
     protected MenuItem Heads(string name) { var m = new MenuItem { Header = name }; menu.Items.Add(m); return m; }
-    /// `when`: which of them can be used now. Empty: always. "up": once it runs. "open": once it is unlocked.
+    /// `when`: which of them can be used now. Empty: always. "up": once it runs. "open": once it is unlocked. "files": and your files are in there.
     protected MenuItem Add(MenuItem m, string t, Action act, string when = "", string key = null, Func<bool> on = null) {
         var i = new MenuItem { Header = t, InputGestureText = key ?? "" }; i.Click += (s, e) => act(); m.Items.Add(i);
-        m.SubmenuOpened += (s, e) => { i.IsEnabled = when == "" || info.Count > 0 && !busy && (when != "open" || unlocked); if (on != null) i.IsChecked = on(); }; return i;
+        m.SubmenuOpened += (s, e) => { i.IsEnabled = when == "" || info.Count > 0 && !busy && (when == "up" || unlocked) && (when != "files" || AllFiles); if (on != null) i.IsChecked = on(); }; return i;
     }
     protected static void Gap(MenuItem m) { m.Items.Add(new Separator()); }
     protected virtual void Menus() {
-        var d = Heads("Desktop"); Add(d, "Claude Code in Terminal", () => Terminal(null), "open"); Add(d, "Show My Files in Explorer", Files, "up"); Gap(d);
+        var d = Heads("Desktop"); Add(d, "Claude Code in Terminal", () => Terminal(null), "open"); Add(d, "Open Folder in Claude Code\u2026", AddFolder, "files"); Gap(d);
+        Add(d, "What Claude Changed on My PC\u2026", () => ShowMine(false), "files"); Add(d, "Claude Works in All My Files", ToggleFiles, "up", null, () => AllFiles); Add(d, "Show Shared Folder in Explorer", Files, "up"); Gap(d);
         Add(d, "Safety Page", Shield, "up"); Add(d, "Check Again", () => Check(true), "up"); Add(d, "Microphone", ToggleMicrophone, "up", null, () => Info("microphone") == "true"); Add(d, "Native Windows Commands", Native, "up", null, () => Info("native") == "on"); Gap(d);
         Add(d, "Update Claude and Chrome", () => Output("Updating Claude and Chrome", "update"), "open"); Add(d, "Restart Desktop", () => Change("Restarting\u2026", "restart"), "up"); Add(d, "Stop Desktop", () => Change("Stopping\u2026", "stop"), "up"); Add(d, "Show Log", () => Output("Log", "logs"), "up"); Gap(d);
         Add(d, "Start When I Sign In", ToggleLogin, "up", null, () => Info("login") == "on"); Gap(d); Add(d, "Close Window (Desktop Keeps Running)", Close); Add(d, "Stop Desktop and Quit", () => Change("Stopping\u2026", "stop", true), "up");
@@ -395,7 +495,7 @@ class Cage : Window {
     protected void ToggleMicrophone() { if (Info("microphone") == "true") SetMicrophone(false); else { declined = false; if (Allowed()) SetMicrophone(true); } }
     protected async void ToggleLogin() { await Command.Run(profile, null, "login", Info("login") == "on" ? "off" : "on"); await ReadInfo(); }
     protected async void Change(string text, string what, bool quit = false) {
-        if (busy) return; busy = true; unlocked = resting = offline = false; State(); Unload(); gate.Stop(); bridge.Stop(); Reveal(false); Shut(); home.Working(text);
+        if (busy) return; busy = true; unlocked = resting = offline = direct = false; State(); Unload(); gate.Stop(); bridge.Stop(); files.Leave(); Reveal(false); Shut(); home.Working(text);
         var r = await Command.Run(profile, null, "stop"); busy = false; if (quit) { Leaving = true; Close(); } else if (r.Key != 0) Tell("That did not work", r.Value); else if (what == "stop") home.Say("Stopped", "Your files and logins are kept.", "Start", "start"); else Start();
     }
     const string NATIVE = "For work that needs Windows itself, such as .NET or .exe files. They run in a sandbox.\n\nThey can use:  the files in your shared folder, and the internet through your proxy only.\n\n"
@@ -418,11 +518,11 @@ class Cage : Window {
         Environment.SetEnvironmentVariable("CLAUDECAGE_REOPEN", Program.Native ? "native" : "desktop");      // see CloseWindows in Goldcage.cs
         Process.Start(new ProcessStartInfo(Path.Combine(root, "install.cmd")) { UseShellExecute = true, WorkingDirectory = root }); Leaving = true; Close();
     }
-    /// "Show My Files" when you right-click the icon in the taskbar.
+    /// "Show Shared Folder" when you right-click the icon in the taskbar.
     static void Jump() {
         var j = new System.Windows.Shell.JumpList();
         foreach (string d in Directory.GetDirectories(Path.Combine(Program.Dir, "..", "profiles"))) {
-            string n = Path.GetFileName(d); j.JumpItems.Add(new System.Windows.Shell.JumpTask { Title = "Show My Files" + (n == "default" ? "" : " (" + n + ")"), ApplicationPath = Assembly.GetExecutingAssembly().Location, Arguments = "--files " + n, IconResourcePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe") });
+            string n = Path.GetFileName(d); j.JumpItems.Add(new System.Windows.Shell.JumpTask { Title = "Show Shared Folder" + (n == "default" ? "" : " (" + n + ")"), ApplicationPath = Assembly.GetExecutingAssembly().Location, Arguments = "--files " + n, IconResourcePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe") });
         }
         System.Windows.Shell.JumpList.SetJumpList(Application.Current, j); j.Apply();
     }

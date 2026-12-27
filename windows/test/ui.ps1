@@ -1,7 +1,7 @@
 # Clicks through both apps against Fake.cs, with a picture at every step. Compiles them just as setup does.
 #   ui.ps1 -Out FOLDER
 param([string]$Out = "$env:TEMP\ui", [string]$Only = '')
-$ErrorActionPreference = 'Stop'; $script:bad = 0; $here = $PSScriptRoot; $src = "$here\..\app"; $app = "$env:TEMP\ui-app\app"; $env:FAKE = $D = "$env:TEMP\fake-cage"
+$ErrorActionPreference = 'Stop'; $script:bad = 0; $here = $PSScriptRoot; $src = "$here\..\app"; $app = "$env:TEMP\ui-app\app"; $env:FAKE = $D = "$env:TEMP\fake-cage"; $env:FILES_TEST = "$here\files_test.py"; $env:PYTHONUTF8 = '1'
 Remove-Item -Recurse -Force "$env:TEMP\ui-app", $D -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force $app, $Out, "$app\..\profiles\default", "$D\shared\Downloads", "$app\runtimes\win-x64\native", "$app\runtimes\win-arm64\native" | Out-Null
 $net = [Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory(); if ($net -notmatch 'v4\.0\.30319') { $net = "$env:windir\Microsoft.NET\Framework64\v4.0.30319\" }; $csc = "${net}csc.exe"
 
@@ -14,7 +14,7 @@ foreach ($x in @('Claude Cage', 'DESKTOP', 'cage.ico'), @('Claude Cage Native', 
   & $csc /nologo /optimize+ /target:winexe /codepage:65001 /platform:anycpu "/out:$app\$($x[0]).exe" "/define:$($x[1])" "/win32icon:$src\$($x[2])" "/win32manifest:$src\window.manifest" "/resource:$src\page.js,page.js" "/lib:${net}WPF" $refs "/r:$app\Microsoft.Web.WebView2.Core.dll" "/r:$app\Microsoft.Web.WebView2.Wpf.dll" $parts; if ($LASTEXITCODE) { throw "$($x[0]) does not compile" }
   Copy-Item "$src\window.config" "$app\$($x[0]).exe.config"
 }
-& $csc /nologo /optimize+ /codepage:65001 "/out:$app\goldcage.exe" "$here\Fake.cs" "$src\Sync.cs" "$src\Rules.cs" "$src\Photos.cs" "$src\Disk.cs"; if ($LASTEXITCODE) { throw 'The stand-in does not compile' }
+& $csc /nologo /optimize+ /codepage:65001 "/out:$app\goldcage.exe" "$here\Fake.cs" "$src\Sync.cs" "$src\Direct.cs" "$src\Rules.cs" "$src\Photos.cs" "$src\Disk.cs" "$src\Reach.cs"; if ($LASTEXITCODE) { throw 'The stand-in does not compile' }
 
 $server = @'
 import base64, http.server, os, sys, time
@@ -52,10 +52,13 @@ function Name($path) { Keys (($path -replace '[+^%~(){}\[\]]', '{$0}') + '{ENTER
 function Say($json) { [IO.File]::AppendAllText("$D\say", $json + "`n") }
 function State($s) { [IO.File]::WriteAllText("$D\state", $s) }
 function Heard($s) { (Test-Path "$D\heard") -and (Get-Content "$D\heard" -Raw) -match $s }
+function Inside($line) { [IO.File]::AppendAllText("$D\linux", $line + "`n") }      # what a program in the cage does: see files_test.py
+function Answered($s) { (Test-Path "$D\linux.out") -and (Get-Content "$D\linux.out" -Raw) -match $s }
+function Filter { [bool](Get-CimInstance Win32_Process -Filter "Name='goldcage.exe'" | Where-Object CommandLine -match ' pc serve') }
 function Calls($s) { @(Get-Content "$D\calls" | Where-Object { $_ -match $s }).Count }
 function Open($name) { $script:proc = Start-Process "$app\$name.exe" -PassThru; $null = Soon { $script:proc.Refresh(); $script:proc.MainWindowHandle -ne 0 } 30 }
 function Dark([int]$light) { Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize AppsUseLightTheme $light -Type DWord; Add-Type -Name S -Namespace U -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, string l, uint f, uint t, out IntPtr r);' -ErrorAction SilentlyContinue; $r = [IntPtr]::Zero; $null = [U.S]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [IntPtr]::Zero, 'ImmersiveColorSet', 2, 2000, [ref]$r); Start-Sleep 1 }
-$downloads = (New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path; Remove-Item "$downloads\report.pdf", "$downloads\from-chrome.zip" -ErrorAction SilentlyContinue
+$downloads = (New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path; Remove-Item "$downloads\report*.pdf", "$downloads\from-chrome.zip" -ErrorAction SilentlyContinue
 
 function NativeApp {
   Write-Host "`nClaude Cage Native"; $mine = "$env:USERPROFILE\work-folder"; Remove-Item -Recurse -Force $mine -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force "$mine\src", "$mine\.git" | Out-Null
@@ -87,18 +90,34 @@ function NativeApp {
   Keys 'q'; Ok 'typing reaches the page' (Soon { Shown 'q' } 4); Shot '09-typed'; Keys '{F11}'; Start-Sleep 1; Shot '09-full'; Keys '{F11}'; Start-Sleep 1; $n = 0; foreach ($i in 1..5) { Keys '^%1'; if (Soon { Shown 'Claude Cage is ready' } 5) { $n++ }; Keys '^%2'; if (Soon { -not (Shown 'Claude Cage is ready') } 5) { $n++ } }; Ok 'Ctrl+Alt+1 and 2, five times each' ($n -eq 10) "$n of 10"
   State 'closed offline||||'; Ok 'covered at once when the VPN goes' (Soon { Shown 'Paused' }); Shot '10-paused'; State 'open|203.0.113.7|AS20473 US|'; Ok 'goes on by itself' (Soon { -not (Shown 'Paused') }); Start-Sleep 1; Shot '11-back'
   Set-Content "$D\gate" 'leak' -NoNewline; State 'closed changed||||'; Ok 'another place: checked again, and locked' (Soon { Shown 'Something got out' }); Shot '12-locked'; Press 'Home'; Set-Content "$D\gate" 'open' -NoNewline; Press 'Check Again'; Press 'Claude'; Ok 'Claude, pressed during the check, opens after it' (Soon { Painted }); Shot '13-again'
+  MyPC
   $m = New-Object Threading.Mutex $false, 'Local\ClaudeCage-terminal-default'; Front; $null = $script:proc.CloseMainWindow(); Ok 'asks first when Claude Code is at work' (Soon { Shown 'still running in a terminal' }); Shot '17-quit'; Press 'Cancel'; $m.Dispose(); Start-Sleep 1; Ok 'and Cancel means it' (-not $script:proc.HasExited)
   $null = $script:proc.CloseMainWindow(); Ok 'quitting ends it' ($script:proc.WaitForExit(15000)); Ok 'and stops the cage' ((Get-Content "$D\calls" | Select-Object -Last 1) -match 'stop'); Ok 'and leaves nothing running' (Soon { -not (Get-Process goldcage -ErrorAction SilentlyContinue) })
+}
+function MyPC {      # Claude in the real files
+  Write-Host "`nAll your files"; $far = 'C:\other-place'; Remove-Item -Recurse -Force $far -ErrorAction SilentlyContinue; New-Item -ItemType Directory $far | Out-Null; Set-Content "$far\far.txt" 'far'
+  Menu 'File' 'Claude Works in All My Files'; Ok 'all your files: asks first' (Soon { Shown 'Let Claude work in all your files' }); Shot '14-all'; Press 'Let Claude'; Ok 'then they are there' (Soon { Filter }); Ok 'and it is remembered' ((Calls '(^| )pc on$') -eq 1)
+  Press 'My PC'; Ok 'a page for your files' (Soon { Shown 'Claude works in your real files' }); Shot '14-mypc'; Inside "write`twork-folder/src/main.py`tprint(`"direct`")"; Ok 'Claude writes straight into them' (Soon { (Get-Content "$mine\src\main.py") -match 'direct' }); Ok 'and it is on the page' (Soon { Shown 'main.py' }); Start-Sleep 1; Shot '14-changed'
+  Press 'Undo'; Ok 'undo' (Soon { (Get-Content "$mine\src\main.py") -match 'one' }); Start-Sleep 1; Shot '14-undone'
+  Press 'Claude'; Start-Sleep 1; Inside "read`twork-folder/.env"; Ok 'a file with passwords is kept back' (Soon { Answered 'refused 13' }); Ok 'and you are told' (Soon { Shown 'kept from Claude' }); Shot '14-kept'; Press 'Decide'; Ok 'on the page for it' (Soon { Shown '.env' }); Start-Sleep 1; Shot '14-decide'
+  Press 'Claude'; Start-Sleep 1; Say '{"dialog":5,"kind":"open","title":"Open","folder":true,"many":false,"kinds":[],"names":[],"at":""}'; $null = Soon { Dialog }; Start-Sleep 1; Name $mine; if (Dialog) { Keys '{ENTER}' }; Ok 'a folder is used where it is, without a question' (Soon { Heard '/home/me/work-folder' })
+  Say '{"dialog":6,"kind":"save","title":"Save","folder":false,"many":false,"kinds":[],"names":["report.pdf"],"at":""}'; Ok 'a download goes to Downloads without asking, beside the older one' ((Soon { Heard '/home/me/Downloads/report \(1\)\.pdf' }) -and -not (Dialog))
+  Inside "write`tDownloads/report (1).pdf`t%PDF"; Ok 'and is there' (Soon { (Get-Item "$downloads\report (1).pdf").Length -gt 3 }); Ok 'and the window says so' (Soon { Shown 'is in your Downloads folder' }); Shot '14-saved'; $z = Get-Content "$downloads\report (1).pdf" -Stream Zone.Identifier -ErrorAction SilentlyContinue; Ok 'marked as downloaded too' ("$z" -match 'ZoneId=3')
+  Menu 'File' 'Ask Where to Save'; Say '{"dialog":7,"kind":"save","title":"Save","folder":false,"many":false,"kinds":[],"names":["other.pdf"],"at":""}'; Ok 'or asks, if you like that better' (Soon { Dialog }); Start-Sleep 1; Name "$far\chosen.pdf"; Ok 'a place Claude does not see: over the shared folder' (Soon { Heard '/workspace/[^"]*chosen\.pdf' }); Menu 'File' 'Ask Where to Save'
+  Press 'My PC'; Press 'Other Folders'; Start-Sleep 1; Shot '15-others'; Press 'Add a Folder'; $null = Soon { Dialog }; Start-Sleep 1; Name $far; if (Dialog) { Keys '{ENTER}' }; Ok 'a folder on this PC outside of yours: asks first' (Soon { Shown 'Let Claude work in' }); Shot '15-place'; Press 'Let Claude'; Ok 'then it is there' (Soon { Shown $far }); Shot '15-placed'
+  Inside "read`tother-place/far.txt"; Ok 'and Claude can read it' (Soon { Answered 'far\.txt: far' }); Press 'Take Away'; $null = Soon { Shown 'away from Claude' }; Press 'Take Away'; Ok 'and take it away again' (Soon { -not (Shown $far) }); Inside "read`tother-place/far.txt"; Ok 'which means it' (Soon { Answered 'far\.txt: refused 2' }); Ok 'the folder itself stays' (Test-Path "$far\far.txt")
+  Remove-Item "$downloads\report (1).pdf"; Press 'Claude'
 }
 function DesktopApp {
   Write-Host "`nClaude Cage"; Set-Content "$D\gate" 'open' -NoNewline; Set-Content "$D\heard" ''; foreach ($slow in 0, 1, 2) { Set-Content "$D\slow" "$slow" -NoNewline; Open 'Claude Cage'; $null = Soon { Shown 'Claude Cage is ready' } 40; Press 'Open Desktop'; $t = [Diagnostics.Stopwatch]::StartNew(); Ok "the desktop can be seen when its page takes $slow s" (Soon { Front; Painted } 15); "        after $($t.ElapsedMilliseconds) ms"; $null = $script:proc.CloseMainWindow(); $null = $script:proc.WaitForExit(9000) }
   Set-Content "$D\slow" '5' -NoNewline; Open 'Claude Cage'; $desk = $script:proc; Ok 'ready page' (Soon { Shown 'Claude Cage is ready' } 40)
   Press 'Open Desktop'; Remove-Item "$D\slow"; Ok 'it says that it is opening' (Soon { Shown 'Opening' } 3); Ok 'and shows the page as soon as it is there' (Soon { Front; Painted } 15); Shot '20-slow'; Menu 'Desktop' 'Safety Page'; Ok 'and the first page again' (Soon { Shown 'Claude Cage is ready' }); Shot '20-desktop-ready'
   Ok 'folders are looked after here too' (Soon { Get-CimInstance Win32_Process -Filter "Name='goldcage.exe'" | Where-Object CommandLine -match 'sync serve' })
+  if (-not (Filter)) { Menu 'Desktop' 'Claude Works in All My Files'; Press 'Let Claude' }; Ok 'your files are there too' (Soon { Filter }); Menu 'Desktop' 'What Claude Changed'; Ok 'with their page' (Soon { Shown 'Claude works in your real files' }); Shot '20-mypc'; Keys '%{F4}'
   Press 'Open Desktop'; Ok 'the desktop can be seen' (Soon { Painted }); Shot '21-desktop'; Menu 'Desktop'; Shot '21-menu'; Keys '{ESC}'; Keys '{ESC}'; Menu 'Desktop' 'Safety Page'; Ok 'back to the page' (Soon { Shown 'Claude Cage is ready' }); Set-Content "$D\gate" 'own' -NoNewline; Menu 'Desktop' 'Check Again'; Ok 'locked again' (Soon { Shown 'Websites would see your own' }); Shot '22-desktop-locked'
   Set-Content "$D\gate" 'open' -NoNewline; State 'open|203.0.113.7|AS20473 US|'; Ok 'opened in a terminal: seen here too' (Soon { Shown 'Claude Cage is ready' }); Set-Content "$D\gate" 'own' -NoNewline; Menu 'Desktop' 'Check Again'; Ok 'and locked once more' (Soon { Shown 'Websites would see your own' })
   Press 'But That Is My VPN'; Ok 'a wrong no can be put right' (Soon { Shown 'Claude Cage is ready' })
-  Open 'Claude Cage Native'; $alone = $script:proc; Ok 'one app at a time: Native has it now' (Soon { Shown 'Claude Cage is ready' } 40); Ok 'with your folders' (Soon { Button 'work-folder' }); $script:proc = $desk; Ok 'the desktop steps aside' (Soon { Shown 'Open in Claude Cage Native' }); Front; Shot '23-both'
+  Open 'Claude Cage Native'; $alone = $script:proc; Ok 'one app at a time: Native has it now' (Soon { Shown 'Claude Cage is ready' } 40); Ok 'with your folders' (Soon { Button 'work-folder' }); Ok 'and your files' (Soon { (Filter) -and (Button 'My PC') }); $script:proc = $desk; Ok 'the desktop steps aside' (Soon { Shown 'Open in Claude Cage Native' }); Front; Shot '23-both'
   Press 'Show It Here'; Ok 'and takes it back' (Soon { Shown 'Claude Cage is ready' }); $script:proc = $alone; Ok 'then Native steps aside' (Soon { Shown 'Open in Claude Cage' })
   $n = Calls ' stop$'; $null = $alone.CloseMainWindow(); Ok 'Native quits' ($alone.WaitForExit(15000)); Ok 'without stopping the cage under the other' ((Calls ' stop$') -eq $n); Ok 'which looks after your folders again' (Soon { Get-CimInstance Win32_Process -Filter "Name='goldcage.exe'" | Where-Object CommandLine -match 'sync serve' })
   $again = Start-Process "$app\Claude Cage.exe" -PassThru; Ok 'a second start only shows the first' ($again.WaitForExit(10000)); $script:proc = $desk; $null = $desk.CloseMainWindow(); Ok 'closing ends it' ($desk.WaitForExit(15000)); Ok 'and leaves the desktop running' ((Calls ' stop$') -eq $n)

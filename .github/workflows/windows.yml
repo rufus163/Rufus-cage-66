@@ -3,7 +3,7 @@ name: Windows
 on:
   workflow_dispatch:
   push:
-    paths: [ 'windows/**', 'macos/gateway/**', 'macos/desktop/**', 'macos/compose*.yaml', '.github/workflows/windows.yml' ]
+    paths: [ 'windows/**', 'macos/gateway/**', 'macos/desktop/**', 'macos/compose*.yaml', '.github/workflows/windows.yml', '!**.md' ]
 concurrency: { group: 'windows-${{ github.ref }}', cancel-in-progress: true }
 permissions: { contents: read }
 
@@ -44,19 +44,20 @@ jobs:
         if: always()
         run: Get-ChildItem "$env:RUNNER_TEMP\out\*.jpg" -ErrorAction SilentlyContinue | ForEach-Object { "PICTURE $($_.Name) " + [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)) }; exit 0
 
-  apps:      # the two windows, against a stand-in for the cage, and what keeps your folders and Claude's copies the same
+  apps:      # the two windows, against a stand-in for the cage, and what lets Claude into your files
     runs-on: windows-2025
     timeout-minutes: 20
     defaults: { run: { shell: powershell } }
     steps:
       - uses: actions/checkout@v5
-      - name: Folders
+      - name: Your files
         run: |
           $csc = "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe"; $s = 'windows\app'; New-Item -ItemType Directory C:\t | Out-Null
           $parts = [regex]::Matches((Get-Content windows\install.cmd -Raw), '%S%\\(\w+\.cs)') | ForEach-Object { "$s\$($_.Groups[1].Value)" }
           & $csc /nologo /optimize+ /codepage:65001 /platform:anycpu /out:C:\t\goldcage.exe /win32icon:$s\cage.ico /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Management.dll $parts; if ($LASTEXITCODE) { exit 1 }
           $env:PYTHONUTF8 = '1'; $env:GOLDCAGE_ALLOW_ADMIN = '1'; C:\t\goldcage.exe help | Select-Object -First 3
           $j = @(@('cases'), @('fuzz', '60', '11'), @('fuzz', '60', '12')) | ForEach-Object { $n = $_ -join '-'; Start-Process python -ArgumentList (@('windows\test\sync_test.py', 'C:\t\goldcage.exe') + $_) -PassThru -NoNewWindow -RedirectStandardOutput "C:\t\$n.txt" -RedirectStandardError "C:\t\$n.err" }
+          $j += Start-Process python -ArgumentList 'windows\test\files_test.py', 'C:\t\goldcage.exe' -PassThru -NoNewWindow -RedirectStandardOutput C:\t\files.txt -RedirectStandardError C:\t\files.err
           $j | ForEach-Object { $null = $_.Handle }; $j | Wait-Process; Get-Content C:\t\*.txt, C:\t\*.err; if ($j | Where-Object ExitCode -ne 0) { exit 1 }
       - name: Windows
         if: always()

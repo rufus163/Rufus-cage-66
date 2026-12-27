@@ -1,4 +1,4 @@
-// Stands in for goldcage.exe when the windows are tested: no containers, only what the apps would hear. The folder layer is real.
+// Stands in for goldcage.exe when the windows are tested: no containers, only what the apps would hear. The layer for folders and the filter for your files are real.
 //   gate   what the check finds: open, ask, own, offline or leak      state   what the gateway says afterwards
 //   say    lines from inside the cage, for the bridge                 heard   what the app told the bridge
 using System;
@@ -21,11 +21,13 @@ static class Fake {
         to = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)); var a = args.ToList(); string shared = P("shared"); Directory.CreateDirectory(Path.Combine(shared, "Downloads")); if (!File.Exists(P("gate"))) File.WriteAllText(P("gate"), "ask");
         while (a.Count > 0 && a[0].StartsWith("-")) a.RemoveRange(0, a[0] == "-y" ? 1 : 2); Put("calls", string.Join(" ", args)); string c = a.FirstOrDefault() ?? "", x = a.Count > 1 ? a[1] : "";
         Func<int> folders = () => Directory.Exists(P("sync")) ? Directory.GetDirectories(P("sync")).Length : 0;
-        if (c == "app-info") { Say("port=3900\npassword=x\nscale=1\nfolder=" + shared + "\nnative=off\nlogin=off\nmicrophone=false\nwayland=true\nsync=" + folders()); return 0; }
+        if (c == "app-info") { Say("port=3900\npassword=x\nscale=1\nfolder=" + shared + "\nnative=off\nlogin=off\nmicrophone=false\nwayland=true\nfiles=" + (Get("files") == "on" ? "on" : "off") + "\nsync=" + folders()); return 0; }
         if (c == "start") { Say("Starting"); Thread.Sleep(400); Say("Running."); return 0; }
         if (c == "stop") { Thread.Sleep(400); return 0; }
         if (c == "update") { Say("Updated."); return 0; }
         if (c == "vpn") { File.WriteAllText(P("gate"), x == "yes" ? "open" : "own"); return 0; }
+        if (c == "pc" && x != "serve") { File.WriteAllText(P("files"), x); return 0; }
+        if (c == "pc") return Direct.Run(P("pc"), Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), 1000, 1000, true, new System.Diagnostics.ProcessStartInfo("python.exe", "\"" + Environment.GetEnvironmentVariable("FILES_TEST") + "\" --cage \"" + P("linux") + "\""), P("pc.log"));      // Linux is played by files_test.py
         if (c == "sync") return Layer.Run(new[] { P("sync"), shared }.Concat(a.Skip(1)).ToArray());
         if (c == "bridge") {
             Put("heard", "began " + x); long at = File.Exists(P("say")) ? new FileInfo(P("say")).Length : 0;

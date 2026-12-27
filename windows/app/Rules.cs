@@ -1,4 +1,4 @@
-// What the layer (Sync.cs) treats differently from an ordinary file. The same rules as ../../macos/app/rules.h, plus what is
+// What the two layers (Direct.cs, Sync.cs) treat differently from an ordinary file. The same rules as ../../macos/app/rules.h, plus what is
 // special about Windows. Names are compared without regard to capitals.
 using System;
 using System.Collections.Generic;
@@ -30,6 +30,7 @@ static class Rules {
         devices = Set("CON PRN AUX NUL CONIN$ CONOUT$ COM0 COM1 COM2 COM3 COM4 COM5 COM6 COM7 COM8 COM9 LPT0 LPT1 LPT2 LPT3 LPT4 LPT5 LPT6 LPT7 LPT8 LPT9");
     static readonly string[]
         keyEnds = ".pem .key .p12 .pfx .jks .keystore .kdbx .kdb .ppk .p8 .mobileprovision .provisionprofile .keychain .keychain-db .tfstate .tfstate.backup .tfvars .ovpn .agekey .gpg .rdp .publishsettings".Split(' '),
+        mail = ".pst .ost .nst .olm".Split(' '),
         idStarts = "id_rsa id_dsa id_ecdsa id_ed25519".Split(' '),
         runDirs = ".vscode/ .idea/ .husky/ .githooks/ .claude/hooks/ .claude/settings".Split(' '), runEnds = ".code-workspace .suo".Split(' '),
         // Explorer looks up the icon or the target of these as soon as it shows the folder, on another computer if they say so
@@ -56,9 +57,19 @@ static class Rules {
         if (n.Equals(".env", StringComparison.OrdinalIgnoreCase) || Starts(n, ".env.") || Ends(n, ".env")) { why = "settings with passwords and keys"; return Rule.Secret; }
         if (dir ? keyDirs.Contains(n) : keys.Contains(n) || idStarts.Any(x => Starts(n, x))) { why = "usually holds passwords or keys"; return Rule.Secret; }
         if (!dir && keyEnds.Any(e => Ends(n, e))) { why = "a key, certificate or password file"; return Rule.Secret; }
+        if (!dir && mail.Any(e => Ends(n, e))) { why = "Outlook’s mail, calendar and contacts"; return Rule.Secret; }
         if (past.Contains(n)) { why = "a history of commands you typed"; return Rule.Secret; }
         if (!dir && (runs.Contains(n) || runEnds.Any(e => Ends(n, e)) || runDirs.Any(d => Starts(rel, d) || rel.IndexOf("/" + d, StringComparison.OrdinalIgnoreCase) >= 0))) { why = "your PC or your editor could run this by itself"; return Rule.Runs; }
         return Rule.Plain;
+    }
+    static readonly string[] startDirs = "WindowsPowerShell PowerShell AutoHotkey".Split(' '), startFiles = ".Rprofile .Renviron AutoHotkey.ahk MATLAB/startup.m".Split(' '), beside = ".dll .ocx .cpl .manifest .exe.config .local .pth".Split(' ');
+    /// The same, in the folders Windows gives you. REL starts there: Documents/PowerShell/profile.ps1
+    public static bool Starts(string rel, bool dir, out string why) {
+        why = null; int i = rel.IndexOf('/'); string top = i < 0 ? rel : rel.Substring(0, i), rest = i < 0 ? "" : rel.Substring(i + 1);
+        if (rest == "" || dir) return false; if (top.Equals("Documents", StringComparison.OrdinalIgnoreCase)) {
+            if (startDirs.Any(d => Starts(rest, d + "/")) || startFiles.Any(f => rest.Equals(f, StringComparison.OrdinalIgnoreCase)) || Starts(rest, "Visual Studio ") && rest.IndexOf("/Visualizers", StringComparison.OrdinalIgnoreCase) > 0) { why = "a program on your PC runs this by itself when it starts"; return true; }
+        } else if ((top.Equals("Downloads", StringComparison.OrdinalIgnoreCase) || top.Equals("Desktop", StringComparison.OrdinalIgnoreCase)) && beside.Any(e => Ends(rest, e))) { why = "a program you start from the same folder could load this"; return true; }
+        return false;
     }
     /// A change somewhere below a folder that is not looked at anyway.
     public static bool OnPath(string rel) { return rel.Split('\\', '/').Any(x => apart.Contains(x) || x.Equals(".git", StringComparison.OrdinalIgnoreCase)); }
@@ -109,10 +120,10 @@ static class Rules {
     static readonly string[] named = "api_key apikey api-key secret token passwd password access_key accesskey private_key auth_key".Split(' ');
     const string InSecret = "+/_-=.~";
 
-    /// What kind of secret is in there, or null.
-    public static string Secret(byte[] b, int end) {
+    /// What kind of secret is in there, or null. `certain`: only what is a key beyond doubt, not what looks like one.
+    public static string Secret(byte[] b, int end, bool certain = false) {
         for (int s = 0; s < end; s++) {
-            int c = b[s]; if (!first[c]) continue;
+            int c = b[s]; if (!first[c] || certain && (c == ':' || c == '=')) continue;
             int left = end - s;
             if (c == '-') {
                 if (!At(b, s, end, begin)) continue;

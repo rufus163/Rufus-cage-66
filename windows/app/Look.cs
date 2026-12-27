@@ -48,7 +48,7 @@ static class Look {
     static readonly FontFamily icons = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
     static readonly Dictionary<string, string> glyphs = new Dictionary<string, string> {
         { "home", "\uE80F" }, { "terminal", "\uE756" }, { "globe", "\uE774" }, { "folder", "\uE8B7" }, { "add", "\uE710" }, { "newfolder", "\uE8F4" }, { "warning", "\uE7BA" }, { "close", "\uE8BB" }, { "window", "\uE737" }, { "desktop", "\uE7F4" },
-        { "down", "\uE70D" }, { "up", "\uE70E" }, { "ok", "\uE73E" }, { "bad", "\uE711" }, { "info", "\uE946" }, { "lock", "\uE72E" }, { "unlock", "\uE785" }, { "question", "\uE9CE" }, { "edit", "\uE70F" }, { "delete", "\uE74D" }, { "none", "" } };
+        { "down", "\uE70D" }, { "up", "\uE70E" }, { "ok", "\uE73E" }, { "bad", "\uE711" }, { "info", "\uE946" }, { "lock", "\uE72E" }, { "unlock", "\uE785" }, { "question", "\uE9CE" }, { "edit", "\uE70F" }, { "delete", "\uE74D" }, { "pc", "\uE977" }, { "none", "" } };
     /// A small picture, in the colour of the words next to it unless another one is given.
     public static FrameworkElement Icon(string name, double size, string colour = null) {
         if (name == "sparkle") {

@@ -1,4 +1,4 @@
-// Photos say where they were taken. A copy that goes into the cage as a single file does not: the place is taken out of it, in
+// Photos say where they were taken. In the cage they do not: the place is taken out of what goes in there, in
 // the camera's own notes (EXIF) and in the ones editing programs add (XMP). The picture itself is not touched.
 using System;
 using System.IO;
@@ -6,6 +6,8 @@ using System.Linq;
 using System.Text;
 
 static class Photos {
+    public static bool Named(string file) { return kinds.Contains(Path.GetExtension(file.Substring(file.LastIndexOf('/') + 1)).ToLowerInvariant()); }
+    public static bool Looks(byte[] b, int n) { Func<int, string, bool> at = (i, s) => { for (int k = 0; k < s.Length; k++) if (b[i + k] != s[k]) return false; return true; }; return n > 12 && (at(0, "\u00ff\u00d8\u00ff") || at(4, "ftyp") || at(0, "\u0089PNG") || at(0, "II*\0") || at(0, "MM\0*") || at(8, "WEBP")); }
     static readonly string[] kinds = { ".jpg", ".jpeg", ".jpe", ".png", ".heic", ".heif", ".hif", ".avif", ".webp", ".tif", ".tiff", ".dng", ".cr2", ".cr3", ".nef", ".arw", ".orf", ".rw2", ".raf", ".jxl" };
     /// Where to copy a file from: itself, or for a photo with a place in it a cleaned copy, which `done` deletes.
     public static string Clean(string file, out Action done) {

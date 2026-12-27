@@ -5,6 +5,7 @@
     engine env NAME          stdin becomes the settings of a profile
     engine compose NAME ...  Docker Compose for a profile
     engine docker ...        plain Docker
+    engine files BOX         the Linux end of ../app/Direct.cs: your files in a running cage, over stdin and stdout
 
 `boot` puts Docker in a network of its own that has no network card: not a blocked one, none. The only things that lead
 out are the ports it listens on for goldcage.exe, which carries each connection over the pipe and decides on the Windows
@@ -307,6 +308,32 @@ def settings(name):
         return dict(line.rstrip("\n").split("=", 1) for line in f if "=" in line)
 
 
+def give_files(box):
+    """Becomes macos/desktop/macfiles/mac-files.c, which mounts the folder and then drops every right. Without Docker in between: that
+    would make each question to Windows several times slower. It comes out of the image, never out of a cage somebody was in."""
+    join()
+
+    def docker(*words):
+        return subprocess.run(["docker", *words], env=ENV, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    pid, _, image = docker("inspect", "-f", "{{.State.Pid}} {{.Image}}", box).stdout.strip().partition(" ")
+    if not image or pid == "0":
+        sys.exit("The cage is not running.")
+    own = f"{HERE}/mac-files-{image[-16:]}"
+    if not os.path.exists(own):
+        made, new = docker("create", "--network", "none", image, "true").stdout.strip(), f"{own}.{os.getpid()}"
+        done = docker("cp", f"{made}:/usr/local/lib/cage/mac-files", new)
+        docker("rm", made)
+        if done.returncode:
+            sys.exit(done.stderr.strip())
+        for old in os.listdir(HERE):
+            if old.startswith("mac-files-") and f"{HERE}/{old}" != new:
+                os.unlink(f"{HERE}/{old}")
+        os.chmod(new, 0o700)
+        os.replace(new, own)
+    os.unshare(os.CLONE_NEWNET)                                # it needs no way to anywhere
+    os.execve(own, [own, pid], {})
+
+
 def main():
     what, args = (sys.argv[1] if len(sys.argv) > 1 else ""), sys.argv[2:]
     if what == "do":                                           # how goldcage.exe calls all of these, see Engine.Inside
@@ -320,6 +347,8 @@ def main():
     elif what == "docker":
         join()
         os.execvpe("docker", ["docker", *args], ENV)
+    elif what == "files":
+        give_files(args[0])
     elif what == "compose":
         join()
         name, conf = args[0], settings(args[0])

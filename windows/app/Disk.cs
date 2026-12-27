@@ -1,4 +1,4 @@
-// Files for the layer (Sync.cs), one folder at a time and never through a link. A name is always opened relative to a folder
+// Files for the two layers (Direct.cs, Sync.cs), never through a link. A name is always opened relative to a folder
 // that is open already, and what is a link (a symbolic link, a junction, one of WSL's) is opened as itself, so nothing the cage
 // puts in its copy can lead anywhere else.
 using System;
@@ -22,7 +22,7 @@ sealed class Dir : IDisposable {
     public void Dispose() { Handle.Dispose(); }
 }
 
-static class Disk {
+static partial class Disk {
     // ---------- what Windows offers for this ----------
     [StructLayout(LayoutKind.Sequential)] struct Words { public ushort Length, Room; public IntPtr Text; }
     [StructLayout(LayoutKind.Sequential)] struct Where { public int Size; public IntPtr Root, Name; public uint Flags; public IntPtr Security, Quality; }
@@ -50,15 +50,17 @@ static class Disk {
         if (name == "" || name == "." || name == ".." || name.IndexOfAny(new[] { '\\', '/', ':', '\0' }) >= 0) return null;       // one name, nothing else
         return Raw(at, name, access, disposition, options, share);
     }
-    static SafeFileHandle Raw(Dir at, string name, uint access, uint disposition, uint options, uint share = ALL) {
-        IntPtr text = Marshal.StringToHGlobalUni(name), words = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(Words)));
+    static SafeFileHandle Raw(Dir at, string name, uint access, uint disposition, uint options, uint share = ALL) { int r; return Raw(at.Handle, name, access, disposition, options, share, 0x40, out r); }
+    static readonly int wordsSize = Marshal.SizeOf(typeof(Words)), whereSize = Marshal.SizeOf(typeof(Where));
+    static SafeFileHandle Raw(SafeFileHandle at, string name, uint access, uint disposition, uint options, uint share, uint flags, out int r) {      // r: what Windows says
+        IntPtr words = Marshal.AllocHGlobal(wordsSize + name.Length * 2 + 2); bool held = false;
         try {
+            IntPtr text = new IntPtr(words.ToInt64() + wordsSize); Marshal.Copy(name.ToCharArray(), 0, text, name.Length); Marshal.WriteInt16(text, name.Length * 2, 0); at.DangerousAddRef(ref held);
             Marshal.StructureToPtr(new Words { Length = (ushort)(name.Length * 2), Room = (ushort)(name.Length * 2 + 2), Text = text }, words, false);
-            var where = new Where { Size = Marshal.SizeOf(typeof(Where)), Root = at.Handle.DangerousGetHandle(), Name = words, Flags = 0x40 };
-            SafeFileHandle h; Status s; int r = NtCreateFile(out h, access | SYNC, ref where, out s, IntPtr.Zero, 0x80, share, disposition, options | WAIT, IntPtr.Zero, 0);
-            GC.KeepAlive(at); if (r >= 0) return h;
+            var where = new Where { Size = whereSize, Root = at.DangerousGetHandle(), Name = words, Flags = flags };
+            SafeFileHandle h; Status s; r = NtCreateFile(out h, access | SYNC, ref where, out s, IntPtr.Zero, 0x80, share, disposition, options | WAIT, IntPtr.Zero, 0); if (r >= 0) return h;
             if (h != null) h.SetHandleAsInvalid(); return null;
-        } finally { Marshal.FreeHGlobal(words); Marshal.FreeHGlobal(text); }
+        } finally { if (held) at.DangerousRelease(); Marshal.FreeHGlobal(words); }
     }
     /// Which marks on a file mean "look somewhere else": those with the name-surrogate bit, and WSL's links, pipes and devices.
     /// Others, such as OneDrive's and compression, belong to ordinary files.

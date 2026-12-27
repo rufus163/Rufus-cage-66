@@ -54,8 +54,8 @@ class Layer {
     static long L(string s) { long n; return long.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out n) ? n : 0; }
 
     // ---------- words in our own files: tab, newline and % are written as %XX ----------
-    static string Enc(string s) { return string.Concat(s.Select(c => c == '%' || c < 32 ? "%" + ((int)c).ToString("X2") : c.ToString())); }
-    static string Dec(string s) {
+    public static string Enc(string s) { return string.Concat(s.Select(c => c == '%' || c < 32 ? "%" + ((int)c).ToString("X2") : c.ToString())); }
+    public static string Dec(string s) {
         var o = new StringBuilder(); int v; for (int i = 0; i < s.Length; i++) if (s[i] == '%' && i + 2 < s.Length && int.TryParse(s.Substring(i + 1, 2), NumberStyles.HexNumber, null, out v)) { o.Append((char)v); i += 2; } else o.Append(s[i]);
         return o.ToString();
     }

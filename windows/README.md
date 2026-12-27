@@ -30,7 +30,7 @@ It asks you to confirm your VPN's port. If your PC has no WSL 2 yet, which is Wi
 
 Nothing else needs an administrator, except the [native commands](#native-commands-off-until-you-turn-them-on) if you turn them on. Everything is in `%LOCALAPPDATA%\ClaudeCage`. The apps and the command are compiled on your PC from the source in [`app`](app), by the C# compiler that is part of Windows.
 
-**For a newer version**, download the ZIP again and run its `install.cmd`. Your files, logins and apps stay.
+**For a newer version**, download the ZIP again and run its `install.cmd`. Your files, logins and apps stay. An app that is open closes meanwhile and comes back at the end. Later you can also choose **Help > Install Update...** in either app.
 
 ## Use
 
@@ -148,7 +148,7 @@ The cage already uses the real processor, so for speed you do not need these. Th
 
 - **"Locked" although the VPN is on:** the top line of the list says what did not pass. With an app that has "rule" and "global" modes, choose global. You said No to your own VPN by mistake? **But That Is My VPN** puts it right.
 - **No internet inside:** `claudecage status` says whether the proxy answers and whether the cage is locked. Changed ports? `claudecage config PROXY 7890`.
-- **Does not start:** `claudecage logs`. If the engine itself will not start, its log is `%LOCALAPPDATA%\ClaudeCage\engine.log`.
+- **Does not start:** `claudecage logs`. If the engine itself will not start, its log is `%LOCALAPPDATA%\ClaudeCage\engine.log`; what went wrong in the apps' windows is in `window.log` there.
 - **"Windows has to restart":** choose Restart. Shut down often only hibernates Windows, which is not enough. Then turn on your VPN and run `claudecage setup`, if it has not started by itself.
 - **"Not allowed to run virtual machines":** turn on virtualization (Intel VT-x, or AMD-V / SVM) in the PC's BIOS or UEFI settings.
 - **A web app in the desktop needs something on your PC**, such as a local model on port 11434: `claudecage config HOST_PORTS 11434`. That opens only this port.
