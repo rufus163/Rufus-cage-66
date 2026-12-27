@@ -31,7 +31,7 @@ goto() { sleep 0.6; key g "command down, shift down"; sleep 0.9; ui "keystroke \
 
 native() {
 echo ask > $D/gate; rm -f ~/Downloads/report.pdf ~/Downloads/from-chrome.zip
-mine=~/work-folder; mkdir -p $mine/src; echo 'print("one")' > $mine/src/main.py; echo 'SECRET=1' > $mine/.env; echo '# notes' > $mine/README.md; git -C $mine init -q
+mine=~/work-folder; mkdir -p $mine/src; echo 'print("one")' > $mine/src/main.py; echo 'SECRET=1' > $mine/.env; echo "# notes, in $HOME/x" > $mine/README.md; git -C $mine init -q
 open "$apps/Claude Cage Native.app"
 ok "asks whether this is your VPN" 'soon "shown \"Is this your VPN\""'; shot 01-ask
 press "Yes, That Is My VPN"; ok "ready after a yes" 'soon "shown \"Claude Cage is ready\""'; shot 02-ready; ok "the yes was saved" "grep -q '^vpn yes AS20473 US' $D/calls"
@@ -48,7 +48,7 @@ ok "Claude gets its own copy of the folder" 'soon "heard Projects..work-folder"'
 ok "but no passwords, and no .git" "[ -f $c/src/main.py ] && [ ! -e $c/.env ] && [ ! -e $c/.git ]"
 echo 'print("two")' > $c/src/main.py; echo new > $c/added.txt; mkdir -p $c/.vscode; echo '{}' > $c/.vscode/tasks.json
 ok "what Claude changes arrives in yours" "soon 'grep -q two $mine/src/main.py && [ -f $mine/added.txt ]'"; ok "but nothing that runs by itself" "[ ! -e $mine/.vscode/tasks.json ]"
-side work-folder; shot 07-folder 1.5; ui 'click radio button 2 of radio group 1 of splitter group 1 of window 1' | grep -i error; shot 08-kept; ui 'click radio button 1 of radio group 1 of splitter group 1 of window 1' | grep -i error
+side work-folder; shot 07-folder 1.5; ok "says which file names you" 'soon "shown \"Your account name is written in README.md\""'; ui 'click radio button 2 of radio group 1 of splitter group 1 of window 1' | grep -i error; shot 08-kept; ui 'click radio button 1 of radio group 1 of splitter group 1 of window 1' | grep -i error
 ui 'set b to every button of UI element 1 of (first row of table 1 of scroll area 2 of splitter group 1 of window 1 whose name of static text 1 of UI element 1 contains "main.py")
 click item 1 of b' | grep -i error; ok "undo" "soon 'grep -q one $mine/src/main.py && grep -q one $c/src/main.py'"
 side Claude; sleep 0.5; from '{"dialog":3,"kind":"save","title":"Save","folder":false,"many":false,"kinds":[],"names":["report.pdf"],"at":""}'; soon sheet; shot 09-save; press Save "sheet 1 of window 1"; soon "heard report.pdf"

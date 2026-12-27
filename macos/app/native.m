@@ -12,6 +12,7 @@ static NSToolbarItemIdentifier const kState = @"state";
 @interface Folder : NSView <NSTableViewDataSource, NSTableViewDelegate>
 @property (copy) void (^act)(NSString *, NSString *);      // what, with which file or change
 - (void)show:(NSDictionary *)p changes:(NSArray *)c;
+@property (strong) NSMutableDictionary<NSString *, NSMutableOrderedSet *> *named;      // files Claude has that say where your home folder is, by project
 @end
 @implementation Folder { NSTextField *name, *path, *state, *empty; NSSegmentedControl *which; NSTableView *table; NSButton *undoAll, *yes, *no; NSStackView *question; NSDictionary *project; NSArray *changes, *rows; }
 - (NSButton *)button:(NSString *)t act:(NSString *)a { NSButton *b = [NSButton buttonWithTitle:t target:self action:@selector(pressed:)]; b.identifier = a; return b; }
@@ -34,6 +35,7 @@ static NSToolbarItemIdentifier const kState = @"state";
   else if ([t isEqual:@"missing"]) { state.stringValue = @"Your folder is not where it was. If it is on another disk, connect it. Nothing is changed until it is back."; state.textColor = NSColor.systemOrangeColor; }
   else if ([t isEqual:@"copy"]) { state.stringValue = @"Claude\u2019s copy is gone. Your own folder was not touched."; question.hidden = NO; yes.title = @"Disconnect\u2026"; yes.identifier = @"remove"; no.title = @"Give Claude a New Copy"; no.identifier = @"copy-again"; state.textColor = NSColor.systemOrangeColor; }
   else state.stringValue = [NSString stringWithFormat:@"Up to date. Claude has a copy of %@ files%@", [NSNumberFormatter localizedStringFromNumber:p[@"files"] ?: @0 numberStyle:NSNumberFormatterDecimalStyle], held ? [NSString stringWithFormat:@"; %lu stay with you.", (unsigned long)held] : @"."];
+  NSArray *n = self.named[text(p[@"project"])].array; if (n.count && question.hidden) state.stringValue = [state.stringValue stringByAppendingFormat:@"\nYour account name is written in %@%@.", [[n subarrayWithRange:NSMakeRange(0, MIN(n.count, 3u))] componentsJoinedByString:@", "], n.count > 3 ? [NSString stringWithFormat:@" and %lu more", (unsigned long)n.count - 3] : @""];
   [which setLabel:held ? [NSString stringWithFormat:@"Kept From Claude (%lu)", (unsigned long)held] : @"Kept From Claude" forSegment:1]; [self reload];
 }
 - (void)reload {
@@ -162,6 +164,7 @@ static NSToolbarItemIdentifier const kState = @"state";
   NSString *n = text(d[@"project"]);
   if (d[@"files"]) { self.projects[n] = d; [self list]; if ([self.key isEqual:[@"p:" stringByAppendingString:n]]) [self.folderPage show:d changes:self.changes[n]]; }
   else if (d[@"log"]) { n = text(d[@"log"]); self.changes[n] = list(d[@"changes"]); if ([self.key isEqual:[@"p:" stringByAppendingString:n]]) [self.folderPage show:self.projects[n] ?: @{} changes:self.changes[n]]; }
+  else if (d[@"mentions"]) { if (!self.folderPage.named) self.folderPage.named = [NSMutableDictionary dictionary]; NSMutableOrderedSet *s = self.folderPage.named[n]; if (!s) s = self.folderPage.named[n] = [NSMutableOrderedSet orderedSet]; if (s.count < 5000) [s addObject:text(d[@"mentions"])]; }
   else if (d[@"change"]) { if ([self.key isEqual:[@"p:" stringByAppendingString:n]]) { [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(askLog:) object:n]; [self performSelector:@selector(askLog:) withObject:n afterDelay:0.3]; } }
   else if (d[@"added"]) { void (^a)(NSString *, NSString *) = self.added; self.added = nil; if (a) a(text(d[@"added"]), nil); }
   else if (d[@"removed"]) { [self.projects removeObjectForKey:text(d[@"removed"])]; [self list]; if ([self.key isEqual:[@"p:" stringByAppendingString:text(d[@"removed"])]]) [self go:@"home"]; }

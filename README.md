@@ -1,10 +1,10 @@
 # Claude Cage
 
-Claude Desktop, Claude Code and Chrome in a sealed desktop on your own computer. Everything inside reaches the internet only through your VPN or proxy, and sees a made-up computer instead of yours.
+Claude Desktop, Claude Code and Chrome in a sealed desktop on your own computer. Everything inside reaches the internet only through your VPN or proxy, and sees a made-up computer instead of yours. Nothing goes online before every safety check has passed.
 
 | | |
 |---|---|
-| **[macOS](macos/)** | ready: see [macos/README.md](macos/README.md) |
+| **[macOS](macos/)** | ready, as a full desktop or as Claude alone in a Mac window: see [macos/README.md](macos/README.md) |
 | **Windows** | planned, will be in `windows/` |
 
 To install on a Mac: **Code > Download ZIP**, unpack it, connect your VPN, and run this in Terminal:
