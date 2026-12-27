@@ -18,7 +18,8 @@ claudecage files                 your files in Finder: the desktop's Desktop, Do
 claudecage claude                Claude Code right here in Terminal, inside the cage, no window needed
 claudecage shell                 a shell inside the cage
 claudecage check                 every privacy check. Nothing goes online until all of them have passed
-claudecage sync                  your own folders that Claude works in: sync add FOLDER | list | log NAME | undo NAME ID | remove NAME
+claudecage mac on | off           Claude works in your real files, without what says who you are; off: only in folders you connect
+claudecage sync                  connected folders, for when that is off: sync add FOLDER | list | log NAME | undo NAME ID | remove NAME
 claudecage vpn                   the VPN you confirmed; vpn forget "AS20473 US" takes one back
 claudecage update                update Claude Desktop, Claude Code, Chrome and your own apps
 claudecage apps                  the apps you installed yourself; they come back after an update (apps forget NAME: not this one)
@@ -34,7 +35,7 @@ claudecage logs | uninstall
 claudecage docker ...           Docker commands for Claude Cage's own engine
 
 Add -p NAME before a command to use another profile: its own logins, folder, proxy and identity.
-Add -d FOLDER before claude or shell to start in that folder of the cage, such as /workspace/Projects/NAME.
+claude and shell start in the folder you are in; -d FOLDER before them names another one, as the cage calls it: /home/me/Documents.
 EOF
 }
 
@@ -51,7 +52,7 @@ PROFILE=default; YES=0; DIR=''
 while :; do case "${1:-}" in
   -p) PROFILE="${2:-}"; shift 2 || die "-p needs a profile name" ;;
   -y) YES=1; shift ;;
-  -d) DIR="${2:-}"; shift 2 || die "-d needs a folder in the cage"; case "$DIR" in /workspace|/workspace/*) ;; *) die "-d takes a folder in /workspace" ;; esac ;;
+  -d) DIR="${2:-}"; shift 2 || die "-d needs a folder in the cage"; case "$DIR" in /workspace|/workspace/*|/home/me|/home/me/*) ;; *) die "-d takes a folder in /workspace or /home/me" ;; esac ;;
   *) break ;;
 esac; done
 case "$PROFILE" in ''|*[!a-z0-9-]*) die "Profile names use a-z, 0-9 and -" ;; esac
@@ -418,12 +419,12 @@ gate_outside() {  # from out here, where nothing inside can pretend
   local b g i; b="$(box)"; g="$(gw)"
   i="$(docker inspect --format '{{.HostConfig.NetworkMode}} {{.HostConfig.Privileged}} {{.HostConfig.PidMode}}. {{.HostConfig.CapAdd}} {{.HostConfig.CapDrop}} {{len .HostConfig.Devices}} {{range .HostConfig.SecurityOpt}}{{printf "%.12s" .}} {{end}}{{range .Mounts}}[{{.Destination}}]{{end}}' "$b" 2>/dev/null)"
   case "$i" in "container:$g"*" false . [] ["*NET_RAW*"] 0 seccomp"*) line ok outside "Seen from your Mac: no network, devices or powers of its own" ;; *) line bad outside "The cage was started with other rights than it should have" ;; esac
-  case "$(printf '%s' "$i" | grep -o '\[/.*')" in "[/config][/workspace]"|"[/workspace][/config]") line ok outside "It was given the shared folder and its own data, nothing else of your Mac" ;; *) line bad outside "It was given more folders than the shared one" ;; esac
+  case "$(printf '%s' "$i" | grep -o '\[/.*')" in "[/config][/workspace]"|"[/workspace][/config]") if files_on; then line ok outside "It has no disk of your Mac: the filter for your files runs out here"; else line ok outside "It was given the shared folder and its own data, nothing else of your Mac"; fi ;; *) line bad outside "It was given more folders than the shared one" ;; esac
   if gate rules; then line ok outside "The firewall refuses everything that is not explicitly allowed"; else line bad outside "The firewall is not the one that belongs here"; fi
 }
 gate_inside() {  # the cage's own tests, sent in fresh each time rather than using the copy in there
   local folder=0 name bad=0; case "$(get WORKSPACE)" in "$HOME"/*) folder=1 ;; esac
-  docker exec -i -e "CAGE_PORTS=$(get HOST_PORTS)" -e "CAGE_FOLDER=$folder" -e "CAGE_OPEN=$(unlocked && echo 1)" -e "CAGE_WANT=$(get CAGE_TZ) $(get CAGE_LANG)" "$(box)" /usr/bin/python3 -I - --lines --gate < "$SRC/desktop/root/usr/local/bin/safety-check" > "$T/inside" 2>/dev/null
+  docker exec -i -e "CAGE_PORTS=$(get HOST_PORTS)" -e "CAGE_FOLDER=$folder" -e "CAGE_FILES=$(files_on && echo 1)" -e "CAGE_OPEN=$(unlocked && echo 1)" -e "CAGE_WANT=$(get CAGE_TZ) $(get CAGE_LANG)" "$(box)" /usr/bin/python3 -I - --lines --gate < "$SRC/desktop/root/usr/local/bin/safety-check" > "$T/inside" 2>/dev/null
   for name in $MUST; do grep -q "\"check\": \"$name\"" "$T/inside" || { bad=1; line bad walls "A test did not run ($name)"; }; done
   grep -Eq '"kind": "(look|bad)"' "$T/inside" && { bad=1; echo x >> "$T/wrong"; }
   if [ "$LINES_" = 1 ]; then cat "$T/inside"; else show_lines < "$T/inside"; fi
@@ -499,7 +500,7 @@ cmd_status() {
     say "running    profile $PROFILE, engine $(engine), $(docker stats --no-stream --format '{{.CPUPerc}} CPU, {{.MemUsage}}' "$(box)" 2>/dev/null)"
   else say "stopped    profile $PROFILE"; fi
   if proxy_works "$(proxy_url 127.0.0.1)" 5; then say "proxy      $(proxy_url 127.0.0.1), working"; else say "proxy      $(proxy_url 127.0.0.1), NOT ANSWERING"; fi
-  say "folder     $(get WORKSPACE)"
+  say "folder     $(get WORKSPACE)"; say "your files $(cmd_mac)"
   say "native     $(get NATIVE)$([ "$(get NATIVE_GPU)" = on ] && echo ', with GPU')"
   running
 }
@@ -510,9 +511,34 @@ cmd_open() {
   local u; u="http://desktop:$(get WINDOW_PASSWORD)@127.0.0.1:$(get DESKTOP_PORT)/"
   if [ -d "/Applications/Google Chrome.app" ]; then open -na "Google Chrome" --args --app="$u"; else open "$u"; fi
 }
-cmd_app_info() { need_setup; printf 'port=%s\npassword=%s\nscale=%s\nfolder=%s\nnative=%s\nlogin=%s\nmicrophone=%s\nwayland=%s\nsync=%s\n' "$(get DESKTOP_PORT)" "$(get WINDOW_PASSWORD)" "$(get SCALE)" "$(get WORKSPACE)" "$(get NATIVE)" "$([ -f "$AGENTS/$LABEL.start.plist" ] && echo on || echo off)" "$(get MICROPHONE)" "$(get WAYLAND)" "$([ -d "$P/sync" ] && ls "$P/sync" | wc -l | tr -d ' ')"; }
+cmd_app_info() { need_setup; printf 'port=%s\npassword=%s\nscale=%s\nfolder=%s\nnative=%s\nlogin=%s\nmicrophone=%s\nwayland=%s\nfiles=%s\nsync=%s\n' "$(get DESKTOP_PORT)" "$(get WINDOW_PASSWORD)" "$(get SCALE)" "$(get WORKSPACE)" "$(get NATIVE)" "$([ -f "$AGENTS/$LABEL.start.plist" ] && echo on || echo off)" "$(get MICROPHONE)" "$(get WAYLAND)" "$(files_on && echo on || echo off)" "$([ -d "$P/sync" ] && ls "$P/sync" | wc -l | tr -d ' ')"; }
 
-# ---------- your own folders ----------
+# ---------- your files ----------
+# app/files.c stands behind the folder /home/me in the cage and answers for your home folder: Claude works in your real files,
+# and never gets to see what macOS and your apps keep about you in there. The cage's end of the pipe is put into it from outside.
+files_on() { [ "$(get MAC_FILES)" != off ] && [ -x "$SRC/bin/cage-files" ]; }
+cmd_mac() {
+  need_setup; local s="$SRC/bin/cage-files" b i u n; n="goldcage-files$([ "$PROFILE" = default ] || echo "-$PROFILE")"
+  case "${1:-}" in
+    on|off) put MAC_FILES "$1"; [ "$1" = on ] || docker rm -f "$n" >/dev/null 2>&1; say "$([ "$1" = on ] && echo "Claude works in your files from now on. Close and reopen the window." || echo "Claude sees only the shared folder, and folders you connect.")" ;;
+    serve) running || exit 1
+      [ -x "$s" ] || die "This part is missing. It is built together with the app: get Apple's command line tools (xcode-select --install), then run the installer again."
+      b="$(box)"; i="$(docker inspect -f '{{.State.Pid}} {{.Image}}' "$b")" && u="$(docker exec "$b" id -u abc) $(docker exec "$b" id -g abc)" || exit 1
+      # the first of two windows to come has it; only then is what an earlier one left cleared away
+      exec "$s" "$P/mac" ${u% *} ${u#* } /bin/bash -c 'docker rm -f "$1" >/dev/null 2>&1; exec docker run -i --rm --name "$1" --log-driver none --network none --pid host --privileged --read-only --entrypoint /usr/local/lib/cage/mac-files "$3" "$2"' _ "$n" "${i% *}" "${i#* }" ;;
+    *) say "$(files_on && echo "on: Claude works in your files, without what says who you are" || echo "off: Claude sees only the shared folder, and folders you connect")" ;;
+  esac
+}
+bring_files() {  # for Claude Code in Terminal: the folder you are in, and your files for as long as it runs if no window brings them
+  files_on || return 0
+  case "$DIR/$PWD/" in /"$HOME"/*) DIR="/home/me${PWD#"$HOME"}" ;; esac
+  mounted && return 0
+  exec 9> >(exec "$SRC/claudecage" -p "$PROFILE" mac serve >/dev/null 2>&1)
+  local n=0; until mounted; do n=$((n + 1)); [ $n -gt 60 ] && { warn "Your files could not be reached; only the shared folder is there."; return 0; }; sleep 0.1; done
+}
+mounted() { docker exec "$(box)" mountpoint -q /home/me 2>/dev/null; }
+
+# ---------- folders you connect, while the above is off ----------
 # app/sync.c keeps a copy of them in the shared folder up to date, both ways, without the passwords and keys in them
 cmd_sync() {
   need_setup; check_workspace; local s="$SRC/bin/cage-sync"
@@ -731,12 +757,13 @@ case "$cmd" in
   status) cmd_status ;;
   open) cmd_open ;;
   files) need_setup; check_workspace; open "$(get WORKSPACE)" ;;
-  claude) need_setup; running || QUIET=1 cmd_start >/dev/null || exit 1; need_open; inside -u abc "$(box)" cage-shell claude-code "$@" ;;
+  claude) need_setup; running || QUIET=1 cmd_start >/dev/null || exit 1; need_open; bring_files; inside -u abc "$(box)" cage-shell claude-code "$@" ;;
   gate) case "${1:-}" in ''|--lines) cmd_gate "$@" ;; follow|now|status) g="$(gw)"; [ -n "$g" ] || exit 1; exec docker exec -i "$g" gate "$1" ;; *) die "Usage: claudecage gate [--lines]" ;; esac ;;
   vpn) need_setup; cmd_vpn "$@" ;;
   bridge) need_setup; running || exit 1; exec docker exec -i -u abc "$(box)" /usr/local/lib/cage/bridge "${1:-desktop}" ;;     # for the app
+  mac) cmd_mac "$@" ;;
   sync) cmd_sync "$@" ;;
-  shell) need_setup; inside -u abc "$(running || cmd_start >/dev/null; box)" cage-shell "$@" ;;
+  shell) need_setup; running || cmd_start >/dev/null || exit 1; bring_files; inside -u abc "$(box)" cage-shell "$@" ;;
   check) cmd_check ;;
   update) need_setup; running || QUIET=1 cmd_start; need_open; docker exec "$(box)" box-update ;;
   apps) need_setup; running || cmd_start >/dev/null; docker exec "$(box)" /usr/local/lib/cage/apps "${@:-show}" ;;

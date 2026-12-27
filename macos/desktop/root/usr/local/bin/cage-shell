@@ -1,9 +1,9 @@
 #!/bin/bash
 # Entry point for `claudecage shell` and `claudecage claude`: a clean login environment for the desktop user.
 . /etc/profile.d/cage-locale.sh
-umask 022
+umask 022; here=/workspace; mountpoint -q /home/me 2>/dev/null && here=/home/me
 exec env -i HOME=/config USER=abc LOGNAME=abc SHELL=/bin/bash TERM="${TERM:-xterm-256color}" COLORTERM="${COLORTERM:-truecolor}" \
   TZ="$TZ" LANG="$LANG" LC_ALL="$LC_ALL" LANGUAGE="$LANGUAGE" DBUS_SESSION_BUS_ADDRESS=unix:path=/config/.XDG/bus \
   PULSE_SERVER=unix:/config/.XDG/pulse/native \
   PATH=/config/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-  bash -lc 'cd "$1" 2>/dev/null || cd /workspace 2>/dev/null || cd; shift; exec "$@"' _ "${CAGE_DIR:-/workspace}" "${@:-bash}"
+  bash -lc 'cd "$1" 2>/dev/null || cd "$2" 2>/dev/null || cd; shift 2; exec "$@"' _ "${CAGE_DIR:-$here}" "$here" "${@:-bash}"

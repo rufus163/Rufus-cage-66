@@ -117,12 +117,17 @@ def c_radio():
     else: yield "ok", "No Wi-Fi or Bluetooth, which could give away where you are, and no camera"
 def c_folders():
     usual = {"/", "/config", "/workspace", "/etc/hostname", "/etc/hosts", "/etc/resolv.conf"}
-    names, extra = set(), []
+    names, extra, filtered = set(), [], False
     for line in read("/proc/self/mountinfo", 1 << 20).splitlines():
         a, b = line.split(" - ", 1); root, point = a.split()[3:5]; kind = b.split()[0]
         names |= set(re.findall(r"/Users/([^/ ]+)", root + " " + point)) - {"Shared"}
+        if point == "/home/me" and kind == "fuse" and os.environ.get("CAGE_FILES") == "1": filtered = True; continue
         if point not in usual and kind in ("ext4", "xfs", "btrfs", "virtiofs", "9p", "nfs", "nfs4", "cifs", "fuse", "fakeowner", "overlay", "vfat", "apfs"): extra.append(point)
     if extra: yield "bad", f"A folder from outside is visible that should not be: {extra[0]}"
+    elif filtered:
+        seen = [n for n in ("Library", "Applications", ".ssh", ".zshrc", ".Trash") if os.path.lexists("/home/me/" + n) and not os.path.lexists("/config/" + n)]
+        if "Library" in seen: yield "bad", "The filter for your files lets macOS's own folders through"
+        else: yield "ok", "Your files come through the filter on your Mac, without what macOS and your apps keep about you"
     else: yield "ok", "Of your Mac's files, only the shared folder can be seen"
     if names: yield "info" if os.environ.get("CAGE_FOLDER") == "1" else "bad", f"Your Mac account name shows: {', '.join(sorted(names))}. Share a folder outside your home folder to avoid this"
     else: yield "ok", "Your Mac account name does not show"

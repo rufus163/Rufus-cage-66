@@ -30,6 +30,8 @@ static NSNotificationName const kShowing = @"local.goldcage.showing";
 
 @interface Cage ()
 @property (copy) NSString *asked;                    // the network waiting for your answer
+@property (strong) NSMutableDictionary<NSNumber *, void (^)(NSString *)> *asking;      // files whose place in the cage was asked for
+@property BOOL told;                                 // what macOS keeps from Claude
 @property BOOL offline, resting, leaving;            // no VPN at the start; no VPN for a moment; closing for an update
 @end
 
@@ -43,6 +45,7 @@ static NSNotificationName const kShowing = @"local.goldcage.showing";
   self.home.frame = self.stage.bounds; self.home.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable; [self.stage addSubview:self.home];
   self.lock = [[Talk alloc] initWithProfile:profile args:@[ @"gate", @"follow" ]]; self.lock.heard = ^(NSDictionary *d) { [me locked:text(d[@"line"])]; };
   self.bridge = [[Talk alloc] initWithProfile:profile args:@[ @"bridge", native() ? @"app" : @"desktop" ]]; self.bridge.heard = ^(NSDictionary *d) { [me heard:d]; };
+  self.files = [[Talk alloc] initWithProfile:profile args:@[ @"mac", @"serve" ]]; self.files.began = ^{ me.direct = NO; [me place:nil]; }; self.files.heard = ^(NSDictionary *d) { [me filed:d]; };
   NSNotificationCenter *n = NSWorkspace.sharedWorkspace.notificationCenter; [n addObserver:self selector:@selector(lookNow) name:NSWorkspaceDidWakeNotification object:nil];
   [NSDistributedNotificationCenter.defaultCenter addObserver:self selector:@selector(elsewhere:) name:kShowing object:nil suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
   if (!native()) for (NSNotificationName w in @[ NSWorkspaceDidLaunchApplicationNotification, NSWorkspaceDidTerminateApplicationNotification ]) [n addObserver:self selector:@selector(other:) name:w object:nil];
@@ -53,7 +56,7 @@ static NSNotificationName const kShowing = @"local.goldcage.showing";
   self.window = [[NSWindow alloc] initWithContentRect:r styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];
   self.window.title = [self.profile isEqual:@"default"] ? @"Claude Cage" : [@"Claude Cage: " stringByAppendingString:self.profile]; self.window.minSize = NSMakeSize(720, 560);
   [self.window center]; [self.window setFrameAutosaveName:[@"cage-" stringByAppendingString:self.profile]]; self.stage = self.window.contentView;
-  self.home.tiles = @[ @[ @"desktop", @"Open Desktop", @"macwindow" ], @[ @"claude", @"Claude", @"sparkle" ], @[ @"code", @"Claude Code", @"terminal" ], @[ @"browser", @"Chrome", @"globe" ], @[ @"files", @"My Files", @"folder" ] ];
+  self.home.tiles = @[ @[ @"desktop", @"Open Desktop", @"macwindow" ], @[ @"claude", @"Claude", @"sparkle" ], @[ @"code", @"Claude Code", @"terminal" ], @[ @"browser", @"Chrome", @"globe" ], @[ @"files", @"Shared Folder", @"folder" ] ];
 }
 - (NSString *)shared { return self.info[@"folder"]; }
 
@@ -163,9 +166,11 @@ static NSNotificationName const kShowing = @"local.goldcage.showing";
 - (void)opened { [self folders]; }
 - (void)other:(NSNotification *)n { if ([[n.userInfo[NSWorkspaceApplicationKey] bundleIdentifier] isEqual:@"local.goldcage.native"] && self.info) [self performSelector:@selector(folders) withObject:nil afterDelay:0.2]; }
 - (void)closed {}
-- (void)folders {      // folders connected in Claude Cage Native are kept up to date while only this app is open, too
+- (void)folders {      // your files are brought in by Claude Cage Native, or by this app while only this one is open; so are connected folders
   BOOL other = [NSRunningApplication runningApplicationsWithBundleIdentifier:@"local.goldcage.native"].count > 0;
-  if (native() || other || !self.info[@"sync"].intValue) { [self.sync stop]; self.sync = nil; return; }
+  if ([self.info[@"files"] isEqual:@"on"] && (native() || !other)) [self.files start]; else { [self.files stop]; self.direct = NO; }
+  if (native()) return;
+  if (other || !self.info[@"sync"].intValue) { [self.sync stop]; self.sync = nil; return; }
   if (!self.sync) { self.sync = [[Talk alloc] initWithProfile:self.profile args:@[ @"sync", @"serve" ]]; [self.sync start]; }
 }
 - (void)act:(NSString *)what {
@@ -177,7 +182,11 @@ static NSNotificationName const kShowing = @"local.goldcage.showing";
   else if ([what isEqual:@"files"]) [self folder:nil];
   else { if (![what isEqual:@"desktop"]) [self launch:@[ what ]]; self.wanted = YES; if (self.live) [self reveal:YES]; else if (!self.web) [self load]; }
 }
-- (void)launch:(NSArray *)what { [self.bridge json:@{ @"open" : what }]; }
+- (void)launch:(NSArray *)what { [self launch:what tries:25]; }
+- (void)launch:(NSArray *)what tries:(int)n {      // your files first, so that a program finds what it had open last time
+  if ([self.info[@"files"] isEqual:@"on"] && !self.direct && n > 0) { dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ [self launch:what tries:n - 1]; }); return; }
+  [self.bridge json:@{ @"open" : what }];
+}
 - (void)heard:(NSDictionary *)d {      // from inside the cage
   if (d[@"windows"]) {
     NSString *f = @""; for (NSDictionary *w in list(d[@"windows"])) if ([w isKindOfClass:NSDictionary.class] && [w[@"front"] isEqual:@YES]) f = text(w[@"app"]).lowercaseString;
@@ -186,13 +195,40 @@ static NSNotificationName const kShowing = @"local.goldcage.showing";
   if (d[@"pasted"]) [self.web evaluateJavaScript:@"window.cagePress?.(65507, 118)" completionHandler:nil];
 }
 - (void)terminalInFront { BOOL t = [self.front containsString:@"terminal"]; [self.web evaluateJavaScript:t ? @"window.cageTerminal = true" : @"window.cageTerminal = false" completionHandler:nil]; }
-// Files copied in Finder, or dropped on the window: a copy goes into the shared folder, and is pasted from there
+// ---------- your files ----------
+- (void)filed:(NSDictionary *)d {
+  if (d[@"mounted"]) self.direct = YES;
+  else if ([d[@"where"] isKindOfClass:NSNumber.class]) [self place:d];
+  else if (d[@"saved"]) [NSDistributedNotificationCenter.defaultCenter postNotificationName:@"com.apple.DownloadFileFinished" object:text(d[@"saved"])];      // the Downloads folder in the Dock bounces
+  else if (list(d[@"blocked"]).count && !self.told) {
+    self.told = YES; NSAlert *a = [NSAlert new]; a.messageText = [NSString stringWithFormat:@"macOS keeps %@ from Claude", [NSListFormatter localizedStringByJoiningStrings:list(d[@"blocked"])]];
+    a.informativeText = @"Turn it on for this app in System Settings, under Privacy & Security > Files & Folders. Everything else works."; [a addButtonWithTitle:@"Open System Settings"]; [a addButtonWithTitle:@"Not Now"];
+    [a beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse r) { if (r == NSAlertFirstButtonReturn) [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders"]]; }];
+  }
+}
+- (void)where:(NSArray<NSURL *> *)files then:(void (^)(NSArray *))then {
+  NSMutableArray *out = [NSMutableArray array]; for (NSUInteger i = 0; i < files.count; i++) [out addObject:NSNull.null]; if (!self.direct || !files.count) { then(out); return; }
+  if (!self.asking) self.asking = [NSMutableDictionary dictionary]; static int n; __block NSUInteger left = files.count; __block BOOL over = NO;
+  void (^end)(void) = ^{ if (!over) { over = YES; then(out); } };
+  [files enumerateObjectsUsingBlock:^(NSURL *u, NSUInteger i, BOOL *stop) {
+    self.asking[@(++n)] = ^(NSString *p) { if (p.length) out[i] = p; if (!--left) end(); };
+    [self.files say:[NSString stringWithFormat:@"where\t%d\t%@", n, [[[u.path stringByReplacingOccurrencesOfString:@"%" withString:@"%25"] stringByReplacingOccurrencesOfString:@"\t" withString:@"%09"] stringByReplacingOccurrencesOfString:@"\n" withString:@"%0A"]]];
+  }];
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC), dispatch_get_main_queue(), end);      // macOS may be asking you first
+}
+- (void)place:(NSDictionary *)d { NSArray *k = d ? @[ d[@"where"] ] : self.asking.allKeys; for (NSNumber *n in k) { void (^t)(NSString *) = self.asking[n]; [self.asking removeObjectForKey:n]; if (t) t(text(d[@"path"])); } }
+// Files copied in Finder, or dropped on the window: those Claude can see anyway from where they are, others as a copy
 - (void)sendFiles:(NSArray<NSURL *> *)files {
+  if (!self.direct) { [self sendCopies:files with:@[]]; return; }
+  [self where:files then:^(NSArray *at) { NSMutableArray *copy = [NSMutableArray array], *in = [NSMutableArray array]; [files enumerateObjectsUsingBlock:^(NSURL *u, NSUInteger i, BOOL *stop) { if (at[i] == NSNull.null) [copy addObject:u]; else [in addObject:at[i]]; }];
+    if (copy.count) [self sendCopies:copy with:in]; else [self.bridge json:@{ @"paste" : in }]; }];
+}
+- (void)sendCopies:(NSArray<NSURL *> *)files with:(NSArray *)more {
   NSMutableArray *paths = [NSMutableArray array]; NSArray *clean = withoutPlaces(files); for (NSURL *f in clean) { NSNumber *dir = nil; [f getResourceValue:&dir forKey:NSURLIsDirectoryKey error:nil]; if (!dir.boolValue) [paths addObject:f.path]; }
   if (clean.count < files.count) alert(self.window, @"A photo was left out", @"It says where it was taken, and that could not be removed.");
-  if (!paths.count) { if (clean.count) alert(self.window, @"Folders cannot be pasted", native() ? @"To let Claude work in a folder, use File > Open Folder." : @"Put the folder into My Files instead."); return; }
+  if (!paths.count) { if (clean.count) alert(self.window, @"Folders cannot be pasted", native() ? @"To let Claude work in a folder, use File > Open Folder." : @"Put the folder into the shared folder instead."); return; }
   [self run:[@[ @"sync", @"put" ] arrayByAddingObjectsFromArray:paths] text:nil done:^(int status, NSString *out) {
-    NSMutableArray *in = [NSMutableArray array]; for (NSString *l in [out componentsSeparatedByString:@"\n"]) if ([l hasPrefix:@"/workspace/"]) [in addObject:l];
+    NSMutableArray *in = [more mutableCopy]; for (NSString *l in [out componentsSeparatedByString:@"\n"]) if ([l hasPrefix:@"/workspace/"]) [in addObject:l];
     if (in.count) [self.bridge json:@{ @"paste" : in }]; else alert(self.window, @"That could not be copied into the cage", out);
   }];
 }
@@ -407,6 +443,13 @@ static NSNotificationName const kShowing = @"local.goldcage.showing";
   if ([body writeToFile:f atomically:YES encoding:NSUTF8StringEncoding error:nil] && [NSFileManager.defaultManager setAttributes:@{ NSFilePosixPermissions : @0700 } ofItemAtPath:f error:nil]) [NSWorkspace.sharedWorkspace openURL:[NSURL fileURLWithPath:f]];
 }
 - (void)addFolder:(id)s {}
+- (void)askWhere:(id)s { NSUserDefaults *u = NSUserDefaults.standardUserDefaults; [u setBool:![u boolForKey:@"AskWhere"] forKey:@"AskWhere"]; }
+- (void)allFiles:(id)s {
+  BOOL on = [self.info[@"files"] isEqual:@"on"]; NSAlert *a = [NSAlert new]; a.messageText = on ? @"Take your files out of Claude\u2019s reach?" : @"Let Claude work in all your files?";
+  a.informativeText = on ? @"Claude then only sees the shared folder, and copies of folders you connect." : @"Claude reads and changes your files where they are. It does not get to see what macOS and your apps keep about you, or files with passwords and keys. What it changes or deletes can be undone for 30 days.";
+  [a addButtonWithTitle:on ? @"Take Out" : @"Let Claude"]; [a addButtonWithTitle:@"Cancel"];
+  [a beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse r) { if (r != NSAlertFirstButtonReturn) return; if (on) { [self.files stop]; self.direct = NO; } [self run:@[ @"mac", on ? @"off" : @"on" ] text:nil done:^(int st, NSString *o) { [self readInfo:^(BOOL ok) { if (self.unlocked) [self folders]; [self filed:@{ @"switched" : @YES }]; }]; }]; }];
+}
 - (void)microphone:(id)s {
   if ([self.info[@"microphone"] isEqual:@"true"]) { [self setMicrophone:NO]; return; }
   self.declined = NO; [self hear:^(BOOL ok) { if (ok) [self setMicrophone:YES]; }];
@@ -420,6 +463,9 @@ static NSNotificationName const kShowing = @"local.goldcage.showing";
   if ([a runModal] == NSAlertFirstButtonReturn) [self showOutput:@"Native Mac Commands" args:@[ @"-y", @"native", @"on" ] then:nil];
 }
 - (BOOL)validateMenuItem:(NSMenuItem *)i {
+  if (i.action == @selector(addFolder:)) i.title = [self.info[@"files"] isEqual:@"on"] ? @"Open Folder in Claude Code\u2026" : @"Open Folder\u2026";
+  if (i.action == @selector(allFiles:)) i.state = [self.info[@"files"] isEqual:@"on"] ? NSControlStateValueOn : NSControlStateValueOff;
+  if (i.action == @selector(askWhere:)) i.state = [NSUserDefaults.standardUserDefaults boolForKey:@"AskWhere"] ? NSControlStateValueOn : NSControlStateValueOff;
   if (i.action == @selector(native:)) i.state = [self.info[@"native"] isEqual:@"on"] ? NSControlStateValueOn : NSControlStateValueOff;
   if (i.action == @selector(microphone:)) i.state = [self.info[@"microphone"] isEqual:@"true"] ? NSControlStateValueOn : NSControlStateValueOff;
   if (i.action == @selector(login:)) i.state = [self.info[@"login"] isEqual:@"on"] ? NSControlStateValueOn : NSControlStateValueOff;
@@ -484,6 +530,7 @@ static BOOL codeInTerminal(void) {
   self.keep = YES; [c.window makeKeyAndOrderFront:nil]; c.busy = YES; [c drop]; [c.lock stop]; [c.bridge stop]; [c reveal:NO]; [c closed]; [c.home working:@"Stopping\u2026"];
   [c run:@[ @"stop" ] text:nil done:^(int status, NSString *out) { [NSApp replyToApplicationShouldTerminate:YES]; }]; return NSTerminateLater;
 }
+- (void)applicationWillTerminate:(NSNotification *)n { for (Cage *c in self.cages.allValues) if (!c.leaving) [c.files leave]; }      // programs in the cage may be at work in your files
 - (void)quitKeeping:(id)s { self.keep = YES; [NSApp terminate:nil]; }
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)a hasVisibleWindows:(BOOL)v { if (!v) { Cage *c = [self front]; if (c) [c open]; else [self openProfile:@"default"]; } return YES; }
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)a { return NO; }
@@ -494,7 +541,7 @@ static BOOL codeInTerminal(void) {
   [c run:@[ @"stop" ] text:nil done:^(int status, NSString *out) { [NSApp terminate:nil]; }];
 }
 - (NSMenu *)applicationDockMenu:(NSApplication *)a {
-  NSMenu *m = [NSMenu new]; NSMenuItem *i = [m addItemWithTitle:@"Show My Files in Finder" action:@selector(forward:) keyEquivalent:@""];
+  NSMenu *m = [NSMenu new]; NSMenuItem *i = [m addItemWithTitle:@"Show Shared Folder in Finder" action:@selector(forward:) keyEquivalent:@""];
   i.target = self; i.representedObject = @"folder:"; return m;
 }
 - (void)forward:(NSMenuItem *)i { Cage *c = [self front]; SEL a = NSSelectorFromString(i.representedObject); if (c) [NSApp sendAction:a to:c from:i]; }
@@ -517,7 +564,7 @@ static BOOL codeInTerminal(void) {
   [m addItemWithTitle:@"Show All" action:@selector(unhideAllApplications:) keyEquivalent:@""]; gap(m);
   if (native()) { [m addItemWithTitle:@"Quit" action:@selector(terminate:) keyEquivalent:@"q"]; NSMenuItem *q = [m addItemWithTitle:@"Quit and Keep Claude Running" action:@selector(quitKeeping:) keyEquivalent:@""]; key(q, @"q", cmd | opt); q.target = self; }
   else { [m addItemWithTitle:@"Quit (Desktop Keeps Running)" action:@selector(terminate:) keyEquivalent:@"q"]; NSMenuItem *q = [m addItemWithTitle:@"Stop Desktop and Quit" action:@selector(stopAndQuit:) keyEquivalent:@""]; key(q, @"q", cmd | opt); q.target = self; }
-  if (native()) { m = menu(@"File"); key(cage(m, @"Open Folder\u2026", @"addFolder:"), @"o", cmd | NSEventModifierFlagShift); cage(m, @"Show Shared Folder in Finder", @"folder:"); }
+  if (native()) { m = menu(@"File"); key(cage(m, @"Open Folder\u2026", @"addFolder:"), @"o", cmd | NSEventModifierFlagShift); gap(m); cage(m, @"Claude Works in All My Files", @"allFiles:"); cage(m, @"Ask Where to Save", @"askWhere:"); gap(m); cage(m, @"Show Shared Folder in Finder", @"folder:"); }
   m = menu(@"Edit");
   [m addItemWithTitle:@"Cut" action:@selector(cut:) keyEquivalent:@"x"]; [m addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
   [m addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"]; [m addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
@@ -528,7 +575,7 @@ static BOOL codeInTerminal(void) {
     cage(m, @"Update Claude and Chrome", @"updateApps:"); cage(m, @"Reload Window", @"reload:"); cage(m, @"Restart", @"restart:"); cage(m, @"Stop", @"stop:"); gap(m); cage(m, @"Show Log", @"logs:");
   } else {
     m = menu(@"Desktop");
-    cage(m, @"Claude Code in Terminal", @"terminal:"); cage(m, @"Show My Files in Finder", @"folder:"); gap(m);
+    cage(m, @"Claude Code in Terminal", @"terminal:"); cage(m, @"Claude Works in All My Files", @"allFiles:"); cage(m, @"Show Shared Folder in Finder", @"folder:"); gap(m);
     cage(m, @"Safety Page", @"shield:"); cage(m, @"Check Again", @"recheck:"); cage(m, @"Microphone", @"microphone:"); cage(m, @"Native Mac Commands", @"native:"); gap(m);
     cage(m, @"Update Claude and Chrome", @"updateApps:"); cage(m, @"Reload Window", @"reload:"); cage(m, @"Restart Desktop", @"restart:"); cage(m, @"Stop Desktop", @"stop:"); gap(m);
     cage(m, @"Show Log", @"logs:");

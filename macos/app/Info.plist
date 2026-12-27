@@ -16,9 +16,10 @@
 <!-- The window only ever opens the desktop on this Mac, over plain http on 127.0.0.1; main.m blocks every other address. -->
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/><key>NSAllowsArbitraryLoadsInWebContent</key><true/></dict>
 <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>__ID__</string><key>CFBundleURLSchemes</key><array><string>__SCHEME__</string></array></dict></array>
-<key>NSDesktopFolderUsageDescription</key><string>For folders you let Claude work in, and files you give it.</string>
-<key>NSDocumentsFolderUsageDescription</key><string>For folders you let Claude work in, and files you give it.</string>
-<key>NSDownloadsFolderUsageDescription</key><string>To put what Claude and its browser download into your Downloads folder, and to give Claude files you choose.</string>
+<key>NSDesktopFolderUsageDescription</key><string>Claude works in your files, wherever they are. What macOS and your apps keep about you is left out.</string>
+<key>NSDocumentsFolderUsageDescription</key><string>Claude works in your files, wherever they are. What macOS and your apps keep about you is left out.</string>
+<key>NSDownloadsFolderUsageDescription</key><string>What you download in Claude goes to your Downloads folder, and Claude can use what is in there.</string>
+<key>NSFileProviderDomainUsageDescription</key><string>Claude works in your files, those in iCloud Drive included.</string>
 <key>NSRemovableVolumesUsageDescription</key><string>For folders you let Claude work in, and files you give it.</string>
 <key>NSNetworkVolumesUsageDescription</key><string>For folders you let Claude work in, and files you give it.</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
