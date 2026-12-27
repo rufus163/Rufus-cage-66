@@ -139,7 +139,7 @@ Three things do not go through your proxy: Windows' own download of WSL, the que
 - **Picture.** The windows ask for as many pictures a second as your monitor shows, up to 240, and get them only while something moves. Your graphics card draws them in the window. In the cage there is none: programs draw and the picture is encoded on the processor. Encoding uses many cores, drawing a page mostly one, so a large window on a 4K screen is the hardest: on a small server with four cores, scrolling text ran at 81 pictures a second in 2560x1440 and 50 in 3840x2160. A fast desktop processor does better. Web pages with heavy 3D are slow.
 - **Processor.** Programs in the cage run on the real one and can use every core. Windows is told not to slow Claude Cage down to save power.
 - **Memory.** WSL may use up to half of it. With 16 GB or more, setup offers to raise that to three quarters, and `claudecage tune` does so later. It is taken only when needed and given back when the cage stops.
-- **Files.** Large files go through the filter at hundreds of megabytes a second. Projects with thousands of small ones are faster in the cage's own home folder, `~`, as every single one is looked at on the way.
+- **Files.** Large files go through the filter at more than a hundred megabytes a second. Many small ones are slower, as Windows is asked about every single one: on that small server, making 500 files and putting them in Git took 11 seconds. For projects with thousands of them, the cage's own home folder, `~`, is much faster.
 
 ### Native commands (off until you turn them on)
 
