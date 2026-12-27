@@ -3,38 +3,19 @@ on: { push: { branches: [ 'claude/friendly-volta-11f4xq' ], paths: [ '.github/wo
 concurrency: { group: 'probe-${{ github.ref }}', cancel-in-progress: true }
 permissions: { contents: read }
 jobs:
-  # 1
-  upgrade:
+  # 409
+  real:
     runs-on: windows-2025
-    timeout-minutes: 45
+    timeout-minutes: 30
     env: { GOLDCAGE_NOPAUSE: '1', GOLDCAGE_ALLOW_ADMIN: '1', WSL_UTF8: '1' }
     defaults: { run: { shell: powershell } }
     steps:
       - uses: actions/checkout@v5
-        with: { ref: 6154a2e8bd7080e95adf1bae80bf8b79810d0e30, path: old }
-      - uses: actions/checkout@v5
-        with: { path: new }
-      - run: Start-Process python -ArgumentList "new\windows\test\proxy.py 1080 $env:RUNNER_TEMP\proxy.log" -WindowStyle Hidden
-      - name: The version from before
-        run: .\old\windows\install.cmd -y --proxy 1080
-      - name: Used a little, and its window left open
-        run: |
-          $cage = "$env:LOCALAPPDATA\ClaudeCage\app\goldcage.exe"; & $cage shell bash -c 'echo mine > ~/marker; echo doc > ~/Documents/doc.txt'
-          $w = Start-Process "$env:LOCALAPPDATA\ClaudeCage\app\Claude Cage.exe" -PassThru; Set-Content "$env:RUNNER_TEMP\old" $w.Id; Start-Sleep 20; Get-Process | Where-Object Name -match 'claude|goldcage' | Format-Table Id, Name, MainWindowTitle
-      - name: Update
-        run: .\new\windows\install.cmd -y
-      - name: What is there now
-        run: |
-          $ErrorActionPreference = 'Continue'; $app = "$env:LOCALAPPDATA\ClaudeCage\app"; $bad = 0; function Ok($w, $g, $d) { if ($g) { "  ok    $w" } else { "  FAIL  $w  $d"; $script:bad++ } }
-          $cage = "$app\claudecage.exe"; Get-ChildItem $app | Format-Table Name, Length, LastWriteTime
-          $t = & $cage status 2>&1 | Out-String; Ok 'runs, and locked' ($t -match 'running' -and $t -match 'LOCKED') $t
-          $t = & $cage shell bash -c 'cat ~/marker ~/Documents/doc.txt; curl -s -m 5 -o /dev/null -w "%{http_code}" https://example.com' 2>&1 | Out-String; Ok 'your files are there, and nothing goes out' ($t -match 'mine\s+doc\s+000') $t
-          Ok 'both apps' ((Test-Path "$app\Claude Cage.exe") -and (Test-Path "$app\Claude Cage Native.exe")) ''
-          $links = Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter 'Claude Cage*.lnk'; Ok 'both in the Start menu' (@($links).Count -eq 2) "$links"
-          $old = [int](Get-Content "$env:RUNNER_TEMP\old"); $now = @(Get-Process 'Claude Cage' -ErrorAction SilentlyContinue); $now | Format-Table Id, StartTime, MainWindowTitle | Out-String; Ok 'the old window is gone, the new one is open' ($now.Count -eq 1 -and $now[0].Id -ne $old) "$($now.Id), was $old"
-          $end = (& $cage gate --lines 2>$null | Where-Object { $_ -match '"gate"' } | Select-Object -Last 1) | ConvertFrom-Json; & $cage vpn yes $end.net; $t = & $cage check 2>&1 | Out-String; Ok 'opens after a yes' ($LASTEXITCODE -eq 0) $t
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing; Start-Sleep 20; New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\out" | Out-Null; $b = [Windows.Forms.SystemInformation]::VirtualScreen; $i = New-Object Drawing.Bitmap $b.Width, $b.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); $i.Save("$env:RUNNER_TEMP\out\after-update.jpg", [Drawing.Imaging.ImageFormat]::Jpeg)
-          $t = & "$app\goldcage.exe" status 2>&1 | Out-String; Ok 'the old name works too' ($t -match 'open, through your VPN') $t
-          exit $bad
+      - run: '[void][scriptblock]::Create((Get-Content .\.github\probe.ps1 -Raw)); [void][scriptblock]::Create((Get-Content .\windows\test\test.ps1 -Raw -Encoding UTF8))'
+      - run: Start-Process python -ArgumentList "windows\test\proxy.py 1080 $env:RUNNER_TEMP\proxy.log" -WindowStyle Hidden
+      - run: .\windows\install.cmd -y --proxy 1080
+      - run: |
+          $cage = "$env:LOCALAPPDATA\ClaudeCage\app\claudecage.exe"; $end = (& $cage gate --lines 2>$null | Where-Object { $_ -match '"gate"' } | Select-Object -Last 1) | ConvertFrom-Json; & $cage vpn yes $end.net; & $cage check | Select-Object -Last 3; exit 0
+      - run: .\.github\probe.ps1 -Out "$env:RUNNER_TEMP\out"; exit 0
       - if: always()
         run: Get-ChildItem "$env:RUNNER_TEMP\out\*.jpg" -ErrorAction SilentlyContinue | ForEach-Object { "PICTURE $($_.Name) " + [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)) }; exit 0

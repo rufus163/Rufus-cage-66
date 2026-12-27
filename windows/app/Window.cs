@@ -53,6 +53,9 @@ static class Program {
     [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int process);
     public static void Tell(int message, string profile) { PostMessage((IntPtr)0xffff, message, (IntPtr)Id(profile), (IntPtr)(Native ? 1 : 0)); }
 
+    /// %LOCALAPPDATA%\ClaudeCage\window.log: what went wrong in the window, never what is in it.
+    public static void Log(string s) { try { string f = Path.Combine(Dir, "..", "window.log"); if (File.Exists(f) && new FileInfo(f).Length > 200000) File.Delete(f); File.AppendAllText(f, DateTime.Now + " " + Name + ": " + s + "\r\n"); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+
     [STAThread]
     static void Main(string[] a) {
         bool start = a.Length > 0 && a[0] == "--start", files = a.Length > 0 && a[0] == "--files"; if (start || files) a = a.Skip(1).ToArray();
@@ -62,7 +65,7 @@ static class Program {
         bool first; using (new Mutex(true, "Local\\ClaudeCage-window-" + (Native ? "native-" : "") + profile, out first)) {
             if (!first) { AllowSetForegroundWindow(-1); Tell(Show, profile); return; }
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-            app.DispatcherUnhandledException += (s, e) => { e.Handled = true; try { File.AppendAllText(Path.Combine(Dir, "..", "window.log"), DateTime.Now + " " + e.Exception + "\r\n"); } catch (IOException) { } };
+            app.DispatcherUnhandledException += (s, e) => { e.Handled = true; Log(e.Exception.ToString()); };
             Look.Load(); Cage w = Native ? new Alone(profile) : new Cage(profile); app.SessionEnding += (s, e) => w.Leaving = true; app.MainWindow = w; w.Show(); app.Run();
         }
     }
@@ -199,7 +202,7 @@ class Cage : Window {
         foreach (int gap in new[] { 1, 0 }) { web.Margin = new Thickness(0, 0, 0, gap); web.UpdateLayout(); }
     }
     async void Settle(WebView2 w) { foreach (int ms in new[] { 0, 50, 100, 200, 400, 800, 1600 }) { await Task.Delay(ms); if (w != web || !shown) return; Fit(); } }
-    void Tell(string title, string text) { Reveal(false); home.Say(title, text.Length > 1500 ? text.Substring(text.Length - 1500) : text, "Try Again", "start"); }
+    void Tell(string title, string text) { Program.Log(title + ": " + text); Reveal(false); home.Say(title, text.Length > 1500 ? text.Substring(text.Length - 1500) : text, "Try Again", "start"); }
     void State() { state.Content = Look.Stack(true, 7, Look.Shield(unlocked ? "ok" : "lock", unlocked ? "Green" : "Orange", 18), Look.Text(unlocked ? "Protected" : "Locked", 12.5, "Dim")); state.ToolTip = unlocked ? "Every check passed. Click for details." : "Claude is offline."; System.Windows.Automation.AutomationProperties.SetName(state, unlocked ? "Protected" : "Locked"); }
     protected async Task<bool> ReadInfo() {
         var r = await Command.Run(profile, null, "app-info"); if (r.Key != 0) { Tell("Something is not right", r.Value); return false; }
@@ -250,7 +253,7 @@ class Cage : Window {
     void Locked(string line) {      // from the gateway, whenever something changes: open|ADDRESS|NETWORK|   closed WHY|ADDRESS|NETWORK|TEXT
         if (checking || busy) return; bool now = line.StartsWith("open|"); if (now == unlocked || !now && !line.StartsWith("closed")) return;
         if (aside) { unlocked = now; State(); return; }      // the other app sees to it
-        if (now) { if (resting) { resting = false; unlocked = true; State(); Opened(); home.Open(last); Reveal(wanted); } return; }
+        if (now) { if (resting) { resting = false; unlocked = true; State(); Opened(); home.Open(last); Reveal(wanted); } else Check(false); return; }      // else it was opened in a terminal
         unlocked = false; State(); Reveal(false); Shut();
         if (line.StartsWith("closed offline")) { resting = true; home.Paused("Your VPN does not answer. Nothing leaves until it is back, and then this goes on by itself."); }
         else { home.Working("Your VPN changed"); Check(false); }      // to another place, or it is off: everything is checked again
@@ -308,7 +311,7 @@ class Cage : Window {
             };
             using (var r = new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("page.js"))) await c.AddScriptToExecuteOnDocumentCreatedAsync(r.ReadToEnd().Replace("SCALE", Info("scale") == "1" ? "1" : "2").Replace("WAYLAND", Info("wayland") == "false" ? "false" : "true").Replace("ALONE", Program.Native ? "true" : "false"));
             c.Navigate(ours);
-        } catch (WebView2RuntimeNotFoundException) { missing = true; } catch (Exception e) { why = e.Message; }
+        } catch (WebView2RuntimeNotFoundException) { missing = true; } catch (Exception e) { why = e.Message; Program.Log(e.ToString()); }
         if (missing) { modal++; if (Look.Ask(this, "Microsoft\u2019s WebView2 Runtime is missing", "The window needs it, and this PC does not have it.", "Get It from Microsoft", "Cancel") == 0) Process.Start("https://go.microsoft.com/fwlink/p/?LinkId=2124703"); modal--; } else if (why != null) Tell("The window could not open", why);
     }
     protected void Unload() { watch.Stop(); live = false; misses = 0; if (web != null) { var w = web; web = null; stage.Children.Remove(w); w.Dispose(); } }
