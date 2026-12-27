@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     paths: [ 'claude-check/windows/**', '.github/workflows/claude-check-windows.yml', '!**.md' ]
-concurrency: { group: 'claude-check-windows-${{ github.ref }}', cancel-in-progress: true }
+concurrency: { group: 'claude-check-${{ github.ref }}', cancel-in-progress: true }
 permissions: { contents: read }
 
 jobs:
