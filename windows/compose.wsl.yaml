@@ -3,4 +3,6 @@
 # (seccomp-wsl.json is desktop/seccomp.json without them; the engine writes it.)
 services:
   gateway: { security_opt: !override [ "no-new-privileges:true", "seccomp:./seccomp-wsl.json" ] }
-  desktop: { security_opt: !override [ "seccomp:./seccomp-wsl.json" ] }
+  desktop:
+    security_opt: !override [ "seccomp:./seccomp-wsl.json" ]
+    environment: { SELKIES_FRAMERATE: "60,8-240" }      # screens on a PC show 144, 165 or 240 pictures a second; the window asks for as many as yours does

@@ -249,6 +249,7 @@ static class Engine {
             Task running = relay.Run();
             relay.Configure(Config()).Wait();
             new Thread(() => Answer(note)) { IsBackground = true }.Start();
+            Speed.Full(Process.GetCurrentProcess()); Speed.Full(linux);
             running.Wait(); state = "stopping"; note("the engine has stopped");
             if (!linux.WaitForExit(20000)) linux.Kill();
         }
@@ -283,7 +284,7 @@ static class Engine {
         var open = new Dictionary<int, IPEndPoint>(); var all = Profile.All().ToList();
         foreach (var p in all) foreach (int port in p.HostPorts) open[port] = new IPEndPoint(IPAddress.Loopback, port);
         foreach (var p in all) if (p.Number("RELAY_PORT") > 0) open[p.Number("RELAY_PORT")] = new IPEndPoint(p.ProxyIsHere ? IPAddress.Loopback : IPAddress.Parse(p["PROXY_HOST"]), p.Number("PROXY_PORT"));
-        doors = open;
+        doors = open; Guard.Watch(all.Select(p => p["WORKSPACE"]), log);
         var on = new Dictionary<int, NativeHost>(); var before = natives;
         foreach (var p in all) if (p.Native) {
             NativeHost n; if (!before.TryGetValue(p.Number("NATIVE_PORT"), out n) || n.Facts != NativeHost.About(p)) { if (n != null) n.Dispose(); n = new NativeHost(p, relay, log); }

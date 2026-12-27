@@ -119,6 +119,9 @@ static class Files {
         foreach (string d in Directory.GetDirectories(from)) CopyTree(d, Path.Combine(to, Path.GetFileName(d)));
     }
 
+    /// Whether the folder X is Y or somewhere in it.
+    public static bool Within(string x, string y) { return (x.TrimEnd('\\') + "\\").StartsWith(y.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase); }
+
     // ---------- tar ----------
     public static void Entry(Stream tar, string name, byte[] data, int mode, char type = '0') {
         var h = new byte[512]; string prefix = "";

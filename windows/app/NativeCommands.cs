@@ -1,4 +1,4 @@
-// goldcage native ...: turning native commands on and off, and trying to break out of their sandbox first.
+// claudecage native ...: turning native commands on and off, and trying to break out of their sandbox first.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -37,7 +37,7 @@ static partial class Goldcage {
                 if (!p.Native) return 0;
                 Engine.Up(p); if (NativeWait()) { Ui.Say("Windows side: running"); return 0; }
                 throw new Problem("Windows side: not running. The reason is in " + Path.Combine(Place.Home, "engine.log"));
-            default: throw new Problem("Usage: goldcage native on | off | status | test | gpu on|off | trust on|off");
+            default: throw new Problem("Usage: claudecage native on | off | status | test | gpu on|off | trust on|off");
         }
     }
     static bool NativeWait() { for (int i = 0; i < 60; i++) { if (Engine.NativeReady(p)) return true; Thread.Sleep(250); } return false; }
@@ -172,7 +172,7 @@ static partial class Goldcage {
         foreach (var t in all) if (t.Value.Result == null) ok(t.Key); else fail(t.Value.Result);
         server.Stop(); if (visitors > 0) fail("a server of this PC had " + visitors + " visitor(s) from the sandbox");
         Run.Get(Run.Info(Run.System32("schtasks.exe"), "/delete", "/f", "/tn", "goldcage-escape")); if (File.Exists(mark)) { File.Delete(mark); fail("something ran outside the sandbox"); }
-        r = Native.Try(p, "nvidia-smi -L", 20); if (Regex.IsMatch(r.Text, "GPU-[0-9a-f]{8}")) { if (p["NATIVE_GPU"] == "on") Ui.Say("  note  the graphics card tells its own ID number, as GPU is on"); else fail("the graphics card's own ID number is readable, and Windows cannot hide it. If you accept that, first run: goldcage native gpu on"); }
+        r = Native.Try(p, "nvidia-smi -L", 20); if (Regex.IsMatch(r.Text, "GPU-[0-9a-f]{8}")) { if (p["NATIVE_GPU"] == "on") Ui.Say("  note  the graphics card tells its own ID number, as GPU is on"); else fail("the graphics card's own ID number is readable, and Windows cannot hide it. If you accept that, first run: claudecage native gpu on"); }
         if (p["NATIVE_TRUST"] == "on") Ui.Say("  note  Windows' own HTTPS is on, so programs there can learn your account's and this PC's name, and can have Windows contact a server past the proxy");
         Ui.Say("  note  the drive's volume number and your account's number (SID) can be read there; Windows cannot hide those");
         return good;

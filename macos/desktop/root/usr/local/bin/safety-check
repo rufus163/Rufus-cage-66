@@ -23,6 +23,9 @@ def read(path, n=4000):
         with open(path, "rb") as f: return f.read(n).replace(b"\0", b" ").decode(errors="replace").strip()
     except OSError: return ""
 
+WINDOWS = "microsoft" in read("/proc/version").lower()     # the same cage on a PC, in WSL
+def words_for(text): return text.replace("Apple menu > About This Mac", "what wmic bios get serialnumber says on your PC").replace("Mac", "PC") if WINDOWS else text
+
 def run(*cmd, t=10, **kw):
     try: return subprocess.run(cmd, capture_output=True, text=True, timeout=t, **kw)
     except (OSError, subprocess.TimeoutExpired): return subprocess.CompletedProcess(cmd, 1, "", "")
@@ -121,6 +124,7 @@ def c_folders():
     for line in read("/proc/self/mountinfo", 1 << 20).splitlines():
         a, b = line.split(" - ", 1); root, point = a.split()[3:5]; kind = b.split()[0]
         names |= set(re.findall(r"/Users/([^/ ]+)", root + " " + point)) - {"Shared"}
+        if WINDOWS: names |= {n for n in re.findall(r"[a-z]:\\users\\([^\\; ]+)", line.replace("\\134", "\\").replace("\\040", "_"), re.I) if n.lower() != "public"}
         if point not in usual and kind in ("ext4", "xfs", "btrfs", "virtiofs", "9p", "nfs", "nfs4", "cifs", "fuse", "fakeowner", "overlay", "vfat", "apfs"): extra.append(point)
     if extra: yield "bad", f"A folder from outside is visible that should not be: {extra[0]}"
     else: yield "ok", "Of your Mac's files, only the shared folder can be seen"
@@ -193,10 +197,23 @@ def c_identity():
     yield "info", f"Programs see a computer called \"{socket.gethostname()}\", with a random ID and a made-up network address" + (f" ({mac})" if mac else "")
 def c_native():
     if not read("/config/.config/hostrun/settings", 9): yield "ok", "Commands on the Mac itself are off"; return
-    out = run("su", "-s", "/bin/bash", "abc", "-c", "cd /workspace && hostrun -n 'sh -c \"ls /Users/*/Library >/dev/null 2>&1 && echo LEAK || echo caged\"'", t=20).stdout
+    look = r"dir /b C:\Users >nul 2>&1 && echo LEAK || echo caged" if WINDOWS else 'sh -c "ls /Users/*/Library >/dev/null 2>&1 && echo LEAK || echo caged"'
+    out = run("su", "-s", "/bin/bash", "abc", "-c", f"cd /workspace && hostrun -n '{look}'", t=20).stdout
     if "LEAK" in out: yield "bad", "Commands on the Mac can read your home folder there"
     elif "caged" in out: yield "ok", "Commands on the Mac are on, and kept to the shared folder"
     else: yield "info", "Commands on the Mac are on but not answering"
+
+def c_windows():   # a Hyper-V socket would lead to your drives. Ask for one, also as an old 32-bit program would
+    try: socket.socket(40, socket.SOCK_STREAM).close(); yield "bad", "Programs can talk to Windows directly"; return
+    except OSError: pass
+    if os.uname().machine == "x86_64":
+        code = bytes.fromhex("6a006a016a2889e1bb01000000b866000000cd80c1e81f89c3b801000000cd80")
+        elf = b"\x7fELF\1\1\1" + bytes(9) + struct.pack("<HHIIIIIHHHHHH", 2, 3, 1, 0x8048054, 52, 0, 0, 52, 32, 1, 0, 0, 0) + struct.pack("<8I", 1, 0, 0x8048000, 0x8048000, 84 + len(code), 84 + len(code), 5, 4096)
+        f = os.memfd_create("x"); os.write(f, elf + code)
+        try: hit = subprocess.run([f"/proc/self/fd/{f}"], pass_fds=[f]).returncode == 0
+        except OSError: hit = False
+        if hit: yield "bad", "32-bit programs can talk to Windows directly"; return
+    yield "ok", "Programs cannot talk to Windows or reach its drives"
 
 def c_powers():
     have = int(re.search(r"CapBnd:\s*(\w+)", read("/proc/self/status")).group(1), 16)
@@ -285,7 +302,7 @@ def verdict(more, said):     # an address, against what you told this check befo
     return "look", said + ". This must be your VPN's, not your own", ask
 
 CHECKS = [("address", c_address)] + [("leaks", f) for f in (c_tunnel, c_direct, c_ipv6, c_dns, c_proxy, c_lan, c_rules)] + \
-         [("mac", f) for f in (c_folders, c_serial, c_radio, c_settings, c_clock, c_browser, c_native, c_identity)] + [("walls", f) for f in (c_powers, c_engine, c_kernel, c_sandbox)]
+         [("mac", f) for f in (c_folders, c_serial, c_radio, c_settings, c_clock, c_browser, c_native, c_identity)] + [("walls", f) for f in (*([c_windows] if WINDOWS else []), c_powers, c_engine, c_kernel, c_sandbox)]
 if "--gate" in sys.argv: CHECKS = [("leaks", c_closed)] + CHECKS[1:]
 if "--after" in sys.argv: CHECKS = [("leaks", f) for f in (c_exit, c_udp, c_ipv6, c_lookup)]
 
@@ -294,7 +311,7 @@ def results():     # as they come in
         section, f = CHECKS[k]
         try: got = list(f())
         except Exception as e: got = [("look", f"One test could not run ({f.__name__[2:]}: {type(e).__name__})")]
-        return [{"id": f"{k:02}.{i}", "check": f.__name__[2:], "section": section, "kind": r[0], "text": r[1], **({"more": r[2]} if len(r) > 2 else {})} for i, r in enumerate(got)]
+        return [{"id": f"{k:02}.{i}", "check": f.__name__[2:], "section": section, "kind": r[0], "text": words_for(r[1]), **({"more": r[2]} if len(r) > 2 else {})} for i, r in enumerate(got)]
     with ThreadPoolExecutor(len(CHECKS)) as p:
         for done in as_completed([p.submit(one, k) for k in range(len(CHECKS))]): yield from done.result()
 
@@ -304,18 +321,23 @@ def terminal():
     if tty: print("Checking...", end="\r", flush=True)
     all_ = sorted(results(), key=lambda r: r["id"]); mark = {"ok": color(32, "ok  "), "look": color(33, "LOOK"), "bad": color(31, "FAIL"), "info": "    "}
     for key, title in SECTIONS.items():
-        print("\n" + title)
+        print("\n" + words_for(title))
         for r in all_:
             if r["section"] == key:
                 print(f"  {mark[r['kind']]}  {r['text']}")
                 if r.get("more", {}).get("ask") and r["more"]["main"]: print("        To confirm it once, open Safety Check inside the cage.")
-                if "command" in r.get("more", {}): print(f"        To match them, in Terminal on your Mac: {r['more']['command']}")
+                if "command" in r.get("more", {}): print(f"        To match them, in Terminal on your {words_for('Mac')}: {r['more']['command']}")
     bad, look = (sum(r["kind"] == k for r in all_) for k in ("bad", "look"))
     print("\n" + (color(31, "NOT SAFE: see FAIL above.") if bad else color(33, "No internet in here. If your VPN is off, that is right: nothing gets out without it. Connect it and run this again.") if any(r.get("more", {}).get("offline") for r in all_) else color(33, "Nothing got out. Have a look at the lines marked LOOK.") if look else color(32, "All good.")))
     print("What websites see through Chrome: open Safety Check inside the cage.")
     sys.exit(1 if bad else 0)
 
 # ---------- in a window ----------
+def html():
+    t = open("/usr/local/lib/cage/safety-check.html", encoding="utf-8").read()
+    if WINDOWS:
+        for a, b in (("this is a Mac", "this is a Windows PC"), ("mentions a Mac", "mentions Windows"), ("your Mac", "your PC"), ("/mac|apple|iphone|metal/i", "/windows|win32|win64|direct3d|microsoft/i")): t = t.replace(a, b)
+    return t.encode()
 def window():
     key, state, beat = secrets.token_urlsafe(16), {"run": 0, "done": False, "results": []}, [time.time() + 60]
     def work(n):
@@ -332,7 +354,7 @@ def window():
             self.send_response(code); self.send_header("Content-Type", kind); self.send_header("Cache-Control", "no-store"); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
         def do_GET(self):
             beat[0] = time.time()
-            if self.path == f"/{key}/": self.send(open("/usr/local/lib/cage/safety-check.html", "rb").read(), "text/html; charset=utf-8")
+            if self.path == f"/{key}/": self.send(html(), "text/html; charset=utf-8")
             elif self.path == f"/{key}/state": self.send(json.dumps({**state, "zone": read("/etc/timezone"), "lang": os.environ.get("LANG", "").split(".")[0].replace("_", "-")}).encode())
             else: self.send(b"", code=404)
         def do_POST(self):

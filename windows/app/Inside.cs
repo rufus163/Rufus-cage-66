@@ -94,8 +94,8 @@ static class Inside {
     static int Net(int[] ports) {       // the way out, and the one that Link below asks
         var relay = new Relay(Console.OpenStandardOutput(), Console.OpenStandardInput(), true) { Where = p => new IPEndPoint(IPAddress.Loopback, p) };
         var running = relay.Run();
-        if (!Walled()) { relay.SayLog("these commands could see your network, so they do not run. Put that right with: goldcage native on").Wait(); return 1; }
-        if (relay.Serve(ports).Count > 0) { relay.SayLog("port " + string.Join(" or ", ports) + " is used by another program; choose another with: goldcage config GATEWAY_PORT").Wait(); return 1; }
+        if (!Walled()) { relay.SayLog("these commands could see your network, so they do not run. Put that right with: claudecage native on").Wait(); return 1; }
+        if (relay.Serve(ports).Count > 0) { relay.SayLog("port " + string.Join(" or ", ports) + " is used by another program; choose another with: claudecage config GATEWAY_PORT").Wait(); return 1; }
         relay.SayReady().Wait(); while (!running.Wait(20000)) if (!Walled()) { relay.SayLog("a service of Windows started again and answers the sandbox; closing that").Wait(); return 1; } return 0;
     }
 
@@ -120,7 +120,7 @@ static class Inside {
 
     static int Command(string[] ask) {      // folder, "script" or "words", then those
         SetConsoleOutputCP(65001); SetConsoleCP(65001);         // text is UTF-8 on the other side
-        if (!Walled()) return Fail("the sandbox is not closed at the moment, so nothing runs in it. If this stays so, on Windows: goldcage native on");
+        if (!Walled()) return Fail("the sandbox is not closed at the moment, so nothing runs in it. If this stays so, on Windows: claudecage native on");
         Console.CancelKeyPress += (s, e) => e.Cancel = true;    // Ctrl-C is for the command
         Folders();
         try { Directory.SetCurrentDirectory(ask[0]); } catch (Exception e) { return Fail(ask[0] + ": " + e.Message); }

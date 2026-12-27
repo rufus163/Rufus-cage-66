@@ -1,6 +1,6 @@
 #!/usr/bin/python3 -I
 # hostrun: run a command on Windows itself, natively, inside the sandbox around native commands.
-# Turned on with `goldcage native on`. Output, input and exit code pass straight through.
+# Turned on with `claudecage native on`. Output, input and exit code pass straight through.
 # The other end is app/Native.cs. Both speak in frames: a letter, a length (4 bytes), then that many bytes.
 import asyncio, os, re, select, signal, socket, struct, subprocess, sys, time
 
@@ -23,7 +23,7 @@ This Linux desktop runs on a Windows PC. `hostrun` runs a command on Windows its
 - On the Windows side write 127.0.0.1 instead of localhost: Windows does not look names up in the sandbox (Node, Python, Java and curl know localhost all the same).
 - Newer Pythons there first say "Failed to find real location of ...python.exe" on standard error. That is harmless: the sandbox does not tell them which drive it is.
 - The Windows side is sandboxed: it can only touch /workspace (use %TEMP% for temporary files), and the internet works through the proxy only. A refusal there is deliberate; do not look for ways around it. Git Bash and other MSYS or Cygwin programs do not start there; use this Linux for shell scripts. New Windows programs have to be installed by the user.
-- HTTPS works in Node, npm, Python, pip, Git, Java and Go. Programs that leave it to Windows (.NET with NuGet, PowerShell, curl.exe, cargo) fail with "The requested security package does not exist" or "Authentication failed" until the user allows it in Windows with `goldcage native trust on`, which makes the sandbox less strict. Otherwise download here, into /workspace.
+- HTTPS works in Node, npm, Python, pip, Git, Java and Go. Programs that leave it to Windows (.NET with NuGet, PowerShell, curl.exe, cargo) fail with "The requested security package does not exist" or "Authentication failed" until the user allows it in Windows with `claudecage native trust on`, which makes the sandbox less strict. Otherwise download here, into /workspace.
 """
 
 
@@ -177,7 +177,7 @@ def main():
         return refresh_docs()
     conf = settings()
     if not conf and a[:1] not in ([], ["-h"], ["--help"]):
-        die("native Windows commands are off. Turn them on from Windows with: goldcage native on")
+        die("native Windows commands are off. Turn them on from Windows with: claudecage native on")
     folder, stdin = os.getcwd(), True
     while a and a[0].startswith("-") or not a:
         o = a.pop(0) if a else "-h"
@@ -219,7 +219,7 @@ def main():
     try:
         return run(conf, conf["DIR"] + (real[len("/workspace"):].replace("/", "\\") or "\\"), [translate(w, conf["DIR"]) for w in a], stdin)
     except (OSError, Lost):
-        die("could not reach the Windows side. On Windows, run: goldcage native status", 255)
+        die("could not reach the Windows side. On Windows, run: claudecage native status", 255)
 
 
 sys.exit(main())

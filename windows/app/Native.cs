@@ -190,8 +190,8 @@ class Native {
             try {
                 c.NoDelay = true; var s = c.GetStream(); s.ReadTimeout = 15000; byte[] data; char kind = Receive(s, out data); s.ReadTimeout = Timeout.Infinite;
                 var ask = Encoding.UTF8.GetString(data).Split('\0'); int port;
-                if (!Same(ask[0], p["NATIVE_KEY"])) { Tell(s, "Windows does not know this desktop. On Windows, run: goldcage native on"); return; }
-                if (through == null) { Tell(s, "native commands are still starting. If this stays so, run on Windows: goldcage native status"); return; }      // so nothing runs before inside.exe has checked the sandbox's network
+                if (!Same(ask[0], p["NATIVE_KEY"])) { Tell(s, "Windows does not know this desktop. On Windows, run: claudecage native on"); return; }
+                if (through == null) { Tell(s, "native commands are still starting. If this stays so, run on Windows: claudecage native status"); return; }      // so nothing runs before inside.exe has checked the sandbox's network
                 if (kind == 'P' && ask.Length == 2 && int.TryParse(ask[1], out port) && port > 0 && port < 65536) { var r = through; if (r != null) { Send(s, 'S', null, 0); mine = false; r.Connect(c, port); } }
                 else if (kind == 'R' && ask.Length >= 7) Command(s, ask);
             } catch (IOException) { } catch (ObjectDisposedException) { } catch (Exception e) { log(e.ToString()); } finally { if (mine) c.Close(); }
