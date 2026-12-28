@@ -3,7 +3,7 @@
 export LC_ALL=C; cd "$(dirname "$0")/../.."; say() { printf '\n=== %s\n' "$*"; }
 box() { sandbox-exec -f "$1" -D HOME="$HOME" -D FOLDER="$PWD" -D SELF="$PWD/onlyvpn.sh" "${@:2}"; }
 printf '#!/bin/bash\n[ "$1" = -p ] && printf "%%s" "$2" > /tmp/wall.sb; echo works\n' > /tmp/dump; chmod +x /tmp/dump; SANDBOX_EXEC=/tmp/dump bash onlyvpn.sh check claude >/dev/null 2>&1; wc -c /tmp/wall.sb; sw_vers -productVersion; csrutil status
-W="$(cat /tmp/wall.sb)"; D='(version 1)(allow default)'
+W="$(cat /tmp/wall.sb)"$'\n'; D='(version 1)(allow default)'
 say "names"; for n in necp-client-open system-necp-client-action network-path system-net network-necp syscall-unix syscall-mach syscall-mig mach-message-send necp-client-action; do printf '(version 1)(allow default)(when (defined? (quote %s)) (deny process-exec))' $n > /tmp/x.sb; sandbox-exec -f /tmp/x.sb /usr/bin/true 2>/dev/null && echo "$n unknown" || echo "$n known"; done
 grep -rhoE "^\(version [0-9]+\)" /System/Library/Sandbox/Profiles /usr/share/sandbox 2>/dev/null | sort | uniq -c
 cat > /tmp/n.c <<'C'
@@ -25,9 +25,12 @@ let done = DispatchSemaphore(value: 0); URLSession(configuration: c).dataTask(wi
 S
 xcrun swiftc -swift-version 5 /tmp/p.swift -o /tmp/p 2>&1 | grep error
 try() { printf '%s' "$2" > /tmp/x.sb; echo "--- $1"; box /tmp/x.sb /tmp/n 2>&1 | sed 's/^/  /'; box /tmp/x.sb /tmp/p 2>&1 | cut -c1-300; }
-say "which form of the rule is obeyed"
-for v in 1 2 3; do for r in '(allow default)(deny necp-client-open)' '(allow default)(deny system-necp-client-action)(deny necp-client-open)' '(allow default)(deny syscall-unix (syscall-number SYS_necp_open))' '(allow default)(deny necp*)' '(allow default)(deny system*)' '(deny default)(allow file* process* sysctl* mach* signal ipc*)' '(deny default)(allow file* process* sysctl* mach* signal ipc* syscall* network* system*)' '(deny default)(allow file* process* sysctl* mach* signal ipc* system*)(allow syscall-unix (require-not (syscall-number SYS_necp_open)))'; do
-  printf 'v%s %-110s outside: %-46s inside: %s\n' $v "$r" "$(sandbox-exec -p "(version $v)$r" /tmp/n 2>&1 | tail -1 | cut -c1-90)" "$(/tmp/n "(version $v)$r" 2>&1 | tail -1 | cut -c1-90)"; done; done
-say "the wall in other versions"; try "no wall" "$D"; for v in 2 3; do try "version $v" "$(printf '%s' "$W" | sed "s/(version 1)/(version $v)/")(deny necp-client-open)(deny system-necp-client-action)"; done
-try "version 3, calls" "$(printf '%s' "$W" | sed "s/(version 1)/(version 3)/")(deny syscall-unix (syscall-number SYS_necp_open) (syscall-number SYS_necp_client_action))"
-say "refused"; log show --last 40s --style compact --predicate 'eventMessage CONTAINS "deny" AND process == "kernel"' 2>/dev/null | grep -oE '(^| )(p|n)\([0-9]+\) deny.*(necp|syscall).*' | sed -E 's/\([0-9]+\)//g' | sort | uniq -c | sort -rn | head -12
+A='(deny system-necp-client-action (necp-client-action NECP_CLIENT_ACTION'
+say "network paths"
+try "no wall" "$D" & sleep 3; wait; try "the wall" "$W"; try "canary: file reading denied" "$W(deny file-read* (literal \"/tmp/p\"))"; try "wall, no open" "$W(deny necp-client-open)"; try "wall, no result" "$W${A}_COPY_RESULT))"
+try "wall, no add" "$W${A}_ADD))"; try "wall, no actions" "$W(deny system-necp-client-action)"; try "wall, no mach services" "$W"'(deny mach-lookup (global-name "com.apple.nehelper") (global-name-prefix "com.apple.networkd") (global-name-prefix "com.apple.symptomsd") (global-name-prefix "com.apple.nesession"))'
+try "wall, no open, no mach services" "$W"'(deny necp-client-open)(deny mach-lookup (global-name "com.apple.nehelper") (global-name-prefix "com.apple.networkd") (global-name-prefix "com.apple.symptomsd") (global-name-prefix "com.apple.nesession"))'
+say "the Claude app"; for i in $(seq 40); do [ -e /tmp/claude.done ] && break; sleep 1; done
+app() { : > /tmp/hosts; printf '%s' "$2" > /tmp/y.sb; box /tmp/y.sb /Applications/Claude.app/Contents/MacOS/Claude --no-sandbox --proxy-server=http://127.0.0.1:1082 --force-webrtc-ip-handling-policy=disable_non_proxied_udp > /tmp/app.log 2>&1 & local a=$!; sleep 14; printf '%-28s %s, windows: %s, asked for: %s\n' "$1" "$(kill -0 $a 2>/dev/null && echo runs || echo ENDED)" "$(pgrep -f 'Claude Helper \(Renderer\)' | wc -l | tr -d ' ')" "$(sort -u /tmp/hosts | tr '\n' ' ' | cut -c1-200)"; screencapture -x /tmp/s.png; sips -Z 900 -s format jpeg -s formatOptions 50 /tmp/s.png --out /tmp/s.jpg >/dev/null; echo "PICTURE $3 $(base64 -i /tmp/s.jpg | tr -d '\n')"; kill $a; wait $a 2>/dev/null; sleep 1; }
+app "wall, no open" "$W(deny necp-client-open)" open; app "wall, no result" "$W${A}_COPY_RESULT))" result
+say "refused"; log show --last 60s --style compact --predicate 'eventMessage CONTAINS "deny" AND process == "kernel"' 2>/dev/null | grep -oE '(^| )(p|n|Claude[^ ]*)\([0-9]+\) deny.*(necp|syscall).*' | sed -E 's/\([0-9]+\)//g' | sort | uniq -c | sort -rn | head -12

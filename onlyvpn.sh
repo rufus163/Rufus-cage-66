@@ -132,7 +132,8 @@ EOF
 (allow file-write* (subpath (param "FOLDER")) (subpath (string-append (param "HOME") "/.codex")) (subpath (string-append (param "HOME") "/Library/Caches")))
 (deny file-write* (subpath (string-append (param "HOME") "/Library/LaunchAgents")))
 EOF
-  echo '(deny file-write* (literal (param "SELF")))      ; or the next start could be without a wall'
+  # Or the next start could be without a wall
+  echo '(deny file-write* (literal (param "SELF")))'
 }
 walled() {  # walled COMMAND...
   local p="http://127.0.0.1:$PORT" no="localhost,127.0.0.1,::1,.local"
