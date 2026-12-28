@@ -79,9 +79,10 @@ static class Hands {
     [DllImport("gdi32.dll")] static extern bool BitBlt(IntPtr to, int x, int y, int w, int h, IntPtr from, int fx, int fy, int how);
     /// Opens a website the way programs do it: in the browser of whoever they run as
     public static int Link() {
-        foreach (string k in new[] { @"HKEY_CURRENT_USER\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice", @"HKEY_CLASSES_ROOT\https\shell\open\command", @"HKEY_CLASSES_ROOT\MSEdgeHTM\shell\open\command" }) Console.WriteLine(k + ": " + (Microsoft.Win32.Registry.GetValue(k, k.EndsWith("UserChoice") ? "ProgId" : "", null) ?? "-"));
-        foreach (string what in new[] { "https://example.org/", "microsoft-edge:https://example.org/" }) { try { using (var p = Process.Start(new ProcessStartInfo(what) { UseShellExecute = true })) Console.WriteLine(what + ": started " + (p == null ? "by somebody else" : p.ProcessName)); } catch (Exception e) { Console.WriteLine(what + ": " + e.Message); } Thread.Sleep(6000); Console.WriteLine("Edge: " + Process.GetProcessesByName("msedge").Length + ", asks what to open it with: " + Process.GetProcessesByName("OpenWith").Length); }
-        Thread.Sleep(60000); return 0;
+        Func<ProcessStartInfo, string> start = i => { try { using (var p = Process.Start(i)) return "started " + (p == null ? "by somebody else" : p.ProcessName); } catch (Exception e) { return e.Message + " " + (e is System.ComponentModel.Win32Exception ? "" + ((System.ComponentModel.Win32Exception)e).NativeErrorCode : ""); } };
+        Console.WriteLine("https: " + start(new ProcessStartInfo("https://example.org/") { UseShellExecute = true })); Console.WriteLine("mailto: " + start(new ProcessStartInfo("mailto:a@example.org") { UseShellExecute = true }));
+        string f = Path.Combine(Environment.GetEnvironmentVariable("USERPROFILE"), "page"); foreach (string e in new[] { ".html", ".txt" }) { File.WriteAllText(f + e, "x"); Console.WriteLine(e + ": " + start(new ProcessStartInfo(f + e) { UseShellExecute = true })); }
+        Thread.Sleep(2000); Console.WriteLine("Edge: " + Process.GetProcessesByName("msedge").Length + ", asks what to open it with: " + Process.GetProcessesByName("OpenWith").Length); Thread.Sleep(60000); return 0;
     }
     static IntPtr Yours() { IntPtr w = FindWindow(null, Aim.Title); if (w == IntPtr.Zero) throw new Exception("your window was not found"); return w; }
     /// Opens the Start menu, if it is not open: the way windows can ask for it, then with the Windows key
