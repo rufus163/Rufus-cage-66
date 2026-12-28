@@ -124,12 +124,12 @@ Not found in there: real addresses, the router, Wi-Fi, location, serial numbers,
 
 Setting up, checking and starting may take a while. Once Claude is open, it should feel like Claude without the guard:
 
-- **Files and folders**: any of your normal files, in any folder and on any drive, chosen in Claude itself. You give no folder by hand.
+- **Files and folders**: any of your normal files, in any folder and on any drive, chosen in Claude itself. You give no folder by hand. The dialogs for that come as fast as without the guard.
 - **What you set in your own Claude** is taken over before Claude opens: `CLAUDE.md`, skills, commands, agents, plugins, settings, MCP servers and the extensions of the Claude app. What you change in here later stays, and your own files are never touched. Keys that an extension keeps for you are locked to your own Windows account, so such an extension asks for its key once more.
 - **Git, SSH and GitHub** use your own sign-ins and keys, all through your VPN. Settings that lead to your VPN app's port, as one makes them for Git or npm, do no harm.
 - **Opening a folder, or "show in folder"**, happens in your own Explorer. Pictures, texts, PDF and Office files, sound and films open in your own programs, which go online by themselves as always. Web pages, scripts and everything that could contain a program open behind the wall or not at all.
-- **Dragging files** onto Claude works by a small helper with your own rights, which pastes them there. With whole folders this was not tried: choose those with Claude's own button.
-- **Notifications** come from Claude Guard: when Claude is done or has a question, Windows shows "Claude is done, or has a question for you.", and a click on it brings Claude to the front. What it is about is not in it, and it has no buttons to answer with.
+- **Dragging files** onto Claude works by a small helper with your own rights: Windows does not hand them from your Explorer to a program of another account, so the helper takes what you drop and drags it on into Claude, in the same place. That takes about a fifth of a second. What Claude shows while something hovers over it appears only then.
+- **Notifications** come from Claude Guard: when Claude is done or has a question, Windows shows "Claude is done, or has a question for you.", and a click on it brings Claude to the front. With "Do not disturb" it waits in Windows' list, as any other. What it is about is not in it, and it has no buttons to answer with.
 - **Light and dark** follow Windows at once.
 - **Voice, screenshots, keyboard shortcut, keeping the PC awake, local servers** work without a switch.
 
