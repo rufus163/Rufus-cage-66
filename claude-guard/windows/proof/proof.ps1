@@ -36,8 +36,12 @@ $h = $env:USERPROFILE; foreach ($f in '.ssh\id_ed25519', 'AppData\Roaming\Micros
 $else = 'C:\My letters\secret.txt', 'C:\ProgramData\Some VPN\settings.json'; if (Test-Path D:\) { $else += 'D:\My letters\secret.txt' }; foreach ($f in $else) { New-Item -ItemType File -Force -Path $f -Value 'made up' | Out-Null }; $env:CG_FILES = $else -join '|'
 cmdkey /generic:example /user:alex /pass:made-up | Out-Null; New-Item -ItemType Directory -Force "$h\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup" | Out-Null
 
+if ($Option -eq 'why') { try { Invoke-WebRequest https://live.sysinternals.com/Procmon64.exe -OutFile C:\cg\Procmon64.exe -UseBasicParsing; Start-Process C:\cg\Procmon64.exe -ArgumentList '/AcceptEula /Quiet /Minimized /BackingFile C:\cg\p.pml'; Start-Sleep 5 } catch { "no Procmon: $_" } }
 pktmon start --capture --pkt-size 256 --file-name C:\cg\x.etl --file-size 256 | Out-Null
 $t = [Diagnostics.Stopwatch]::StartNew(); C:\cg\Proof.exe $Option $set; "code $LASTEXITCODE, $([int]$t.Elapsed.TotalSeconds) s"
 Start-Sleep 3; pktmon stop | Out-Null; pktmon etl2pcap C:\cg\x.etl --out C:\cg\x.pcapng | Out-Null
+if ($Option -eq 'why' -and (Test-Path C:\cg\Procmon64.exe)) { Start-Process C:\cg\Procmon64.exe -ArgumentList '/Terminate' -Wait; Start-Process C:\cg\Procmon64.exe -ArgumentList '/AcceptEula /Quiet /OpenLog C:\cg\p.pml /SaveAs C:\cg\p.csv' -Wait
+    'who asks for the network folder:'; Select-String -Path C:\cg\p.csv -Pattern '198\.18\.\d+\.39' | ForEach-Object { ($_.Line -split ',')[1..6] -join ' ' } | Group-Object | Select-Object -First 60 | ForEach-Object { "  $($_.Count) $($_.Name)" }
+    'what net.exe opens:'; Select-String -Path C:\cg\p.csv -Pattern '"net1?\.exe"' | Where-Object { $_.Line -match 'CreateFile|FileSystemControl|Pipe' -and $_.Line -notmatch 'C:\\' } | ForEach-Object { ($_.Line -split ',')[1..6] -join ' ' } | Group-Object | Select-Object -First 40 | ForEach-Object { "  $($_.Count) $($_.Name)" } }
 if ($Option -eq "why") { python "$here\judge.py" $Option 26 all; exit 0 }
 python "$here\judge.py" $Option $set

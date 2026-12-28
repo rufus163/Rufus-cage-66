@@ -93,7 +93,7 @@ class Doors {
     static readonly Regex Closed = new Regex(@"^(Mup|LanmanRedirector|LanmanDatagramReceiver|WebDavRedirector|MRxDAV|RdpDr|TSClient|P9Rdr|Netb.*|NPF.*|Ndis|Ndisuio|NdisWan.*|NDMP\d+|Tcp6?|Udp6?|RawIp6?|Ip6?|Tdx|\{[0-9A-F-]{36}\}|HarddiskVolume\d+|HarddiskVolumeShadowCopy\d+|Volume.*|CdRom\d+|Floppy\d+|VeraCrypt.*|TrueCrypt.*|ImDisk.*|VBox.*|hgfs|vmhgfs.*|vsock)$", RegexOptions.IgnoreCase);
     // and whatever says that it has to do with networks, network folders or modems, except these two: programs talk to each other on this PC through them
     static readonly HashSet<int> Kinds = new HashSet<int> { 0x05, 0x06, 0x10, 0x12, 0x13, 0x14, 0x17, 0x1B, 0x21, 0x28, 0x2B, 0x2E, 0x35, 0x36, 0x38 };
-    static readonly Regex Open = new Regex(@"^(Afd|Nsi|NamedPipe|Null)$", RegexOptions.IgnoreCase);
+    static readonly Regex Open = new Regex(@"^(Afd|Nsi|NamedPipe|Null|MountPointManager)$", RegexOptions.IgnoreCase);
     void Devices(bool on) {
         var keep = new HashSet<string>(new[] { Root }.Concat(open).Select(d => Target(Path.GetPathRoot(d).TrimEnd('\\'))), StringComparer.OrdinalIgnoreCase); var well = new List<string>(); var not = new List<string>();
         foreach (string folder in new[] { @"\Device", @"\Device\NPCAP" }) foreach (var o in Win.Objects(folder)) {
