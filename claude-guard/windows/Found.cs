@@ -147,6 +147,13 @@ static class Found {
         return new Verdict { Kind = "safe", Title = "Safe to open Claude now", Text = vpn };
     }
     /// Whether Claude can open your own folders and your drives, as tried behind the wall. Not a risk if it cannot, but it is not what you want
+    /// A drive that Windows lets every program read as a whole, with something on it that is to stay closed to Claude
+    public static Row Bare(IEnumerable<string> drives, IEnumerable<string> closed) {
+        var hit = drives.Where(d => closed.Any(f => !string.IsNullOrEmpty(f) && f.StartsWith(d, StringComparison.OrdinalIgnoreCase))).OrderBy(d => d).ToList(); if (hit.Count == 0) return null; string which = (hit.Count == 1 ? "Drive " : "Drives ") + string.Join(", ", hit);
+        return new Row { Group = Files, Level = 1, Title = which + " can be read past " + (hit.Count == 1 ? "its" : "their") + " files", Value = "Windows lets every program read " + (hit.Count == 1 ? "this drive" : "these drives") + " as a whole",
+            Why = "Something that is closed to Claude is kept there, such as your VPN app's folder. Windows applies the permissions of such a drive (a virtual disk, for example) to every file on it, so Claude Guard cannot close the drive itself without closing all its files. A program that reads the drive as a whole gets past the permissions of single files.",
+            Fix = "Keep your VPN app, and what should stay closed to Claude, on an ordinary drive, such as the one Windows is on.", Short = "readable as a whole: " + string.Join(", ", hit) };
+    }
     public static Row Places(List<Tried> files) {
         if (files.Count == 0) return null; var shut = files.Where(t => t.Refused || !t.Got.StartsWith("WORKS")).ToList(); var open = files.Except(shut).Select(t => t.Name).ToList();
         if (shut.Count == 0) return new Row { Group = Yours, Level = 2, Title = "Your folders and drives", Value = "Claude can open them: " + string.Join(", ", open), Why = "Claude can use your files as it can without Claude Guard. It was tried behind the wall whether each of them opens.", Short = "open: " + string.Join(", ", open) };

@@ -77,15 +77,18 @@ class Doors {
     static readonly Regex Open = new Regex(@"^(Afd|Nsi|NamedPipe|Null|MountPointManager)$", RegexOptions.IgnoreCase);
     void Devices(bool on) {
         // drives too: not the drive itself, which tells its serial number, but one may pass through it to its files. Those with a letter: the others are Windows' own
-        var drives = new HashSet<string>(Enumerable.Range('A', 26).Select(c => Target((char)c + ":")), StringComparer.OrdinalIgnoreCase); var well = new List<string>(); var not = new List<string>(); var passes = new List<string>(); var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase); letters = Letters(); more = false;
+        var drives = new HashSet<string>(Enumerable.Range('A', 26).Select(c => Target((char)c + ":")), StringComparer.OrdinalIgnoreCase); var well = new List<string>(); var not = new List<string>(); var passes = new List<string>(); var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase); var bare = new List<string>(); letters = Letters(); more = false;
         foreach (string folder in new[] { @"\Device", @"\Device\NPCAP" }.Concat(Enumerable.Range(0, 16).Select(i => @"\Device\Harddisk" + i))) foreach (var o in Win.Objects(folder)) {
             string name = folder + "\\" + o.Key; if (o.Value != "Device" || Open.IsMatch(o.Key)) continue; bool named = Closed.IsMatch(o.Key) || folder.Contains("NPCAP") || Regex.IsMatch(name, @"\\Harddisk\d+\\DR\d+$");
             using (var h = Win.Object(name, false)) { if (!named && (h == null || !Kinds.Contains(Win.Device(h)))) continue; var was = h == null ? null : Win.Security(h); if (was == null) { not.Add(o.Key); continue; } bool drive = drives.Contains(name); int traits = Win.Traits(h); bool whole = drive && ((traits & 0x100) != 0 || Whole.Contains(name)); var b = Win.Refuse(was, sid, !on || whole ? 0 : drive ? 0x1F01FF & ~Pass : 0x1F01FF);
                 // some drives let only those pass who sit at this PC, which Claude's programs do not count as: virtual and removable ones
                 if (drive || !on) { var c = Win.Allow(b ?? was, sid, on && !whole ? Pass : 0); if (c != null) b = c; }
                 bool done = b == null || Win.Security(h, b); if (!done) not.Add(o.Key); else well.Add(o.Key);
+                // such a drive can be read as a whole by whoever its own permissions let, past the permissions of each file
+                if (whole && on && (Opening.Can(was, sid) & 1) == 1) bare.AddRange(Enumerable.Range('A', 26).Where(l => string.Equals(Target((char)l + ":"), name, StringComparison.OrdinalIgnoreCase)).Select(l => (char)l + ":"));
                 if (drive && on) { var now = Win.Security(h); passes.Add(string.Join("", Enumerable.Range('A', 26).Where(l => string.Equals(Target((char)l + ":"), name, StringComparison.OrdinalIgnoreCase)).Select(l => (char)l + ":")) + " " + o.Key + " " + traits.ToString("x") + (whole ? " (its own permissions count for every file on it, so it is left as it is)" : "") + (done ? "" : " NOT SET") + " was " + new RawSecurityDescriptor(was, 0).GetSddlForm(AccessControlSections.Access) + " is " + (now == null ? "?" : new RawSecurityDescriptor(now, 0).GetSddlForm(AccessControlSections.Access))); seen.Add(name); } }
         }
+        lock (Bare) { if (on && bare.Count > 0 && !bare.SequenceEqual(Bare)) Say("Windows lets every program read as a whole: " + string.Join(" ", bare)); Bare.Clear(); Bare.AddRange(bare); }
         Say((on ? "closed" : "opened") + " devices: " + string.Join(" ", well) + (not.Count > 0 ? "; NOT: " + string.Join(" ", not) : "") );
         // each drive in a line of its own, for whoever has to find out why Claude cannot open one
         foreach (string p in passes) Say("drive to pass through: " + p); foreach (int l in Enumerable.Range('A', 26)) { string to = Target((char)l + ":"); if (on && !string.IsNullOrEmpty(to) && !seen.Contains(to)) Say("drive " + (char)l + ": leads to " + to + ", which is none of the devices here"); }
@@ -95,6 +98,8 @@ class Doors {
     /// Drives where Windows applies the drive's own permissions to every file on it, such as virtual disks: closing the drive itself to Claude closes all its files.
     /// The device says so (see Traits in Win.cs). If one does not, and Claude still cannot open the drive, it is found by trying, and left as it is too
     static readonly HashSet<string> Whole = new HashSet<string>(StringComparer.OrdinalIgnoreCase); static bool more;
+    /// Those of them that Windows lets Claude's account read as a whole: "E:"
+    static readonly List<string> Bare = new List<string>(); public static List<string> Read() { lock (Bare) return Bare.ToList(); }
     public static bool Leave(string letter) { string to = Target(letter); if (string.IsNullOrEmpty(to)) return false; lock (Whole) { if (!Whole.Add(to)) return false; more = true; return true; } }
     /// Which drives there are, and where each leads
     static string Letters() { return string.Join("|", Enumerable.Range('A', 26).Select(c => Target((char)c + ":"))); }

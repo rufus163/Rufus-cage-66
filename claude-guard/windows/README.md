@@ -66,7 +66,7 @@ A firewall rule stops connections, but any program can still *read* the addresse
 - with the parts of Windows **closed** that answer for anybody: WMI, the settings of your network cards, network folders, and services that would start programs or fetch files for Claude,
 - with **less trust than your ordinary programs**: it cannot type into them or follow your keyboard in them.
 
-Claude's account may also not open a drive itself, past its files. Some drives, virtual disks for one, apply their own permissions to every file on them: those are left as they are, or none of their files would open.
+Claude's account may also not open a drive itself, past its files. Some drives, virtual disks for one, apply their own permissions to every file on them: those are left as they are, or none of their files would open. Where Windows lets every program read such a drive as a whole, Claude could too, past the permissions of single files. The check says so if something that is closed to Claude is kept on one, such as your VPN app's folder.
 
 Only Windows itself can make these, so a small service of Claude Guard does. It runs only while Claude Guard or Claude is open. Claude gets fewer rights than your other programs, not more.
 

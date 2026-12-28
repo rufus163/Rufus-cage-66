@@ -76,6 +76,7 @@ static class GuardTests {
         Expect("one that has the line already: nothing to do", !lonely("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;S-1-5-21-1-2-3-1001)(A;OICI;0x1301bf;;;S-1-5-21-1-2-3-1009)"));
         Expect("one that is closed to Claude on purpose stays closed", !lonely("D:P(D;OICI;FA;;;S-1-5-21-1-2-3-1009)(A;OICI;FA;;;S-1-5-21-1-2-3-1001)"));
         Expect("one that only administrators or somebody else may use stays closed", !lonely("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)") && !lonely("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;S-1-5-21-1-2-3-1002)") && !lonely("D:P(A;OICI;0x1200a9;;;S-1-5-21-1-2-3-1001)"));
+        Expect("a drive that can be read as a whole only counts if something closed is on it", Found.Bare(new[] { "E:" }, new[] { @"C:\Tools\vpn", @"C:\Windows" }) == null && Found.Bare(new string[0], new[] { @"E:\vpn" }) == null && Found.Bare(new[] { "E:", "F:" }, new[] { @"e:\Tools\vpn" }).Level == 1 && Found.Bare(new[] { "E:", "F:" }, new[] { @"e:\Tools\vpn" }).Title == "Drive E: can be read past its files");
         Expect("to pass through and nothing more: no reading, no listing, no writing", (Opening.Through & 0x20) != 0 && (Opening.Through & (1 | 2 | 4 | 0x40 | 0x10000 | 0x40000)) == 0);
         Expect("lines that only count for what is made in a folder later do not count for the folder", !lonely("D:(A;OICIIO;GA;;;S-1-5-21-1-2-3-1001)(A;;0x1200a9;;;BU)"));
 

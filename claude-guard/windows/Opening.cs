@@ -66,6 +66,8 @@ static class Opening {
     // ---------- folders on your drives whose permissions name you alone ----------
     static readonly string[] Common = { "S-1-1-0", "S-1-5-11", "S-1-5-32-545" };
     /// What these accounts may do there, by the lines that allow it. -1: a line refuses one of them something
+    /// What these permissions allow to Claude's account, by its own name or as anybody. Everything, if there are none
+    public static int Can(byte[] permissions, SecurityIdentifier claude) { var acl = new RawSecurityDescriptor(permissions, 0).DiscretionaryAcl; return acl == null ? All : May(acl, new HashSet<string>(Common) { claude.Value }); }
     static int May(RawAcl acl, HashSet<string> who) {
         int all = 0; foreach (var a in acl.OfType<CommonAce>()) { if ((a.AceFlags & AceFlags.InheritOnly) != 0 || !who.Contains(a.SecurityIdentifier.Value)) continue; if (a.AceQualifier == AceQualifier.AccessDenied) return -1; int m = a.AccessMask; if (a.AceQualifier != AceQualifier.AccessAllowed) continue;
             if ((m & 0x10000000) != 0) m |= All; if ((m & int.MinValue) != 0) m |= 0x120089; if ((m & 0x40000000) != 0) m |= 0x120116; if ((m & 0x20000000) != 0) m |= 0x1200A0; all |= m & All; } return all;

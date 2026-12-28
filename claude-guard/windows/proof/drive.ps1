@@ -18,10 +18,13 @@ function Said($n) { (Engine) | Where-Object { $_ -match "^folder $n" } | Select-
 function Message { foreach ($d in $u::RootElement.FindAll('Children', (New-Object Windows.Automation.PropertyCondition ($u::ClassNameProperty), '#32770'))) { "   a window says: '$($d.Current.Name)' $((Shown $d @('Text', 'Button')) -join ' ')" } }
 
 $ErrorActionPreference = 'Continue'; if ($c) { [W.U]::ShowWindow($c.MainWindowHandle, 6) | Out-Null }
-# types the folder into the line at the bottom, where a new dialog has its caret, and takes it with Enter: as a person would, and the dialog's buttons cannot be found otherwise
+# types the folder into the line at the bottom, where a new dialog has its caret. Enter leads into that folder, and the button takes it: pressed with the mouse, as a person would
+Add-Type -Namespace W -Name D -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr dialog, int id); [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr w, int m, IntPtr a, IntPtr b);'
 function Choose($top, $n, $path) {
-    [W.U]::SetForegroundWindow([IntPtr]$top.Current.NativeWindowHandle) | Out-Null; Start-Sleep 1; Set-Clipboard $path; [Windows.Forms.SendKeys]::SendWait('^v'); Start-Sleep 1; Picture "drive-$n"; [Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 3
-    if (-not (Said $n)) { [Windows.Forms.SendKeys]::SendWait('%s'); Start-Sleep 3 }; if (-not (Said $n)) { Picture "drive-$n-not"; Message }
+    $w = [IntPtr]$top.Current.NativeWindowHandle; [W.U]::SetForegroundWindow($w) | Out-Null; Start-Sleep 1; Set-Clipboard $path; [Windows.Forms.SendKeys]::SendWait('^v'); Start-Sleep 1; [Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 3; Picture "drive-$n"
+    if (-not (Said $n)) { $b = [W.D]::GetDlgItem($w, 1); $r = New-Object int[] 4; if ($b -ne [IntPtr]::Zero -and [W.U]::GetWindowRect($b, $r)) { [W.U]::SetCursorPos([int](($r[0] + $r[2]) / 2), [int](($r[1] + $r[3]) / 2)) | Out-Null; Start-Sleep -Milliseconds 400; [W.U]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); [W.U]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero); Start-Sleep 3 } else { '   the button to take the folder was not found' } }
+    if (-not (Said $n)) { '   the mouse did not do it: the button is pressed by a message'; [W.D]::PostMessage($w, 0x111, [IntPtr]1, [IntPtr]::Zero) | Out-Null; Start-Sleep 3 }
+    if (-not (Said $n)) { Picture "drive-$n-not"; Message }
 }
 function Away($n) { foreach ($i in 1..3) { if (-not (Said $n)) { [Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 2 } } }
 '---- the dialog for a folder, in a program that may see the screen as the Claude app may'; $top = Dialog 1; if ($top) {
