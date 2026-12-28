@@ -146,11 +146,15 @@ static class Win {
         return all;
     }
     /// The same permissions, with this refused to one account at the very front (0: as before), `below`: also for what is made below later; `later`: only for that. Null: nothing to change
+    /// Whether two permissions say the same, apart from what is refused to `sid`
+    public static bool Same(byte[] a, byte[] b, SecurityIdentifier sid) { Func<byte[], string> text = x => new RawSecurityDescriptor(Refuse(x, sid, 0) ?? x, 0).GetSddlForm(AccessControlSections.All); return text(a) == text(b); }
     public static byte[] Refuse(byte[] was, SecurityIdentifier sid, int access, bool below = false, bool later = false) {
-        var sd = new RawSecurityDescriptor(was, 0); var acl = sd.DiscretionaryAcl; if (acl == null) { if (access == 0) return null; acl = new RawAcl(2, 2); acl.InsertAce(0, new CommonAce(AceFlags.None, AceQualifier.AccessAllowed, 0x1F01FF, new SecurityIdentifier("S-1-1-0"), false, null)); sd.DiscretionaryAcl = acl; sd.SetFlags(sd.ControlFlags | ControlFlags.DiscretionaryAclPresent); }
+        var sd = new RawSecurityDescriptor(was, 0); var acl = sd.DiscretionaryAcl; byte[] before = null; if (acl != null) { before = new byte[acl.BinaryLength]; acl.GetBinaryForm(before, 0); } else { if (access == 0) return null; acl = new RawAcl(2, 2); acl.InsertAce(0, new CommonAce(AceFlags.None, AceQualifier.AccessAllowed, 0x1F01FF, new SecurityIdentifier("S-1-1-0"), false, null)); sd.DiscretionaryAcl = acl; sd.SetFlags(sd.ControlFlags | ControlFlags.DiscretionaryAclPresent); }
         for (int i = acl.Count - 1; i >= 0; i--) { var a = acl[i] as CommonAce; if (a != null && a.SecurityIdentifier == sid && a.AceQualifier == AceQualifier.AccessDenied) acl.RemoveAce(i); }
         if (access != 0) acl.InsertAce(0, new CommonAce(later && below ? AceFlags.ContainerInherit | AceFlags.InheritOnly : later ? AceFlags.ContainerInherit | AceFlags.ObjectInherit | AceFlags.InheritOnly | AceFlags.NoPropagateInherit : below ? AceFlags.ContainerInherit : AceFlags.None, AceQualifier.AccessDenied, access, sid, false, null));
-        var b = new byte[sd.BinaryLength]; sd.GetBinaryForm(b, 0); return b.SequenceEqual(was) ? null : b;
+        var after = new byte[acl.BinaryLength]; acl.GetBinaryForm(after, 0); if (before != null && before.SequenceEqual(after)) return null;
+        // without being asked to, Windows forgets that the rest came from the folder above
+        if ((sd.ControlFlags & ControlFlags.DiscretionaryAclAutoInherited) != 0) sd.SetFlags(sd.ControlFlags | ControlFlags.DiscretionaryAclAutoInheritRequired); var b = new byte[sd.BinaryLength]; sd.GetBinaryForm(b, 0); return b;
     }
 }
 

@@ -17,6 +17,7 @@ static class Kept {
     public static void Text(string name, string value) { using (var k = Registry.LocalMachine.CreateSubKey(Key)) if (value == null) k.DeleteValue(name, false); else k.SetValue(name, value); }
     public static List<string> List(string name) { return (Text(name) ?? "").Split('\n').Where(x => x != "").ToList(); }
     public static void List(string name, IEnumerable<string> all) { Text(name, string.Join("\n", all.Distinct())); }
+    public static byte[] Bytes(string name) { string s = Text(name); try { return s == null ? null : Convert.FromBase64String(s); } catch (FormatException) { return null; } }
     /// Encrypted for Windows itself (the account that the service runs as)
     public static string Secret(string name) { string s = Text(name); if (s == null) return null; try { return Encoding.UTF8.GetString(Crypt(Convert.FromBase64String(s), false)); } catch (System.ComponentModel.Win32Exception) { return null; } catch (FormatException) { return null; } }
     public static void Secret(string name, string value) { Text(name, value == null ? null : Convert.ToBase64String(Crypt(Encoding.UTF8.GetBytes(value), true))); }
@@ -44,7 +45,7 @@ class Wall : IDisposable {
             token = Win.Less(entered, Doors.Groups); Win.Trust(token, Trust); if (Kept.Text("marked") != Sid.Value) { Gently(Home); Win.Mark(Home, false, Trust); Win.Mark(@"USERS\" + Sid.Value, true, Trust); Win.Mark(@"USERS\" + Sid.Value + "_Classes", true, Trust); Kept.Text("marked", Sid.Value); }
             There(session, Sid, true); Desktop.Names(session, Sid, true);
             network = Network.Make("Claude Guard"); Kept.Text("network", network + "@" + Boot); passage = new Passage(network, Door, vpn, open, allowed); Firewall.Shut(Sid, network, s => Said.AppendLine(s));
-            doors = new Doors(Sid, Mine()) { Loop = Network.Cards(network) }; foreach (string d in Kept.List("closed")) doors.Did.Add(d); Said.Append(doors.Shut(true)); Kept.List("closed", doors.Did); Settings();
+            doors = new Doors(Sid, Mine()) { Loop = Network.Cards(network) }; foreach (string d in Kept.List("closed")) doors.Did.Add(d); doors.Was = Kept.Bytes("programs"); Said.Append(doors.Shut(true)); Kept.List("closed", doors.Did); Kept.Text("programs", doors.Was == null ? null : Convert.ToBase64String(doors.Was)); Settings();
         } catch { Dispose(); throw; }
     }
     /// The desktop belongs to your session, and a service is in one of its own: a helper over there opens it for the account, or takes that back
@@ -84,7 +85,7 @@ class Wall : IDisposable {
     public static void Remove(Action<string> say) {
         Win.Privilege("SeBackupPrivilege", "SeRestorePrivilege", "SeSecurityPrivilege", "SeTakeOwnershipPrivilege", "SeDebugPrivilege"); Left();
         var sid = Account.Sid(Name); Firewall.Open(false, say); if (sid == null) return;
-        var doors = new Doors(sid, Kept.List("folders").ToArray()); foreach (string d in Kept.List("closed")) doors.Did.Add(d); say(doors.Shut(false)); foreach (var s in System.Diagnostics.Process.GetProcesses().Select(p => p.SessionId).Distinct()) { try { Desktop.Names(s, sid, false); } catch (Exception e) { say(e.Message); } if (s != 0) try { There(s, sid, false); } catch (Exception e) { say(e.Message); } } 
+        var doors = new Doors(sid, Kept.List("folders").ToArray()); foreach (string d in Kept.List("closed")) doors.Did.Add(d); doors.Was = Kept.Bytes("programs"); say(doors.Shut(false)); foreach (var s in System.Diagnostics.Process.GetProcesses().Select(p => p.SessionId).Distinct()) { try { Desktop.Names(s, sid, false); } catch (Exception e) { say(e.Message); } if (s != 0) try { There(s, sid, false); } catch (Exception e) { say(e.Message); } } 
         foreach (string f in Kept.List("folders")) try { Shared.Folder(f, sid, false); } catch (Exception e) { say(f + ": " + e.Message); } Account.Remove(Name); say("account removed");
     }
 }
