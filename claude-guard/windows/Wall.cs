@@ -117,7 +117,9 @@ class Wall : IDisposable {
     /// Once, before anything ran in there: later this folder is Claude's, and nothing with the rights of Windows should write in it
     static void Gently(string home) { string f = Path.Combine(home, ".curlrc"); if (!File.Exists(f)) File.WriteAllText(f, "ssl-revoke-best-effort\n"); }
     /// The link by which the browser hands a sign-in back to Claude leads to the Claude in here
-    public void Links(string exe) { using (var k = Registry.Users.CreateSubKey(Sid.Value + @"_Classes\claude")) { k.SetValue("", "URL:Claude"); k.SetValue("URL Protocol", ""); using (var c = k.CreateSubKey(@"shell\open\command")) c.SetValue("", "\"" + exe + "\" " + Flags + " \"%1\""); }
+    /// And a folder that Claude opens comes up in your own Explorer (see Hand.cs), as the Explorer of another account shows nothing
+    public void Links(string exe) { foreach (string kind in new[] { "Directory", "Drive" }) using (var k = Registry.Users.CreateSubKey(Sid.Value + @"_Classes\" + kind + @"\shell")) { k.SetValue("", "open"); using (var c = k.CreateSubKey(@"open\command")) { c.SetValue("", "\"" + Program.Exe + "\" --open \"%1\""); c.SetValue("DelegateExecute", ""); } }
+         using (var k = Registry.Users.CreateSubKey(Sid.Value + @"_Classes\claude")) { k.SetValue("", "URL:Claude"); k.SetValue("URL Protocol", ""); using (var c = k.CreateSubKey(@"shell\open\command")) c.SetValue("", "\"" + exe + "\" " + Flags + " \"%1\""); }
     }
     /// A terminal of Windows with Claude Code in it. When Claude Code ends, the terminal stays. (Started this way it is Windows' own old one: the newer one starts only for you.)
     /// The few lines are in a file, as that terminal takes a command apart wherever there is a space in a path
@@ -154,7 +156,7 @@ class Wall : IDisposable {
         // and folders on your drives that their permissions keep for you alone: Claude's account gets its line there as well, as if you had given them
         var you = new SecurityIdentifier(userSid); string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows); var apart = new[] { windows, Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), Environment.GetEnvironmentVariable("ProgramW6432"), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), Path.Combine(Path.GetPathRoot(windows), "Users"), yours, Home }.Where(d => !string.IsNullOrEmpty(d)).ToList();
         foreach (string drive in Drives(true).Where(Due)) foreach (string f in Looked(drive, () => Opening.Lonely(drive, you, Sid, p => apart.Any(d => Inside(p, d) || Inside(d, p)))).Where(f => Shared.Wrong(f, yours) == null)) { if (stop()) return; say("a folder that is yours alone is opened to Claude, on " + drive); Kept.List("given", Kept.List("given").Concat(new[] { f })); Opening.Allow(f, Sid, Opening.Use, (n, bad) => far(n), stop, you); Pass(f, Sid); }
-        Kept.List("copied", Copies.Copy(entered, yours, Home, Options.Keys, Kept.List("copied"))); Yours_(userSid, yours);
+        Kept.List("copied", Copies.Copy(entered, yours, Home, Options.Keys, Kept.List("copied"))); Kept.List("habits", Habits.Copy(entered, yours, Home, Options.Keys, Kept.List("habits"))); Yours_(userSid, yours);
         SafeFileHandle yourself; if (Service.WTSQueryUserToken(Session, out yourself)) using (yourself) Kept.List("logins", Logins.Copy(yourself, entered, Options.Keys, Kept.List("logins")));
     }
     /// When each drive was looked through, and how long that took. A folder that you make later is found at the next check;

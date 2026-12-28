@@ -120,16 +120,39 @@ Listened to on a test PC, with the app of December 2026 before signing in, and w
 
 Not found in there: real addresses, the router, Wi-Fi, location, serial numbers, the hardware address of network cards.
 
+## Using Claude in there
+
+Setting up, checking and starting may take a while. Once Claude is open, it should feel like Claude without the guard:
+
+- **Files and folders**: any of your normal files, in any folder and on any drive, chosen in Claude itself. You give no folder by hand.
+- **What you set in your own Claude** is taken over before Claude opens: `CLAUDE.md`, skills, commands, agents, plugins, settings and MCP servers. What you change in here later stays, and your own files are never touched. Extensions of the Claude app have to be added once more.
+- **Git, SSH and GitHub** use your own sign-ins and keys, all through your VPN. Settings that lead to your VPN app's port, as one makes them for Git or npm, do no harm.
+- **Opening a folder** in Claude opens it in your own Explorer.
+- **Dragging files** onto Claude works by a small helper with your own rights, which pastes them there.
+- **Light and dark** follow Windows at once.
+- **Voice, screenshots, keyboard shortcut, keeping the PC awake, local servers** work without a switch.
+
+Once, you sign in to Claude in here, as Claude has a Windows account of its own. Windows asks for administrator rights when you set up, update or remove Claude Guard, and not when you open it. While Claude is open, Claude Guard only shows its window if there is something to do: an address of your VPN that you have not confirmed, or another Claude without protection. And it reminds you if your VPN is suddenly in another country.
+
+Slower than without the guard: each new connection waits for a look at your VPN's address, about a fiftieth of a second.
+
+### Cowork, Claude in Chrome, other apps and Docker
+
+Each of these could show Anthropic your real address, as each runs outside of the wall. So they stay closed:
+
+| | Why |
+|---|---|
+| **Cowork** | runs in a virtual machine that goes online by itself |
+| **Claude in Chrome**, in your own browser | the extension connects to Anthropic from your browser, with whatever address that has. In the Edge that Claude opens behind the wall it cannot |
+| **Controlling other apps** | your own programs go online by themselves, your browser among them |
+| **Docker** | containers go online through a virtual machine of their own |
+
 ## What does not work in there
 
-- **Cowork**, which needs a virtual machine and a service of its own.
 - Network folders, such as those of a NAS: Windows would fetch them past the VPN.
 - The "real path" of a file, for programs that insist on asking Windows for it in one step (cargo and uv, for example). Windows ties that to the same right that opens network folders. Node and Python find it out in another way.
 - Your browser: links and the sign-in open in an Edge of Claude's own account, behind the same wall. There, one part of Edge's own protection is switched off (the extra container around each page), because pages stay blank with it in any second account. The rest of Edge's protection stays on, and your own Edge is not changed.
-- **A Claude that restarted itself**: Windows only draws its own windows, such as the one for choosing a folder, in a Claude that Claude Guard started. If the app ends and starts itself anew, Claude Guard says so and offers to open it again.
-- **Dragging a file into Claude's window**: the file does not arrive, as the window belongs to another account. Copy it in Explorer and paste it into Claude (Ctrl+C, Ctrl+V), or choose it with Claude's own button.
 - **Notifications**: Windows refuses them to a program of another account. The service behind them runs outside of the wall, so it stays closed.
-- The keyboard shortcut that opens Claude from anywhere. Windows does not give one to a program of another account.
 - The passwords that your browser or Windows keeps for you, and files that are only in OneDrive's cloud (not tried).
 
 ## If the VPN drops at a bad moment

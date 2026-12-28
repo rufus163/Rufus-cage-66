@@ -117,6 +117,9 @@ static class Win {
     }
     /// Everything in a job stands still, or goes on
     public static void Freeze(SafeHandle job, bool on) { var b = new byte[16]; b[0] = 1; b[4] = (byte)(on ? 1 : 0); Check(SetInformationJobObject(job, 18, b, 16), on ? "pausing" : "going on"); }
+    /// Whether a program runs in it
+    public static bool In(SafeHandle job, int id) { IntPtr p = OpenProcess(0x1000, false, id); if (p == IntPtr.Zero) return false; bool is_; bool ok = IsProcessInJob(p, job, out is_); CloseHandle(p); return ok && is_; }
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool IsProcessInJob(IntPtr p, SafeHandle job, out bool is_);
     /// How many programs run in it
     public static int Count(SafeHandle job) { var b = new byte[48]; int n; return QueryInformationJobObject(job, 1, b, 48, out n) ? BitConverter.ToInt32(b, 40) : 0; }
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool QueryInformationJobObject(SafeHandle job, int what, byte[] b, int size, out int n);

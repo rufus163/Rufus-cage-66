@@ -52,7 +52,7 @@ class Service : ServiceBase {
 
     // ---------- what the window asks for ----------
     string Answer(string line, int from, SecurityIdentifier who, Func<string, bool> may) {
-        var q = Talk.Json.Deserialize<Dictionary<string, string>>(line); string what; q.TryGetValue("do", out what); string about; q.TryGetValue("what", out about); asked = Now; if (what != "state") Say("asked: " + what);
+        var q = Talk.Json.Deserialize<Dictionary<string, string>>(line); string what; q.TryGetValue("do", out what); string about; q.TryGetValue("what", out about); if (what == "inside") { int id; lock (one) return "{\"inside\":\"" + (int.TryParse(about, out id) && runs.Any(r => r.Kind != "hand" && Win.In(r.Job, id)) ? "yes" : "no") + "\"}"; } asked = Now; if (what != "state") Say("asked: " + what);
         bool same = from == session && who.Value == userSid; if (!same) { if (state.Running) return Talk.Json.Serialize(new State { Problem = "Claude is open for somebody else who is signed in to this PC.", Checked = true }); lock (one) { session = from; userSid = who.Value; home = Pc.Words(@"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\" + userSid, "ProfileImagePath") ?? ""; state.Checked = state.Good = false; checkedAt = long.MinValue / 2; } }
         switch (what) {
             case "check": Check(null); break;
@@ -68,7 +68,7 @@ class Service : ServiceBase {
             case "country": Kept.Text("country", about); state.Warn = ""; lock (one) state.Rows = state.Rows.Where(r => r.Title != Found.Moved).ToList(); break;
             case "update": if (!state.Running && !state.Busy) { state.Latest = "?"; Check(null); } break;
         }
-        lock (one) { state.Switches = Options.All(); state.Opened = runs.Select(r => r.Kind).Where(k => k != "links").Distinct().ToList(); state.Home = Kept.Text("terminal") ?? home; state.Confirmed = Kept.List("confirmed"); state.Folders = Kept.List("folders"); state.New = gate.New.Select(n => n.Address + (n.Country == "" ? "" : "  (" + n.Country + ")")).ToList(); state.Pause = state.Running && gate.State != Why.Open ? Gate.Text(gate.State) : ""; state.Pausing = "" + gate.State; state.Port = port; state.Version = Claude.Version_ ?? ""; if (wall != null) { state.Passed = (int)wall.Passage.Passed; state.Refused = (int)wall.Passage.Refused; } return Talk.Json.Serialize(state); }
+        lock (one) { state.Switches = Options.All(); state.Opened = runs.Select(r => r.Kind).Where(k => k != "links" && k != "hand").Distinct().ToList(); state.Home = Kept.Text("terminal") ?? home; state.Confirmed = Kept.List("confirmed"); state.Folders = Kept.List("folders"); state.New = gate.New.Select(n => n.Address + (n.Country == "" ? "" : "  (" + n.Country + ")")).ToList(); state.Pause = state.Running && gate.State != Why.Open ? Gate.Text(gate.State) : ""; state.Pausing = "" + gate.State; state.Port = port; state.Version = Claude.Version_ ?? ""; if (wall != null) { state.Passed = (int)wall.Passage.Passed; state.Refused = (int)wall.Passage.Refused; } return Talk.Json.Serialize(state); }
     }
     static string Error(string s) { return Talk.Json.Serialize(new Dictionary<string, object> { { "error", s } }); }
     void Give(string folder, bool on) {
@@ -201,12 +201,14 @@ class Service : ServiceBase {
             bool app = what == "claude"; try {
                 wall.Again(); wall.Ready(Options.Screen); string line, folder; if (app) { string exe = Claude.Exe; wall.Links(exe); line = "\"" + exe + "\" " + Wall.Flags + (Options.Region ? "" : Shown.Speak(userSid)); folder = Path.GetDirectoryName(exe); } else { folder = Kept.Text("terminal") ?? home; if (!Directory.Exists(folder)) folder = home; line = Wall.Terminal; }
                 SafeFileHandle j; using (wall.Start(line, folder, null, true, out j)) { runs.Add(new Run { Job = j, Kind = what }); state.Running = true; state.Problem = ""; Say(what + " started"); }
-                if (app && !Runs("links")) try { SafeFileHandle k; using (wall.Start("\"" + Program.Exe + "\" --links", Program.Folder, null, false, out k)) runs.Add(new Run { Job = k, Kind = "links" }); } catch (Exception e) { Say("links: " + e.Message); } if (owners == null) owners = new Owners(new[] { home }.Concat(Wall.Drives(true).Where(d => !home.StartsWith(d, StringComparison.OrdinalIgnoreCase)).Select(d => d + "\\")), wall.Sid, new SecurityIdentifier(userSid));
+                if (app && !Runs("links")) try { SafeFileHandle k; using (wall.Start("\"" + Program.Exe + "\" --links", Program.Folder, null, false, out k)) runs.Add(new Run { Job = k, Kind = "links" }); } catch (Exception e) { Say("links: " + e.Message); }
+                if (!Runs("hand")) try { SafeFileHandle you; if (WTSQueryUserToken(session, out you)) using (you) { var k = Win.Job(); runs.Add(new Run { Job = k, Kind = "hand" }); using (Win.Start(you, "\"" + Program.Exe + "\" --hand " + wall.Sid.Value, Program.Folder, Account.Variables(you), new SafeHandle[] { k })) { } } } catch (Exception e) { Say("the helper for folders and dragging: " + e.Message); }
+                if (owners == null) owners = new Owners(new[] { home }.Concat(Wall.Drives(true).Where(d => !home.StartsWith(d, StringComparison.OrdinalIgnoreCase)).Select(d => d + "\\")), wall.Sid, new SecurityIdentifier(userSid));
             } catch (Exception e) { Say("" + e); state.Problem = (app ? "Claude" : "The terminal") + " could not be started: " + e.Message; }
         }
     }
     Owners owners;
-    static void Kill(Run r) { Win.TerminateJobObject(r.Job, 0); int left = Win.Emptied(r.Job, r.Kind == "links" ? 5000 : 15000); r.Job.Dispose(); Say(r.Kind + " ended" + (left == 0 ? "" : ", still ending: " + left)); }
+    static void Kill(Run r) { Win.TerminateJobObject(r.Job, 0); int left = Win.Emptied(r.Job, r.Kind == "links" || r.Kind == "hand" ? 5000 : 15000); r.Job.Dispose(); Say(r.Kind + " ended" + (left == 0 ? "" : ", still ending: " + left)); }
     void End() { if (frozen) foreach (var r in runs) Win.Freeze(r.Job, false); foreach (var r in runs) Kill(r); runs.Clear(); if (owners != null) { owners.Dispose(); owners = null; } frozen = state.Running = false; }
     /// The gate opened or shut
     void Passes(Why now) {
