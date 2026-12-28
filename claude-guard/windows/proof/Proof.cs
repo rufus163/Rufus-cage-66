@@ -78,7 +78,18 @@ static class Proof {
                     foreach (string l in File_(file).Split('\n')) if (l.Trim() != "") Console.WriteLine("     " + (l.Length > 260 ? l.Substring(0, 260) : l).Trim()); } } finally { d.Shut(false); }
             };
             Action<string, string, Action<Doors>, SafeHandle> one = (name, parts, how, token) => many(name, parts, how, token, null); Action<Doors> all = d => { }; Win.Privilege("SeTcbPrivilege");
-            using (var free = Win.Less(t, Doors.Groups)) { Win.Trust(free, Level); Win.Policy(free, 0); one("as in the app", "local works", all, free); one("with the name localhost", "local", d => d.Localhost = true, free); }
+            // what does a terminal of Windows need, to draw itself? And what Windows, to say where a file really is?
+            using (var free = Win.Less(t, Doors.Groups)) using (var strict = Win.Less(t, Doors.Groups)) using (var trusted = Win.Less(t, Doors.Groups)) using (var every = Win.Less(t)) using (var pass = Win.Fewer(t, Doors.Groups)) {
+                foreach (var x in new[] { free, every, pass }) { Win.Trust(x, Level); Win.Policy(x, 0); } Win.Trust(strict, Level);
+                Action<string, int, bool, bool> terminal = (name, kind, see, closed) => {
+                    using (var k = Microsoft.Win32.Registry.Users.CreateSubKey(sid.Value + @"\Console")) if (kind < 0) k.DeleteValue("UseDx", false); else k.SetValue("UseDx", kind); var d = new Doors(sid) { Loop = loop }; if (closed) d.Shut(true); Desktop.Theme(session, sid, true); if (see) Desktop.See(sid); else Desktop.Open(sid, true);
+                    try { using (var job = Win.Job()) { Network.Join(job, network); using (Win.Start(free, "\"" + Ways.Sys("conhost.exe") + "\" \"" + Ways.Sys("cmd.exe") + "\" /d /k dir C:\\Windows\\System32\\drivers\\etc", @"C:\cg", v, new SafeHandle[] { job }, null, null, true)) { Thread.Sleep(5000); var r = System.Windows.Forms.Screen.PrimaryScreen.Bounds; var b = new Bitmap(720, 420); using (var g = Graphics.FromImage(b)) using (var big = new Bitmap(r.Width, r.Height)) { using (var c = Graphics.FromImage(big)) c.CopyFromScreen(0, 0, 0, 0, big.Size); g.DrawImage(big, 0, 0, 720, 420); } shots.Add(new KeyValuePair<string, Bitmap>("terminal: " + name, b)); Win.TerminateJobObject(job, 0); } } } finally { Desktop.Open(sid, true); if (closed) d.Shut(false); }
+                };
+                terminal("as in the app", -1, false, true); terminal("sees the screen", -1, true, true); terminal("nothing closed", -1, false, false); terminal("drawn by the graphics card 1", 1, false, true); terminal("drawn by the graphics card 2", 2, false, true); terminal("drawn the old way", 0, false, true);
+                one("as in the app", "path", all, free); one("nothing closed", "path", d => d.Part = 0, free); one("rights over files as usual", "path", all, strict); one("trusted as usual", "path", all, trusted); one("every group", "path", all, every); one("may pass through", "path", all, pass);
+                Action<bool> give = on => { foreach (string f in new[] { @"C:\", @"C:\cg" }) using (var h = Win.CreateFile(f, 0x60000, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero)) { var b = Opening.Made(Win.Security(h), true, sid, false, on ? Opening.All : 0, true); if (b != null) Win.Security(h, b); } };
+                give(true); try { one("all rights in the folders above", "path", all, free); } finally { give(false); }
+            }
             var sheet = new Bitmap(720 * 5, 450 * 2); using (var g = Graphics.FromImage(sheet)) for (int i = 0; i < shots.Count; i++) { g.DrawImage(shots[i].Value, i % 5 * 720, i / 5 * 450 + 30); g.DrawString(shots[i].Key, new Font("Segoe UI", 14), Brushes.White, i % 5 * 720 + 5, i / 5 * 450); } sheet.Save(@"C:\cg\sheet.jpg", System.Drawing.Imaging.ImageFormat.Jpeg);
         }
         return 0;

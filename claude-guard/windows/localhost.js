@@ -1,5 +1,6 @@
 // Behind Claude Guard's wall Windows does not answer for the name "localhost", as what it needs for that also has the address of your router in it.
 // So Node gets the answer here, for this one name and those that end with it. All other names go the usual way.
+// Nor does Windows say there where a file really is, if it is asked in one step. Node also knows how to find out step by step, so that is what it does then.
 'use strict';
 (function () {
   try {
@@ -25,4 +26,17 @@
     dns.lookup = lookup;
     dns.promises.lookup = function (name, options) { return mine(name) ? Promise.resolve(answer(options)) : promised.apply(this, arguments); };
   } catch (e) { /* a program without network functions goes on without */ }
+})();
+(function () {
+  try {
+    const fs = require('fs'), refused = (e) => e && (e.code === 'EPERM' || e.code === 'EACCES'), quick = fs.realpathSync.native, later = fs.realpath.native, promised = fs.promises.realpath;
+    const steps = (path, options) => { const p = fs.realpathSync(path); const as = typeof options === 'string' ? options : options && options.encoding; return !as || as === 'utf8' || as === 'utf-8' ? p : as === 'buffer' ? Buffer.from(p) : Buffer.from(p).toString(as); };
+    fs.realpathSync.native = function (path, options) { try { return quick(path, options); } catch (e) { if (!refused(e)) throw e; return steps(path, options); } };
+    fs.realpath.native = function (path, options, done) {
+      if (typeof options === 'function') { done = options; options = undefined; }
+      return later(path, options, (e, p) => { if (!refused(e)) return done(e, p); let s; try { s = steps(path, options); } catch (x) { return done(x); } done(null, s); });
+    };
+    fs.promises.realpath = async function (path, options) { try { return await promised(path, options); } catch (e) { if (!refused(e)) throw e; return steps(path, options); } };
+    require('module').syncBuiltinESMExports();
+  } catch (e) { /* as above */ }
 })();

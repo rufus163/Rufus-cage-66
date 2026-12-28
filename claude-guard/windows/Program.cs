@@ -21,7 +21,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 
-[assembly: AssemblyTitle("Claude Guard"), AssemblyProduct("Claude Guard"), AssemblyVersion("1.0.0.0"), AssemblyFileVersion("1.0.0.0"), AssemblyCopyright("Not made by Anthropic.")]
+[assembly: AssemblyTitle("Claude Guard"), AssemblyProduct("Claude Guard"), AssemblyVersion("2.0.0.0"), AssemblyFileVersion("2.0.0.0"), AssemblyCopyright("Not made by Anthropic.")]
 [assembly: TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 
 static class Program {

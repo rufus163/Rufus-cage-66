@@ -87,8 +87,11 @@ class Wall : IDisposable {
     /// The link by which the browser hands a sign-in back to Claude leads to the Claude in here
     public void Links(string exe) { using (var k = Registry.Users.CreateSubKey(Sid.Value + @"_Classes\claude")) { k.SetValue("", "URL:Claude"); k.SetValue("URL Protocol", ""); using (var c = k.CreateSubKey(@"shell\open\command")) c.SetValue("", "\"" + exe + "\" " + Flags + " \"%1\""); }
     }
-    /// A terminal of Windows with Claude Code in it. When Claude Code ends, the terminal stays. (Started this way it is Windows' own old one: the newer one starts only for you)
-    public static string Terminal { get { string s = Environment.SystemDirectory + "\\"; return "\"" + s + "conhost.exe\" \"" + s + "cmd.exe\" /d /k \"title Claude Code, behind your VPN & \"" + Code.Exe + "\"\""; } }
+    /// A terminal of Windows with Claude Code in it. When Claude Code ends, the terminal stays. (Started this way it is Windows' own old one: the newer one starts only for you.) The
+    /// few lines are in a file, as that terminal takes a command apart wherever there is a space in a path
+    public static string Terminal { get {
+        string s = Environment.SystemDirectory + "\\", file = Path.Combine(Code.Folder, "claude-here.cmd"); File.WriteAllText(file, "@echo off\r\ntitle Claude Code, behind your VPN\r\n\"%~dp0claude.exe\"\r\n"); return "\"" + s + "conhost.exe\" \"" + s + "cmd.exe\" /d /k claude-here";
+    } }
     public const string Flags = "--proxy-server=http://127.0.0.1:7171 --force-webrtc-ip-handling-policy=disable_non_proxied_udp";
 
     /// Starts a program behind the wall. It and all that it starts are in one job, and end with it
@@ -119,7 +122,7 @@ class Wall : IDisposable {
     /// Claude's dialogs show your folders, and what it downloads goes to yours. Programs of yours are found, and Git knows your name
     void Yours_(string userSid, string yours) {
         using (var k = Registry.Users.CreateSubKey(Sid.Value + Shell)) foreach (string p in Places) { string at = Of(userSid, p, yours); if (at != null && Directory.Exists(at)) k.SetValue(p, at, RegistryValueKind.ExpandString); }
-        lock (one) { foreach (var v in Taste.Variables(userSid, yours, Options.Keys)) Variables[v.Key] = v.Value; string more = Taste.Paths(userSid, yours); Variables["PATH"] = string.Join(";", new[] { Path.Combine(Home, @"AppData\Roaming\npm"), Code.Folder, Path_, more }.Where(x => !string.IsNullOrEmpty(x))); Settings(); Git(Path.Combine(yours, ".gitconfig")); }
+        lock (one) { foreach (var v in Taste.Variables(userSid, yours, Options.Keys)) Variables[v.Key] = v.Value; string more = Taste.Paths(userSid, yours); Variables["PATH"] = string.Join(";", new[] { Code.Folder, Path.Combine(Home, @"AppData\Roaming\npm"), Path_, more }.Where(x => !string.IsNullOrEmpty(x))); Settings(); Git(Path.Combine(yours, ".gitconfig")); }
     }
     string Path_ { get { return path ?? (path = Variables.ContainsKey("PATH") ? Variables["PATH"] : ""); } } string path;
     /// Git's own settings for these programs, in variables so that no file is changed: your folders belong to you and not to Claude's account, which Git would refuse to work in
@@ -129,7 +132,8 @@ class Wall : IDisposable {
     }
     /// What version 1.0 did is taken back once: it closed the folders next to Windows' own, and marked those that you gave to Claude
     static void First(SecurityIdentifier sid, Action<string> say) {
-        if (Kept.Text("files") == "2") return; foreach (string f in Kept.List("folders")) try { Shared.Old(f, sid); } catch (Exception e) { say("a folder of 1.0: " + e.Message); } foreach (string d in Kept.List("closed")) try { Doors.Reopen(d, sid); } catch (Exception e) { say("closed by 1.0: " + e.Message); } Kept.Text("closed", null); Kept.Text("files", "2");
+        // first the folders around them: a folder of yours takes over from the one above it
+        if (Kept.Text("files") == "2") return; foreach (string d in Kept.List("closed")) try { Doors.Reopen(d, sid); } catch (Exception e) { say("closed by 1.0: " + e.Message); } foreach (string f in Kept.List("folders")) try { Shared.Old(f, sid); } catch (Exception e) { say("a folder of 1.0: " + e.Message); } Kept.Text("closed", null); Kept.Text("files", "2");
     }
     /// Your files, closed to Claude again as they were before
     static void Shut(SecurityIdentifier sid, string yours, Action<string> say, Action<int> far) {
