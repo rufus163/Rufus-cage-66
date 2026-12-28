@@ -61,7 +61,9 @@ static class Hands {
     public static int Dialogs() {
         Application.EnableVisualStyles(); Func<Action, Thread> on = f => { var t = new Thread(() => { try { f(); } catch (Exception e) { Console.WriteLine(e); } }); t.SetApartmentState(ApartmentState.STA); t.Start(); return t; };
         on(() => Console.WriteLine("message: " + MessageBox.Show("This is a message with text and two buttons.", "A message", MessageBoxButtons.OKCancel, MessageBoxIcon.Information))); Thread.Sleep(1500);
-        on(() => { using (var d = new OpenFileDialog { Title = "Choosing a file", InitialDirectory = Environment.GetEnvironmentVariable("USERPROFILE") }) Console.WriteLine("file: " + d.ShowDialog()); }); Thread.Sleep(60000); return 0;
+        on(() => { using (var d = new OpenFileDialog { Title = "Choosing a file", InitialDirectory = Environment.GetEnvironmentVariable("USERPROFILE") }) Console.WriteLine("file: " + d.ShowDialog()); }); Thread.Sleep(5000);
+        // what sees the screen now: this program, and one that it starts
+        foreach (var w in Pictures().Take(1)) Console.WriteLine("this program, " + w.Name + ": " + w.Do()); Console.WriteLine("one that it starts: " + Ways.Run(Process.GetCurrentProcess().MainModule.FileName, "try pictures 1 C:\\", 20).Replace("\r\n", " ")); Thread.Sleep(60000); return 0;
     }
     /// Pictures of what is on the screen, and of its own window: how many colours are in them
     public static IEnumerable<Way> Pictures() {
@@ -75,6 +77,12 @@ static class Hands {
     [DllImport("user32.dll")] static extern IntPtr GetWindowDC(IntPtr w);
     [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr w, IntPtr dc);
     [DllImport("gdi32.dll")] static extern bool BitBlt(IntPtr to, int x, int y, int w, int h, IntPtr from, int fx, int fy, int how);
+    /// Opens a website the way programs do it: in the browser of whoever they run as
+    public static int Link() {
+        foreach (string k in new[] { @"HKEY_CURRENT_USER\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice", @"HKEY_CLASSES_ROOT\https\shell\open\command", @"HKEY_CLASSES_ROOT\MSEdgeHTM\shell\open\command" }) Console.WriteLine(k + ": " + (Microsoft.Win32.Registry.GetValue(k, k.EndsWith("UserChoice") ? "ProgId" : "", null) ?? "-"));
+        foreach (string what in new[] { "https://example.org/", "microsoft-edge:https://example.org/" }) { try { using (var p = Process.Start(new ProcessStartInfo(what) { UseShellExecute = true })) Console.WriteLine(what + ": started " + (p == null ? "by somebody else" : p.ProcessName)); } catch (Exception e) { Console.WriteLine(what + ": " + e.Message); } Thread.Sleep(6000); Console.WriteLine("Edge: " + Process.GetProcessesByName("msedge").Length + ", asks what to open it with: " + Process.GetProcessesByName("OpenWith").Length); }
+        Thread.Sleep(60000); return 0;
+    }
     static IntPtr Yours() { IntPtr w = FindWindow(null, Aim.Title); if (w == IntPtr.Zero) throw new Exception("your window was not found"); return w; }
     /// Opens the Start menu, if it is not open: the way windows can ask for it, then with the Windows key
     static void Open() {
