@@ -110,12 +110,13 @@ class Service : ServiceBase {
         var parts = new List<string>(); for (int i = 0; i < 6; i++) parts.Add("read " + i + "/6"); for (int i = 0; i < 10; i++) parts.Add("out " + i + "/10"); parts.Add("private 0/1"); parts.Add("check 0/1"); var got = new Dictionary<string, string>(); List<byte[]> packets = null; string folder = Path.Combine(Program.Data, "tries"); Directory.CreateDirectory(folder); int done = 0;
         using (var r = new Record()) {
             Record.Own(cards); var more = new Dictionary<string, string> { { "CG_DNS", Found.Four(0, 13) }, { "CG_ROUTER", Found.Four(0, 17) }, { "CG_FILES", string.Join("|", Elsewhere()) }, { "CG_SESSION", "" + w.Session } };
-            Parallel.ForEach(parts, new ParallelOptions { MaxDegreeOfParallelism = 18 }, part => {
+            Parallel.ForEach(parts, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(4, Math.Min(18, Environment.ProcessorCount * 2)) }, part => {
                 string file = Path.Combine(folder, Regex.Replace(part, @"\W", "-") + ".txt"), text = ""; SafeFileHandle j = null;
-                try { using (var f = File.Open(file, FileMode.Create, FileAccess.Write, FileShare.ReadWrite)) using (var p = w.Start("\"" + Program.Exe + "\" --probe " + part + " \"" + home.TrimEnd('\\') + "\"", w.Home, new SafeFileHandle(f.SafeFileHandle.DangerousGetHandle(), false), false, out j, more)) { if (!p.Wait(75000)) Say(part + " did not end"); else if (p.Code != 0) Say(part + " ended with " + p.Code.ToString("x")); } using (var s = new StreamReader(File.Open(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))) text = s.ReadToEnd(); File.Delete(file); } catch (Exception e) { Say(part + ": " + e.Message); } finally { if (j != null) { Win.TerminateJobObject(j, 0); j.Dispose(); } }
+                try { using (var f = File.Open(file, FileMode.Create, FileAccess.Write, FileShare.ReadWrite)) using (var p = w.Start("\"" + Program.Exe + "\" --probe " + part + " \"" + home.TrimEnd('\\') + "\"", w.Home, new SafeFileHandle(f.SafeFileHandle.DangerousGetHandle(), false), false, out j, more)) { if (!p.Wait(75000)) Say(part + " did not end"); else if (p.Code != 0) Say(part + " ended with " + p.Code.ToString("x")); } using (var s = new StreamReader(File.Open(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))) text = s.ReadToEnd(); } catch (Exception e) { Say(part + ": " + e.Message); } finally { if (j != null) { Win.TerminateJobObject(j, 0); j.Dispose(); } }
                 lock (got) { got[part] = text; Phase("Trying every way around the wall", ++done * 100 / parts.Count); }
             }); packets = r.End();
         }
+        for (int i = 0; Directory.Exists(folder) && i < 10; i++) try { Directory.Delete(folder, true); } catch (IOException) { Thread.Sleep(200); } catch (UnauthorizedAccessException) { Thread.Sleep(200); }
         Func<string, List<Tried>> of = kind => Found.Read(string.Join("\n", got.Where(g => g.Key.StartsWith(kind + " ")).Select(g => g.Value))); var rows = new List<Row>(); var there = new HashSet<string>(Ways.Private(home).Where(x => x.Path == null || File.Exists(x.Path) || Directory.Exists(x.Path)).Select(x => x.Name));
         var read = of("read"); var tried = of("out"); foreach (var part in got.Where(g => g.Value.Trim() == "")) Say("nothing from " + part.Key); Say("tried " + read.Count + " ways to read, " + tried.Count + " ways out, " + (packets == null ? "not recorded" : packets.Count + " packets")); rows.AddRange(Found.Reading(read, own)); rows.AddRange(Found.Private(of("private"), there)); rows.AddRange(Found.Leaving(tried, packets, 0, own));
         try { rows.AddRange(Talk.Json.Deserialize<List<Row>>(got["check 0/1"]) ?? new List<Row>()); } catch (Exception e) { Say("check inside: " + e.Message); rows.Add(Hint(Found.Seen, "Claude Check, behind the wall", "Did not run", "It looks once more at everything an ordinary app can see here.", "Look again.")); }
@@ -149,7 +150,7 @@ class Service : ServiceBase {
         while (!over) {
             Thread.Sleep(2000); try {
                 Wall w = wall; bool looked = Now - asked < 20000;
-                if (w != null && (state.Running || looked)) { gate.Open(); lock (one) if (wall != null && wall.Again()) { Say("closed anew: " + wall.Said); wall.Said.Clear(); } }
+                if (w != null && (state.Running || looked)) { gate.Open(); lock (one) if (wall != null && wall.Again()) wall.Said.Clear(); }
                 lock (one) { if (job != null && Win.Count(job) == 0) End(); foreach (var j in second.Where(j => Win.Count(j) == 0).ToList()) { second.Remove(j); j.Dispose(); } }
                 if (!state.Running && !state.Busy && Now - asked > 90000) { Say("nobody is here"); Task.Run(() => Stop()); return; }
             } catch (Exception e) { Say("" + e); }
