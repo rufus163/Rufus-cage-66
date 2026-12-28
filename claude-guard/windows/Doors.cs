@@ -76,14 +76,18 @@ class Doors {
     static readonly HashSet<int> Kinds = new HashSet<int> { 0x05, 0x06, 0x10, 0x12, 0x13, 0x14, 0x17, 0x1B, 0x21, 0x28, 0x2B, 0x2E, 0x35, 0x36, 0x38 };
     static readonly Regex Open = new Regex(@"^(Afd|Nsi|NamedPipe|Null|MountPointManager)$", RegexOptions.IgnoreCase);
     void Devices(bool on) {
-        // drives too: their files stay open, but not the drive itself, which tells its serial number
-        var well = new List<string>(); var not = new List<string>();
+        // drives too: not the drive itself, which tells its serial number, but one may pass through it to its files. Those with a letter: the others are Windows' own
+        var drives = new HashSet<string>(Enumerable.Range('A', 26).Select(c => Target((char)c + ":")), StringComparer.OrdinalIgnoreCase); var well = new List<string>(); var not = new List<string>();
         foreach (string folder in new[] { @"\Device", @"\Device\NPCAP" }.Concat(Enumerable.Range(0, 16).Select(i => @"\Device\Harddisk" + i))) foreach (var o in Win.Objects(folder)) {
             string name = folder + "\\" + o.Key; if (o.Value != "Device" || Open.IsMatch(o.Key)) continue; bool named = Closed.IsMatch(o.Key) || folder.Contains("NPCAP") || Regex.IsMatch(name, @"\\Harddisk\d+\\DR\d+$");
-            using (var h = Win.Object(name, false)) { if (!named && (h == null || !Kinds.Contains(Win.Device(h)))) continue; var was = h == null ? null : Win.Security(h); if (was == null) { not.Add(o.Key); continue; } var b = Win.Refuse(was, sid, on ? 0x1F01FF : 0); if (b != null && !Win.Security(h, b)) not.Add(o.Key); else well.Add(o.Key); }
+            using (var h = Win.Object(name, false)) { if (!named && (h == null || !Kinds.Contains(Win.Device(h)))) continue; var was = h == null ? null : Win.Security(h); if (was == null) { not.Add(o.Key); continue; } var b = Win.Refuse(was, sid, !on ? 0 : drives.Contains(name) ? 0x1F01FF & ~Pass : 0x1F01FF); if (b != null && !Win.Security(h, b)) not.Add(o.Key); else well.Add(o.Key); }
         }
         Say((on ? "closed" : "opened") + " devices: " + string.Join(" ", well) + (not.Count > 0 ? "; NOT: " + string.Join(" ", not) : ""));
     }
+
+    const int Pass = 0x20;
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int QueryDosDevice(string name, StringBuilder target, int n);
+    static string Target(string drive) { var s = new StringBuilder(500); return QueryDosDevice(drive, s, 500) == 0 ? "" : s.ToString(); }
 
     // ---------- services: the ports that programs talk to them through ----------
     // Claude's programs may talk to these, which start programs, draw windows and letters, play sound and keep secrets. To no other. (Dhcp: programs
