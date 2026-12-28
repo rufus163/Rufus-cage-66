@@ -41,15 +41,15 @@ class Wall : IDisposable {
         Sid = Account.Sid(Name); try {
             hive = Account.Load(entered, Name); Variables = Account.Variables(entered); Home = Variables["USERPROFILE"]; Win.Session(entered, session);
             token = Win.Less(entered, Doors.Groups); Win.Trust(token, Trust); if (Kept.Text("marked") != Sid.Value) { Gently(Home); Win.Mark(Home, false, Trust); Win.Mark(@"USERS\" + Sid.Value, true, Trust); Win.Mark(@"USERS\" + Sid.Value + "_Classes", true, Trust); Kept.Text("marked", Sid.Value); }
-            There(session, Sid, true); Desktop.Names(session, Sid, true);
+            There(session, Sid, "on"); Desktop.Names(session, Sid, true);
             network = Old(); if (network == 0) { network = Network.Make("Claude Guard"); Kept.Text("network", network + "@" + Boot); } passage = new Passage(network, Door, vpn, open, allowed); Firewall.Shut(Sid, network, s => Said.AppendLine(s));
             doors = new Doors(Sid, Mine()) { Loop = Network.Cards(network) }; foreach (string d in Kept.List("closed")) doors.Did.Add(d); doors.Was = Kept.Bytes("programs"); Said.Append(doors.Shut(true)); Kept.List("closed", doors.Did); Kept.Text("programs", doors.Was == null ? null : Convert.ToBase64String(doors.Was)); Settings();
         } catch { Dispose(); throw; }
     }
     /// The desktop belongs to your session, and a service is in one of its own: a helper over there opens it for the account, or takes that back
-    static void There(int session, SecurityIdentifier sid, bool on) {
-        if (System.Diagnostics.Process.GetCurrentProcess().SessionId == session) { if (on) Desktop.Open(sid, true); else Desktop.Close(sid); return; }
-        SafeFileHandle me, there; Win.Check(Win.OpenProcessToken(Win.GetCurrentProcess(), 0xF01FF, out me), "own rights"); using (me) { Win.Check(Win.DuplicateTokenEx(me, 0x2000000, IntPtr.Zero, 2, 1, out there), "own rights"); using (there) { Win.Session(there, session); using (var p = Win.Start(there, "\"" + Program.Exe + "\" --desktop " + sid.Value + (on ? " on" : " off"), Program.Folder, Account.Variables(there), new SafeHandle[0])) if (!p.Wait(20000) || p.Code != 0) throw new InvalidOperationException("Your desktop could not be opened for Claude (" + p.Code.ToString("x") + ")."); } }
+    static void There(int session, SecurityIdentifier sid, string how) {
+        if (System.Diagnostics.Process.GetCurrentProcess().SessionId == session) { if (how == "on") Desktop.Open(sid, true); else if (how == "see") Desktop.See(sid); else Desktop.Close(sid); return; }
+        SafeFileHandle me, there; Win.Check(Win.OpenProcessToken(Win.GetCurrentProcess(), 0xF01FF, out me), "own rights"); using (me) { Win.Check(Win.DuplicateTokenEx(me, 0x2000000, IntPtr.Zero, 2, 1, out there), "own rights"); using (there) { Win.Session(there, session); using (var p = Win.Start(there, "\"" + Program.Exe + "\" --desktop " + sid.Value + " " + how, Program.Folder, Account.Variables(there), new SafeHandle[0])) if (!p.Wait(20000) || p.Code != 0) throw new InvalidOperationException("Your desktop could not be opened for Claude (" + p.Code.ToString("x") + ")."); } }
     }
     /// How programs of the account learn about the passage. Everything else is refused, so this is only so that they need not find out the hard way
     void Settings() {
@@ -61,13 +61,20 @@ class Wall : IDisposable {
     /// Once, before anything ran in there: later this folder is Claude's, and nothing with the rights of Windows should write in it
     static void Gently(string home) { string f = Path.Combine(home, ".curlrc"); if (!File.Exists(f)) File.WriteAllText(f, "ssl-revoke-best-effort\n"); }
     /// The link by which the browser hands a sign-in back to Claude leads to the Claude in here
-    public void Links(string exe) { using (var k = Registry.Users.CreateSubKey(Sid.Value + @"_Classes\claude")) { k.SetValue("", "URL:Claude"); k.SetValue("URL Protocol", ""); using (var c = k.CreateSubKey(@"shell\open\command")) c.SetValue("", "\"" + exe + "\" " + Flags + " \"%1\""); } }
+    public void Links(string exe) { using (var k = Registry.Users.CreateSubKey(Sid.Value + @"_Classes\claude")) { k.SetValue("", "URL:Claude"); k.SetValue("URL Protocol", ""); using (var c = k.CreateSubKey(@"shell\open\command")) c.SetValue("", "\"" + exe + "\" " + Flags + " \"%1\""); }
+        // links to websites: Windows is "undecided" about the browser of a new account, and may not ask in there. So for this account that word means a browser
+        string browser = new[] { "msedge.exe", "chrome.exe", "brave.exe", "firefox.exe" }.Select(b => Pc.Words(@"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\" + b, "")).FirstOrDefault(b => b != null && File.Exists(b.Trim('"'))); if (browser == null) return;
+        foreach (string c in new[] { "Undecided", "http", "https" }) using (var k = Registry.Users.CreateSubKey(Sid.Value + @"_Classes\" + c + @"\shell\open\command")) { k.SetValue("", "\"" + browser.Trim('"') + "\"" + (browser.IndexOf("firefox", StringComparison.OrdinalIgnoreCase) < 0 ? " --no-first-run" : "") + " \"%1\""); k.SetValue("DelegateExecute", ""); }
+    }
     public const string Flags = "--proxy-server=http://127.0.0.1:7171 --force-webrtc-ip-handling-policy=disable_non_proxied_udp";
 
     /// Starts a program behind the wall. It and all that it starts are in one job, and end with it
     public Started Start(string line, string folder, SafeHandle output, bool window, out SafeFileHandle job, Dictionary<string, string> more = null) {
         lock (one) { var j = Win.Job(); try { Network.Join(j, network); var v = new Dictionary<string, string>(Variables, StringComparer.OrdinalIgnoreCase); if (more != null) foreach (var p in more) v[p.Key] = p.Value; var made = Win.Start(token, line, folder, v, new SafeHandle[] { j }, output, null, window); job = j; return made; } catch { j.Dispose(); throw; } }
     }
+    /// What Claude itself needs for Windows' dialogs, while it starts: how they look, and to see the screen (see Desktop.See). Then taken away again
+    public void Ready(bool sees) { Desktop.Theme(Session, Sid, true); if (sees) There(Session, Sid, "see"); }
+    public void Steady() { There(Session, Sid, "on"); }
     /// To be called again and again: Windows forgets a part of it when a service starts anew or a network card comes. Returns whether it had to do something
     public bool Again() { if (!doors.Changed) return false; doors.Again(true); return true; }
     public void Folders() { doors.Use(Mine()); Kept.List("closed", doors.Did); }
@@ -92,7 +99,7 @@ class Wall : IDisposable {
     public static void Remove(Action<string> say) {
         Win.Privilege("SeBackupPrivilege", "SeRestorePrivilege", "SeSecurityPrivilege", "SeTakeOwnershipPrivilege", "SeDebugPrivilege"); Gone(say);
         var sid = Account.Sid(Name); Firewall.Open(false, say); if (sid == null) return;
-        var doors = new Doors(sid, Kept.List("folders").ToArray()); foreach (string d in Kept.List("closed")) doors.Did.Add(d); doors.Was = Kept.Bytes("programs"); say(doors.Shut(false)); foreach (var s in System.Diagnostics.Process.GetProcesses().Select(p => p.SessionId).Distinct()) { try { Desktop.Names(s, sid, false); } catch (Exception e) { say(e.Message); } if (s != 0) try { There(s, sid, false); } catch (Exception e) { say(e.Message); } } 
-        foreach (string f in Kept.List("folders")) try { Shared.Folder(f, sid, false); } catch (Exception e) { say(f + ": " + e.Message); } Account.Remove(Name); say("account removed");
+        var doors = new Doors(sid, Kept.List("folders").ToArray()); foreach (string d in Kept.List("closed")) doors.Did.Add(d); doors.Was = Kept.Bytes("programs"); say(doors.Shut(false)); foreach (var s in System.Diagnostics.Process.GetProcesses().Select(p => p.SessionId).Distinct()) { try { Desktop.Names(s, sid, false); Desktop.Theme(s, sid, false); } catch (Exception e) { say(e.Message); } if (s != 0) try { There(s, sid, "off"); } catch (Exception e) { say(e.Message); } } 
+        say("your desktop closed"); foreach (string f in Kept.List("folders")) try { Shared.Folder(f, sid, false); } catch (Exception e) { say("a folder: " + e.Message); } say("folders taken back"); Account.Remove(Name); say("account removed");
     }
 }

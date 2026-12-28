@@ -46,10 +46,11 @@ static class Setup {
 
     /// All of it: this version and any older one. Each step by itself, so that one that fails does not keep the others from being done
     static void Take() {
-        var problems = new List<string>(); Action<string, Action> step = (what, f) => { try { f(); } catch (Exception e) { problems.Add(what + " (" + e.Message + ")"); } };
+        var problems = new List<string>(); Action<string, Action> step = (what, f) => { var t = Stopwatch.StartNew(); try { f(); } catch (Exception e) { problems.Add(what + " (" + e.Message + ")"); } if (t.ElapsedMilliseconds > 2000) Console.WriteLine(what + ": " + t.ElapsedMilliseconds / 1000 + " s"); };
         step("the service", Stop); foreach (var p in Process.GetProcessesByName("Claude Guard").Where(p => p.Id != Process.GetCurrentProcess().Id && Same(p))) try { p.Kill(); p.WaitForExit(3000); } catch (Exception) { }
         // Windows' own rights are needed to take back what was refused to the account
         step("something of the account that Claude ran in", () => { var v = Environment.GetEnvironmentVariables().Cast<System.Collections.DictionaryEntry>().ToDictionary(e => (string)e.Key, e => (string)e.Value); using (var sys = Win.System_()) for (int i = 0; ; i++) using (var p = Win.With(sys, "\"" + Program.Exe + "\" --clean", Environment.SystemDirectory, v)) { bool ended = p.Wait(150000); if (ended && p.Code == 0) break; if (i == 2) throw new InvalidOperationException(ended ? "" + p.Code : "it does not end"); Thread.Sleep(2000); } });
+        try { string said = Path.Combine(Program.Data, "clean.txt"); if (File.Exists(said)) Console.WriteLine(File.ReadAllText(said).Trim()); } catch (Exception) { }
         // it stays in the list of apps, so that this can be done again
         if (problems.Count > 0) throw new InvalidOperationException("Not removed yet: " + string.Join(", ", problems.Distinct()) + ". Restart Windows, then remove Claude Guard once more.");
         step("the service", () => { IntPtr m = OpenSCManager(null, null, 0xF003F); Win.Check(m != IntPtr.Zero, "services"); IntPtr s = OpenService(m, Service.Id, 0xF01FF); if (s != IntPtr.Zero) { bool gone = DeleteService(s); CloseServiceHandle(s); CloseServiceHandle(m); if (!gone) throw new InvalidOperationException("Windows keeps it"); } else CloseServiceHandle(m); });

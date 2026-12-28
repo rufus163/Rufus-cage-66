@@ -105,6 +105,13 @@ static class Found {
         { "Windows itself, asked by Claude", "Downloads, network folders, printers and installers that Windows would do for any program, outside of the VPN." }, { "Being started outside of the wall", "Scheduled tasks, services, WMI, Explorer, Linux and virtual machines." }, { "Voice and video calls", "Calls look for the shortest way, and tell the other side your addresses." } };
 
     /// The report to copy: no addresses, names, folders or serial numbers
+    /// Whether the Claude app may see the screen
+    public static Row Screen(bool open) {
+        var r = new Row { Group = Seen, Level = open ? 1 : 2, Title = "Pictures of your screen", Value = open ? "The Claude app could take one, programs that it starts could not" : "Closed to Claude", Short = open ? "the Claude app could take one" : "closed",
+            Why = open ? "Windows gives this together with what Claude needs for Windows' own dialogs, such as choosing a file or a folder. So Claude could see an address or a password while it is on your screen." : "Because of that, Windows' own dialogs in Claude, such as choosing a file or a folder, are black.",
+            Fix = open ? "Keep such things off the screen while Claude is open. Or close the screen to Claude: its dialogs for choosing files are black then." : "" };
+        r.Do = open ? "screen closed" : "screen open"; r.DoName = open ? "Close the screen to Claude" : "Open it again, for the dialogs"; return r;
+    }
     public static string Text(State s) {
         var lines = new List<string> { "Claude Guard " + Program.Version + " for Windows: " + (s.Running ? s.Pause != "" ? "Claude is open and paused" : "Claude is open" : s.Good ? "ready" : "not ready") }; for (int l = 0; l < 3; l++) { var part = s.Rows.Where(r => r.Level == l && !string.IsNullOrEmpty(r.Short)).ToList(); if (part.Count == 0) continue; lines.Add(""); lines.Add(Report.LevelName((Level)l)); lines.AddRange(part.Select(r => "  " + r.Title + ": " + r.Short)); } return string.Join("\r\n", lines);
     }

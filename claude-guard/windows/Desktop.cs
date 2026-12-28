@@ -25,6 +25,9 @@ static class Desktop {
     }
     /// With `less`: without what is needed to photograph the screen (0x200) or follow keys (8, 10 and 20 of the desktop)
     public static void Open(SecurityIdentifier sid, bool less) { Open(sid, less ? 0x2016F : 0xF037F, less ? 0x200C7 : 0xF01FF); }
+    /// The same, and it may see the screen: Windows draws its own dialogs, for choosing a file, black in programs that may not. A program keeps
+    /// this if it had it when it started. So Claude itself gets it, and what it starts later does not
+    public static void See(SecurityIdentifier sid) { Open(sid, 0x2036F, 0x200C7); }
     public static void Open(SecurityIdentifier sid, int onStation, int onDesktop) {
         IntPtr station = OpenWindowStation("winsta0", false, 0x60000), was = GetProcessWindowStation(); Win.Check(station != IntPtr.Zero, "screen"); SetProcessWindowStation(station);
         try { Allow(station, sid, onStation); IntPtr d = OpenDesktop("default", 0, false, 0x60000 | 0x81); Win.Check(d != IntPtr.Zero, "desktop"); try { Allow(d, sid, onDesktop); } finally { CloseDesktop(d); } } finally { SetProcessWindowStation(was); CloseWindowStation(station); }
