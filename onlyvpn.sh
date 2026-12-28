@@ -101,13 +101,16 @@ EOF
 (deny mach-lookup (global-name "com.apple.diagnosticd") (global-name "com.apple.logd.admin"))
 (deny file-read* (subpath "/Library/Preferences/SystemConfiguration") (literal "/private/var/run/resolv.conf") (subpath "/private/var/db/diagnostics")
   (regex #"/Library/(Group )?Containers/[^/]*[Ss]hadowrocket"))
+(deny iokit-get-properties (iokit-property "IOMACAddress") (iokit-property "local-mac-address"))      ; of the network cards
+EOF
+  # Claude may see the real serial number and hardware ID of this Mac, Codex and ChatGPT not
+  [ $MACID = 1 ] || cat <<'EOF'
 
 ; --- which Mac this is
 (deny iokit-get-properties
   (iokit-property "IOPlatformSerialNumber") (iokit-property "IOPlatformUUID") (iokit-property "serial-number")
-  (iokit-property "mlb-serial-number") (iokit-property "IOMACAddress") (iokit-property "local-mac-address")
-  (iokit-property "Serial Number") (iokit-property "SerialNumber") (iokit-property "USB Serial Number")
-  (iokit-property "kUSBSerialNumberString"))
+  (iokit-property "mlb-serial-number") (iokit-property "Serial Number") (iokit-property "SerialNumber")
+  (iokit-property "USB Serial Number") (iokit-property "kUSBSerialNumberString"))
 (when (defined? 'syscall-unix) (deny syscall-unix (syscall-number SYS_gethostuuid)))
 EOF
   telltale | while IFS= read -r p; do echo "(deny iokit-get-properties (iokit-property \"$p\"))"; done
@@ -155,7 +158,7 @@ $SIG{ALRM} = sub { }; for my $t (@t) { my ($n, $f, $a) = @$t;
   socket(my $u, $f, SOCK_DGRAM, 0); $r = send($u, "x", 0, $a); $e = $! + 0; print "$n (UDP)\n" if $r || $e != 1; }
 print "name lookups\n" if gethostbyname("example.com"); print "done\n";'
 identity() {  # KIND|VALUE of what an app should not find out. Of an IPv6 address, the part that is your home's
-  ioreg -rd1 -c IOPlatformExpertDevice | awk -F'"' '/IOPlatformSerialNumber/{print "serial number|" $4} /IOPlatformUUID/{print "hardware ID|" $4}'
+  [ $MACID = 1 ] || ioreg -rd1 -c IOPlatformExpertDevice | awk -F'"' '/IOPlatformSerialNumber/{print "serial number|" $4} /IOPlatformUUID/{print "hardware ID|" $4}'
   networksetup -listallhardwareports | awk '/^Ethernet Address: ..:/{print "network hardware address|" $3; gsub(/:/, "", $3); print "network hardware address|" $3}'
   ifconfig | awk '$1 == "inet6" && $2 ~ /^[23]/ {n = split($2, a, ":"); print "public IPv6 address|" (n > 4 && a[2] a[3] a[4] != "" && a[2] != "" && a[3] != "" && a[4] != "" ? a[1] ":" a[2] ":" a[3] ":" a[4] ":" : $2)}' | sort -u
 }
@@ -199,7 +202,7 @@ check() {
   if [ -n "$out" ] && mine "$out"; then ok "$SITE sees $out, your VPN"; else fail "from inside, $SITE sees ${out:-nothing, so there is no connection}"; fi
 
   found="$(walled /bin/sh -c 'echo "$1" | while IFS= read -r c; do echo "@@ $c"; eval "$c" </dev/null; done' - "$ASK" 2>/dev/null | readable)"
-  if [ -z "$found" ]; then ok "serial number, hardware addresses and your real IPv6 address cannot be read"
+  if [ -z "$found" ]; then ok "$([ $MACID = 1 ] || echo "serial number, ")your real IPv6 address and the hardware addresses of your network cards cannot be read"
   else note "$LABEL can still read the following. It cannot connect with it, but it could mention it:"; echo "$found" | sed 's/^/          /'; fi
 
   other="$(via https://myip.ipip.net/ 6 | grep -Eo '([0-9]{1,3}\.){3}[0-9]{1,3}' | head -1)"
@@ -252,7 +255,7 @@ find_app() {  # find_app NAME...: sets APP and BIN, and FLAGS for how it is told
 [ "$(uname -s)" = Darwin ] || die "This is for macOS."
 mkdir -p "$CONF" && chmod 700 "$CONF" || die "Could not write to $CONF"
 LOG="$HOME/Library/Logs/onlyvpn.log"      # not in the hidden folder: a program that may not look at its own output stops at once
-HOMEDIR="$(cd "$HOME" && pwd -P)"; LOCAL=''; NETINFO=0; ONLY=0; SITE=claude.ai; FLAGS=''; BIN=''
+HOMEDIR="$(cd "$HOME" && pwd -P)"; LOCAL=''; NETINFO=0; MACID=1; ONLY=0; SITE=claude.ai; FLAGS=''; BIN=''
 if [ "${1:-}" = -l ]; then
   LOCAL="$(echo "${2:-}" | tr ',' ' ')"; [ -n "$LOCAL" ] || die "-l needs ports, as in -l 3000,5173"; for p in $LOCAL; do is_port "$p" || die "$p is not a port."; done; shift 2
 fi
@@ -261,8 +264,8 @@ WHAT="${1:-help}"; [ $# = 0 ] || shift
 case "$WHAT" in
   claude)  KIND=app; LABEL=Claude ;;
   code)    KIND=cli; LABEL="Claude Code" ;;
-  codex)   KIND=cli; LABEL=Codex; SITE=chatgpt.com; NETINFO=1 ;;
-  chatgpt) KIND=app; LABEL=ChatGPT; SITE=chatgpt.com; NETINFO=1 ;;
+  codex)   KIND=cli; LABEL=Codex; SITE=chatgpt.com; NETINFO=1; MACID=0 ;;
+  chatgpt) KIND=app; LABEL=ChatGPT; SITE=chatgpt.com; NETINFO=1; MACID=0 ;;
   claudecheck) KIND=app; LABEL="Claude Check" ;;
   port) is_port "${1:-}" || die "Which port? For example: bash $0 port 7890"; echo "$1" > "$CONF/port"; echo "Remembered."; exit ;;
   vpn) find_port; for SITE in claude.ai chatgpt.com; do if seen; then confirm; echo "$SITE sees $IP ($LAND), your VPN."; else echo "$SITE does not answer through port $PORT."; fi; done; exit ;;

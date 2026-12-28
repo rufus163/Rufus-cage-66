@@ -39,7 +39,8 @@ int main(int c, char **v) {
   { struct ifaddrs *a = 0; errno = 0; int r = getifaddrs(&a); say("this Mac's addresses", r == 0 && a, errno); }
   { int name[] = { CTL_NET, PF_ROUTE, 0, AF_INET6, NET_RT_DUMP, 0 }; size_t n = 0; errno = 0; int r = sysctl(name, 6, 0, &n, 0, 0); say("the IPv6 routes", r == 0 && n > 0, errno); }
   { mach_port_t p = 0; kern_return_t r = bootstrap_look_up(bootstrap_port, "com.apple.SystemConfiguration.configd", &p); say("the network settings", r == 0, EPERM); }
-  { io_service_t s = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPlatformExpertDevice")); CFTypeRef x = IORegistryEntryCreateCFProperty(s, CFSTR("IOPlatformSerialNumber"), 0, 0); say("the serial number", x != 0, EPERM); }
+  { io_service_t s = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPlatformExpertDevice")); CFTypeRef x = IORegistryEntryCreateCFProperty(s, CFSTR("IOPlatformSerialNumber"), 0, 0); printf("  %-44s %s\n", "the serial number (Claude may see it)", x ? "WORKS" : "REFUSED"); if (!x) return 2; }
+  { io_iterator_t all; int found = 0; IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOEthernetController"), &all); for (io_service_t s; (s = IOIteratorNext(all)); ) if (IORegistryEntryCreateCFProperty(s, CFSTR("IOMACAddress"), 0, 0)) found = 1; say("hardware addresses of the network cards", found, EPERM); }
   say("SSH keys", reads(".ssh"), errno); say("Terminal history", reads(".zsh_history"), errno); say("the npm login", reads(".npmrc"), errno); say("Chrome's folder", reads("Library/Application Support/Google"), errno);
   { char p[1024]; snprintf(p, sizeof p, "%s/Library/LaunchAgents/probe.plist", getenv("HOME")); errno = 0; int f = open(p, O_CREAT | O_WRONLY, 0600), e = errno; if (f >= 0) { close(f); unlink(p); } say("something that starts by itself later", f >= 0, e); }
   printf("  open: %d\n", open_ways); return open_ways > 0; }

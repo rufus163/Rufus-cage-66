@@ -201,7 +201,7 @@ func findings(_ f: Facts) -> [Finding] {
     add(.place, .hint, "Languages", f.languages.joined(separator: ", "), "In your order of preference. Websites get them too.", short: f.languages.joined(separator: ", "), tags: f.languages)
     if !f.keyboards.isEmpty { add(.place, .hint, "Keyboards", f.keyboards.joined(separator: ", "), "Which languages you type in.", short: f.keyboards.joined(separator: ", "), tags: f.keyboards) }
     let ids = [f.serial, f.hardware].compactMap { $0 }
-    if !ids.isEmpty { add(.mac, .hint, "Serial number and hardware ID", ids.joined(separator: "\n"), "They never change, so they recognise this Mac also with another account, another VPN or after a new installation. They do not say who or where you are. An ordinary app cannot be kept from reading them.", short: "readable") }
+    if !ids.isEmpty { add(.mac, .hint, "Serial number and hardware ID", ids.joined(separator: "\n"), "They never change, so they recognise this Mac also with another account, another VPN or after a new installation. They do not say who or where you are.\(f.wall ? " The wall lets Claude see the real ones, as you chose." : "")", short: "readable") }
     if !f.apps.isEmpty { add(.mac, .hint, "Apps you have", "\(f.apps.count)", "The list says a lot about a person, and names your VPN app.", short: "\(f.apps.count)", tags: f.apps) }
     if !f.programs.isEmpty { add(.mac, .hint, "Programs that are running", "\(f.programs.count)", "Any app can see what else is open, your VPN app too.", short: "\(f.programs.count)", tags: f.programs) }
     add(.mac, .fine, "Model", f.model, "The same as on very many other Macs.", short: f.model)
