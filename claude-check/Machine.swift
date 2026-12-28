@@ -81,7 +81,7 @@ func claudeHere() -> Claude? {
 func openConnections() -> [Link] { linksIn(run("/usr/sbin/lsof", "-nP", "-iTCP", "-sTCP:ESTABLISHED", "-iUDP", "-a", "-c", "Claude", "-F", "cn")) }
 
 // ---------- everything at once ----------
-func vpnIsOn() -> Bool { if wall != nil { return true }; var f = Facts(); f.cards = cardAddresses(); (f.tunnels, f.proxy) = vpnSigns(); return hasVPN(f) }
+func vpnIsOn() -> Bool { if wallHere != nil { return true }; var f = Facts(); f.cards = cardAddresses(); (f.tunnels, f.proxy) = vpnSigns(); return hasVPN(f) }
 extension Facts {
     @MainActor static func gather() async -> Facts {
         var first = Facts(); first.keyboards = keyboardNames(); let start = first      // macOS wants this one asked in the app's main part
@@ -94,7 +94,7 @@ extension Facts {
         if let card { async let a = seenOver(card), r = askRouter(card.name); (around, router) = await (a, r) }
         var f = await mac; f.card = card?.name; f.around = around; f.routerSays = router
         f.claudeSees = await [claude, claude2, api].compactMap { $0 }; f.othersSee = await [one, amazon, china].compactMap { $0 }
-        if let wall { f.wall = true; f.confirmed = wall.confirmed; f.proxy = "127.0.0.1:\(wall.port)" }
+        if let wall = wallHere { f.wall = true; f.confirmed = wall.confirmed; f.proxy = "127.0.0.1:\(wall.port)" }
         f.ways = await ways
         f.six = field("ip", of: await six); f.calls = unique(await [call1, call2].compactMap { $0 })
         return f

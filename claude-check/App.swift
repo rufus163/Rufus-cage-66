@@ -180,7 +180,7 @@ struct Summary: View {
                 else {
                     let app = model.of(.claude).first { $0.title == "App sandbox" }
                     Text(verdict(model.all)).font(.title.bold())
-                    Text(wall != nil ? "Started behind the wall, so this is what Claude can see and do when it is started the same way." : app == nil ? "The Claude app is not installed. Any ordinary Mac app can read this." : app!.level == .hint ? "The Claude app can read all of this without asking you." : "The Claude app runs in Apple's app sandbox, so it can read less than this.")
+                    Text(wallHere != nil ? "Started behind the wall, so this is what Claude can see and do when it is started the same way." : app == nil ? "The Claude app is not installed. Any ordinary Mac app can read this." : app!.level == .hint ? "The Claude app can read all of this without asking you." : "The Claude app runs in Apple's app sandbox, so it can read less than this.")
                         .foregroundColor(.secondary).padding(.bottom, 6)
                     ForEach([Level.real, .hint], id: \.rawValue) { level in
                         let part = model.all.filter { $0.level == level && !$0.repeated }

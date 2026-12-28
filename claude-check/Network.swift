@@ -7,7 +7,7 @@ import SystemConfiguration
 import dnssd
 
 /// Set by onlyvpn.sh when it starts this behind its wall: the port of the VPN app, and the addresses that were confirmed
-let wall: (port: Int, confirmed: [String])? = {
+let wallHere: (port: Int, confirmed: [String])? = {
     let set = ProcessInfo.processInfo.environment
     return set["ONLYVPN_PORT"].flatMap(Int.init).map { ($0, (set["ONLYVPN_VPN"] ?? "").split(separator: ",").map(String.init)) }
 }()
@@ -75,7 +75,7 @@ func within<T>(_ seconds: Double, _ start: @escaping (Once<T>) -> Void) async ->
 /// How a website sees this Mac, by the way an ordinary app goes
 func seen(by site: String, path: String = "/cdn-cgi/trace") async -> Seen? {
     let settings = URLSessionConfiguration.ephemeral
-    if let port = wall?.port { settings.connectionProxyDictionary = ["HTTPSEnable": 1, "HTTPSProxy": "127.0.0.1", "HTTPSPort": port] }      // as Claude is told to
+    if let port = wallHere?.port { settings.connectionProxyDictionary = ["HTTPSEnable": 1, "HTTPSProxy": "127.0.0.1", "HTTPSPort": port] }      // as Claude is told to
      settings.timeoutIntervalForRequest = 9; settings.timeoutIntervalForResource = 9
     guard let url = URL(string: "https://\(site)\(path)"), let (data, _) = try? await URLSession(configuration: settings).data(from: url) else { return nil }
     let text = String(decoding: data, as: UTF8.self); guard let ip = field("ip", of: text) ?? firstAddress(in: text) else { return nil }
