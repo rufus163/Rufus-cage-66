@@ -55,7 +55,13 @@ private func ownName() -> Bool {
 }
 private func looksUp() -> Bool { var list: UnsafeMutablePointer<addrinfo>?; defer { if let list { freeaddrinfo(list) } }; return getaddrinfo("example.com", nil, nil, &list) == 0 }
 private func mdns() -> Bool { var ref: DNSServiceRef?; let e = DNSServiceCreateConnection(&ref); if let ref { DNSServiceRefDeallocate(ref) }; return e == 0 }
-private func service(_ name: String) -> Bool { var port: mach_port_t = 0; return bootstrap_look_up(bootstrap_port, name, &port) == KERN_SUCCESS }
+/// Whether a part of macOS that works for apps can be reached. Swift does not know the function by itself
+private func service(_ name: String) -> Bool {
+    typealias LookUp = @convention(c) (mach_port_t, UnsafePointer<CChar>, UnsafeMutablePointer<mach_port_t>) -> kern_return_t
+    guard let found = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "bootstrap_look_up") else { return true }      // not known, so not closed
+    var start: mach_port_t = 0, port: mach_port_t = 0; task_get_special_port(mach_task_self_, 4, &start)
+    return unsafeBitCast(found, to: LookUp.self)(start, name, &port) == KERN_SUCCESS
+}
 /// Whether a file can be opened, or a folder listed
 private func opens(_ path: String) -> Bool {
     let full = path.hasPrefix("/") ? path : home + "/" + path; var folder: ObjCBool = false
