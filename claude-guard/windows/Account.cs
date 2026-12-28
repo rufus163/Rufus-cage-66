@@ -27,7 +27,9 @@ static class Account {
         var sid = Sid(name); using (var k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList", true)) if (k != null) k.DeleteValue(name, false); if (sid == null) return;
         Rights(sid, false); string at = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\" + sid.Value; Func<string> home = () => { using (var k = Registry.LocalMachine.OpenSubKey(at)) return k == null ? null : k.GetValue("ProfileImagePath") as string; };
         // its folder first: as long as that is there the account is needed to find it again
-        for (int i = 0; home() != null; i++) { if (DeleteProfile(sid.Value, null, null)) break; int why = Marshal.GetLastWin32Error(); if (why == 2) break; if (i == 15) throw new System.ComponentModel.Win32Exception(why); System.Threading.Thread.Sleep(1000); }
+        for (int i = 0; home() != null; i++) { if (DeleteProfile(sid.Value, null, null)) break; int why = Marshal.GetLastWin32Error(); if (why == 2) break; if (i == 15) throw new System.ComponentModel.Win32Exception(why);
+            // a service that was ended by force could not close the account's settings any more
+            if (why == 32 && i > 1) { Win.Privilege("SeBackupPrivilege", "SeRestorePrivilege"); foreach (string s in new[] { "_Classes", "" }) RegUnLoadKey((IntPtr)unchecked((int)0x80000003), sid.Value + s); } System.Threading.Thread.Sleep(1000); }
         int rc = NetUserDel(null, name); if (rc != 2221) Win.Zero(rc, "removing the account");
     }
     public static SafeFileHandle Enter(string name, string password) { SafeFileHandle t; Win.Check(LogonUser(name, ".", password, 2, 0, out t), "signing in"); return t; }
@@ -53,6 +55,7 @@ static class Account {
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool LogonUser(string name, string domain, string password, int kind, int provider, out SafeFileHandle token);
     [DllImport("userenv.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool LoadUserProfile(SafeHandle token, ref Profile p);
     [DllImport("userenv.dll")] static extern bool UnloadUserProfile(SafeHandle token, IntPtr hive);
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode)] static extern int RegUnLoadKey(IntPtr root, string name);
     [DllImport("userenv.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool DeleteProfile(string sid, string path, string server);
     [DllImport("userenv.dll", SetLastError = true)] static extern bool CreateEnvironmentBlock(out IntPtr block, SafeHandle token, bool inherit);
     [DllImport("userenv.dll")] static extern bool DestroyEnvironmentBlock(IntPtr block);

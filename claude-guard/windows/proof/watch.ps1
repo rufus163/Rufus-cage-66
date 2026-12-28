@@ -8,13 +8,13 @@ function Since($from, $to = [long]::MaxValue) { foreach ($l in Get-Content $log)
 function Count($all, $way, $what, $names) { @($all | Where-Object { $_.Way -eq $way -and $_.What -eq $what -and $names -contains $_.Host }).Count }
 function Loops { @(Get-Content C:\Users\ClaudeGuard\loop.txt -ErrorAction SilentlyContinue).Count }
 function Back { $t = Until 60 { param($s) $s.Pausing -eq 'Open' }; "   open again after $t s"; Start-Sleep 3 }
-# services' ports that Claude's account could talk to right now. Asking closes them as well, so each is only counted once
-$asm = [Reflection.Assembly]::LoadFile($app); $any = [Reflection.BindingFlags]'Static,Instance,Public,NonPublic'; $claude = (New-Object Security.Principal.NTAccount 'ClaudeGuard').Translate([Security.Principal.SecurityIdentifier])
-function OpenPorts { $all = $asm.GetType('Doors').GetMethod('Running', $any).Invoke($null, @()); $basic = $asm.GetType('Doors').GetField('Basic', $any).GetValue($null); $ids = New-Object 'Collections.Generic.HashSet[int]'; foreach ($k in $all.Keys) { if (-not ($all[$k] | Where-Object { $basic.Contains($_) -or $basic.Contains(($_ -replace '_[0-9a-f]+$', '')) })) { $ids.Add($k) | Out-Null } }; $asm.GetType('Ports').GetMethod('Shut', $any).Invoke($null, @($ids.PSObject.BaseObject, $claude, $true)) }
+# services' ports that Claude's account could talk to right now, and other looks with the guard's own code (peek.cs)
+$net = 'Framework64', 'Framework' | ForEach-Object { "$env:WINDIR\Microsoft.NET\$_\v4.0.30319\csc.exe" } | Where-Object { Test-Path $_ } | Select-Object -First 1; & $net /nologo /platform:x64 /out:C:\peek.exe "$here\proof\peek.cs"
+function OpenPorts { $script:said = C:\peek.exe $app ports ClaudeGuard; $LASTEXITCODE }
 function Rules { netsh wfp show filters file=C:\f.xml | Out-Null; ([regex]::Matches([IO.File]::ReadAllText('C:\f.xml'), 'Claude Guard: ')).Count }
 
 $t = 0; while ((Loops) -lt 20 -and $t++ -lt 40) { Start-Sleep 1 }; $from = Ms; Start-Sleep 6; $n = Count (Since $from) 'vpn' 'data' 'www.example.org'; Expect "the program behind the wall gets its answers through the VPN: $n in 6 s" ($n -gt 5)
-"   ports of services that were open after the start: $(OpenPorts)"
+"   ports of services that were open after the start: $(OpenPorts), $script:said"
 
 '---- the VPN is lost and the VPN app goes on without it, with the same program'
 $told = $reached = $self = 0; $worst = 0; foreach ($i in 1..6) {
@@ -42,7 +42,7 @@ $t = Until 40 { param($s) $s.Loose -or $s.Warn -match 'without protection' }; Ex
 "   ports that opened since the start, some minutes ago: $(OpenPorts)"; foreach ($n in 'iphlpsvc', 'Winmgmt', 'LanmanWorkstation', 'WlanSvc', 'Spooler') { Restart-Service $n -Force -ErrorAction SilentlyContinue }; Start-Sleep -Milliseconds 400; $a = OpenPorts; Start-Sleep 4; foreach ($n in 'iphlpsvc', 'Spooler') { Restart-Service $n -Force -ErrorAction SilentlyContinue }; Start-Sleep 5; $b = OpenPorts; "   open to Claude 0.4 s after they started: $a"; Expect "and after 5 s: $b" ($b -eq 0)
 
 '---- something else on the PC takes the rules out of Windows'' filter'
-$n = Rules; $asm.GetType('Firewall').GetMethod('Open', $any).Invoke($null, @($true, [Action[string]] { })) | Out-Null; $gone = Rules; $t = 0; while ((Rules) -lt $n -and $t++ -lt 25) { Start-Sleep 2 }; Expect "there were $n, then $gone. They are back: $(Rules)" ($gone -eq 0 -and (Rules) -eq $n)
+$n = Rules; C:\peek.exe $app open; $gone = Rules; $t = 0; while ((Rules) -lt $n -and $t++ -lt 25) { Start-Sleep 2 }; Expect "there were $n, then $gone. They are back: $(Rules)" ($gone -eq 0 -and (Rules) -eq $n)
 
 '---- Claude Guard''s service is ended by force'
 $from = Ms; $id = (Get-CimInstance Win32_Service -Filter "Name='ClaudeGuard'").ProcessId; Stop-Process -Id $id -Force; Start-Sleep 2; $from = Ms; Start-Sleep 6; $n = @(Since $from | Where-Object Host -eq 'www.example.org').Count
