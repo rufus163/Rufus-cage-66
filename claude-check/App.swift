@@ -186,7 +186,7 @@ struct Summary: View {
                         let part = model.all.filter { $0.level == level && !$0.repeated }
                         if !part.isEmpty { Text(level.title).font(.title3.bold()).padding(.top, 10); ForEach(part) { Card(finding: $0, brief: true) } }
                     }
-                    Text("This is what Claude can read, not what it does read. To find your address, this asks Claude's servers, Cloudflare, Google, Amazon, myip.ipip.net and your router; nothing else leaves your Mac. Not made by Anthropic. Based on the source code of Loupe by Mysk.")
+                    Text("This is what Claude can read, not what it does read. To find your address, this asks Claude's servers, Cloudflare, Google, Amazon, ipinfo.io, myip.ipip.net and your router; nothing else leaves your Mac. Not made by Anthropic. Based on the source code of Loupe by Mysk.")
                         .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true).padding(.top, 12)
                 }
             }.padding(20)

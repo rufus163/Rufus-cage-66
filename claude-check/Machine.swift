@@ -125,13 +125,13 @@ extension Facts {
         first.programs = unique(NSWorkspace.shared.runningApplications.filter { $0.activationPolicy != .prohibited }.compactMap(\.localizedName)).sorted(); let start = first      // macOS wants this one asked in the app's main part
         async let mac = Task.detached { start.withMac() }.value
         async let claude = seen(by: "claude.ai"), claude2 = seen(by: "claude.com"), api = seen(by: "api.anthropic.com")
-        async let one = seen(by: "1.1.1.1"), amazon = seen(by: "checkip.amazonaws.com", path: "/"), china = seen(by: "myip.ipip.net", path: "/")
+        async let one = seen(by: "1.1.1.1"), amazon = seen(by: "checkip.amazonaws.com", path: "/"), china = seen(by: "myip.ipip.net", path: "/"), info = seen(by: "ipinfo.io", path: "/ip")
         async let six = fetch("2606:4700:4700::1111", name: "one.one.one.one", path: "/cdn-cgi/trace", over: nil), call1 = callAddress("stun.cloudflare.com", 3478), call2 = callAddress("stun.l.google.com", 19302)
         async let ways = tryWays()
         var around: [Seen] = [], router: String?; let card = await realCard()
         if let card { async let a = seenOver(card), r = askRouter(card.name); (around, router) = await (a, r) }
         var f = await mac; f.card = card?.name; f.around = around; f.routerSays = router
-        f.claudeSees = await [claude, claude2, api].compactMap { $0 }; f.othersSee = await [one, amazon, china].compactMap { $0 }
+        f.claudeSees = await [claude, claude2, api].compactMap { $0 }; f.othersSee = await [one, amazon, info, china].compactMap { $0 }
         if let wall = wallHere { f.wall = true; f.confirmed = wall.confirmed; f.opened = wall.opened; f.proxy = "127.0.0.1:\(wall.port)" }
         f.ways = await ways
         f.six = field("ip", of: await six); f.calls = unique(await [call1, call2].compactMap { $0 })

@@ -24,11 +24,12 @@
 #
 # How: the app runs in macOS's own sandbox, which refuses every connection except to this Mac itself, where your VPN app
 # has its port. If the VPN app is closed there is nobody at that port, so there is no network. If websites suddenly see
-# another address than your VPN's, the app is frozen until that is over. Started any other way, from the Dock for one, an
+# another address than your VPN's, the app is frozen until that is over, and no new connection leaves unless it was seen in
+# the last seconds that the address is still your VPN's. Started any other way, from the Dock for one, an
 # app has none of this. Written for the bash 3.2 that comes with macOS.
 set -u
 PATH="$PATH:/usr/bin:/bin:/usr/sbin:/sbin"
-CONF="$HOME/.config/onlyvpn"; EVERY="${ONLYVPN_EVERY:-20}"
+CONF="$HOME/.config/onlyvpn"; EVERY="${ONLYVPN_EVERY:-20}"; SOON="${ONLYVPN_SOON:-3}"; BEATFILE=''; ACTFILE=''; OKFILE=''; WATCHFILE=''
 SANDBOX="${SANDBOX_EXEC:-/usr/bin/sandbox-exec}"
 ME="$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")"
 
@@ -43,11 +44,13 @@ is_ip()   { echo "$1" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}$|^[0-9a-fA-F]*:[0
 via()     { curl -s -m "${2:-8}" --noproxy '' -x "http://127.0.0.1:$PORT" "$1" 2>/dev/null; }
 seen()    { local t; t="$(via "https://$SITE/cdn-cgi/trace")"; IP="$(echo "$t" | sed -n 's/^ip=//p')"; LAND="$(echo "$t" | sed -n 's/^loc=//p')"; is_ip "$IP"; }      # where the service itself sees you
 tunnel() {  # the network card that your VPN app made, if it has one. While it is there, the VPN is connected. If it is not clear which one, all
-  local c all; c="$(route -n get 1.1.1.1 2>/dev/null | awk '/interface:/{print $2}')"
-  all="$(ifconfig 2>/dev/null | awk '/^[a-z]/{n = $1; sub(/:.*/, "", n)} $1 == "inet" && n ~ /^(utun|ipsec|ppp|tun|tap)[0-9]/ && !had[n]++ {print n}')"
-  if echo "$all" | grep -qxF "${c:-none}"; then echo "$c"; elif [ -n "$all" ]; then echo "$all" | paste -sd, -; fi
+  local c all; all="$(ifconfig 2>/dev/null | awk '/^[a-z]/{n = $1; sub(/:.*/, "", n)} $1 == "inet" && n ~ /^(utun|ipsec|ppp|tun|tap)[0-9]/ && !had[n]++ {print n}')"
+  case "$all" in '') return 0 ;; *"
+"*) ;; *) echo "$all"; return 0 ;; esac      # none, or just one: no need to ask which of them the internet takes
+  c="$(route -n get 1.1.1.1 2>/dev/null | awk '/interface:/{print $2}')"
+  if echo "$all" | grep -qxF "${c:-none}"; then echo "$c"; else echo "$all" | paste -sd, -; fi
 }
-mine()    { grep -qxF "$1" "$CONF/addresses" 2>/dev/null; }
+mine()    { [ -n "$1" ] && grep -qxF "$1" "$CONF/addresses" 2>/dev/null; }
 
 find_port() {
   local p; PORT="$(cat "$CONF/port" 2>/dev/null)"; is_port "$PORT" && return
@@ -457,20 +460,27 @@ links_ready() {
 # ---------- the gate ----------
 # Claude does not get the VPN app's port itself but this one in front of it. A VPN app hands on what is meant for your home
 # network, such as the page of your router, and the gate does not. All else it passes on as it comes
-GATE='use strict; use Socket qw(:all); use IO::Select; my ($vpn, $file, $tun) = @ARGV; my $boss = getppid; $SIG{CHLD} = "IGNORE"; $SIG{INT} = $SIG{HUP} = $SIG{PIPE} = "IGNORE";
+GATE='use strict; use Socket qw(:all); use IO::Select; my ($vpn, $file, $tun, $beat, $act, $ok, $soon, $watch) = @ARGV; my $boss = getppid; my ($last, $grace, $dead, $cut) = (time, 0, 0, 0); $SIG{CHLD} = "IGNORE"; $SIG{INT} = $SIG{HUP} = $SIG{PIPE} = "IGNORE";
 sub four { my @b = unpack "C4", shift; $b[0] == 0 || $b[0] == 10 || $b[0] == 127 || $b[0] >= 224 || ($b[0] == 100 && ($b[1] & 192) == 64) || ($b[0] == 169 && $b[1] == 254) || ($b[0] == 172 && ($b[1] & 240) == 16) || ($b[0] == 192 && $b[1] == 168) || ($b[0] == 198 && ($b[1] & 254) == 18) }
 sub home { my $h = lc shift; $h =~ s/^\[|\]$//g; $h =~ s/%.*//; $h =~ s/\.+$//; return 1 if $h eq "" || $h !~ /^[a-z0-9._:-]+$/;
   if ($h =~ /:/) { my $a = inet_pton(AF_INET6, $h) or return 1; my @w = unpack "n8", $a; return 1 if ($w[0] & 0xfe00) == 0xfc00 || ($w[0] & 0xffc0) == 0xfe80 || $w[0] >= 0xff00; return four(substr $a, 12) if !grep($_, @w[0 .. 4]) || ($w[0] == 0x64 && $w[1] == 0xff9b); return four(substr $a, 2, 4) if $w[0] == 0x2002; return 0 }
   if ($h =~ /^(0x[0-9a-f]*|[0-9]+)(\.(0x[0-9a-f]*|[0-9]+)){0,3}$/) { my $a = inet_aton($h) or return 1; return four($a) }
   $h !~ /\./ || $h =~ /(^|\.)(local|lan|home|internal|intranet|localdomain|home\.arpa|in-addr\.arpa|nip\.io|sslip\.io|xip\.io|localtest\.me|lvh\.me|fritz\.box|tplogin\.cn|tplinkwifi\.net|tplinklogin\.net|miwifi\.com|router\.asus\.com|asusrouter\.com|routerlogin\.(net|com)|melogin\.cn|falogin\.cn|leike\.cc|orbilogin\.(net|com)|myrouter\.io|zte\.home|huaweimobilewifi\.com|hiwifi\.com|phicomm\.me|my\.keenetic\.net|speedport\.ip|livebox\.home)$/ }
 sub head { my $s = shift; my $b = ""; while ($b !~ /\r?\n\r?\n/) { return if length $b > 262144 || !sysread($s, $b, 65536, length $b) } $b =~ /^(.*?\r?\n)\r?\n(.*)$/s; ($1, $2) }
-sub up { open(my $t, "<", $tun) or return 1; my $n = <$t>; close $t; for my $c (split /,/, $n // "") { return 0 if $c =~ /^([a-z]+[0-9]+)\s*$/ && `/sbin/ifconfig $1 2>/dev/null` !~ /^\s+inet /m } 1 }
+sub up { return 0 if $dead; open(my $t, "<", $tun) or return 0; my $n = <$t>; close $t; for my $c (split /,/, $n // "") { return 0 if $c =~ /^([a-z]+[0-9]+)\s*$/ && `/sbin/ifconfig $1 2>/dev/null` !~ /^\s+inet /m } 1 }
 sub all { my ($s, $b) = @_; while (length $b) { my $n = syswrite($s, $b) or return 0; substr($b, 0, $n) = "" } 1 }
 my $l; socket($l, PF_INET, SOCK_STREAM, 0) && bind($l, pack_sockaddr_in(0, INADDR_LOOPBACK)) && listen($l, 256) or exit 1; open(my $f, ">", "$file.new") or exit 1; print $f +(unpack_sockaddr_in(getsockname $l))[0]; close $f; rename "$file.new", $file;
-my $door = IO::Select->new($l); while (getppid == $boss) { next unless $door->can_read(2); accept(my $c, $l) or next; my $p = fork; if ($p) { close $c; next } exit 0 unless defined $p; close $l;
+my $door = IO::Select->new($l); while (getppid == $boss) { my $got = $door->can_read(2); my $now = time; $grace = $now + 5 if $now - $last > 6; $last = $now;      # after sleep, the watch gets a moment
+  my @s = stat $beat; $dead = @s && $now - $s[9] > 15 && $now > $grace; if ($dead && !$cut) { $cut = 1; system("/usr/bin/pkill", "-KILL", "-P", $$) } $cut = 0 unless $dead;      # the watch has stopped: nothing goes on
+  next unless $got; accept(my $c, $l) or next; my $p = fork; if ($p) { close $c; next } exit 0 unless defined $p; close $l;
   my ($h, $rest) = head($c) or exit; $h =~ m{^(\S+) +(\S+) +(HTTP/\S+)} or exit; my ($verb, $to, $how, $host, $port, $path) = ($1, $2, $3);
   if ($verb eq "CONNECT") { ($host, $port) = $to =~ /^(.*):(\d+)$/ or exit } else { ($host, $port, $path) = $to =~ m{^http://(?:[^/@]*@)?(\[[^\]]*\]|[^/:?]*)(?::(\d+))?(.*)$}i or do { all($c, "HTTP/1.1 400 Not for a proxy\r\nContent-Length: 0\r\n\r\n"); exit }; $port ||= 80; $path = "/$path" if $path !~ m{^/} }
   if (home($host)) { all($c, "HTTP/1.1 403 Your home network is hidden from Claude\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"); exit }
+  # Nothing new goes out on a look that is older than a few seconds. The watch is told to look now, and this connection waits for it
+  if (!$dead && -e $ok) { my ($since, $told) = (time, 0); while (time - ((stat $ok)[9] // 0) > $soon) {
+    unless ($told++) { my @a = stat $act; unless (@a && $a[7] && $a[9] == time) {      # once a second is enough, however many wait
+      if (open(my $t, ">", $act)) { print $t "$$ ", time; close $t } if (open(my $w, "<", $watch)) { my $n = <$w> // ""; close $w; kill "USR2", $1 if $n =~ /^(\d+)$/ } } }
+    if (time - $since > 9) { all($c, "HTTP/1.1 502 Not known what the servers would see\r\nContent-Length: 0\r\n\r\n"); exit } select(undef, undef, undef, 0.1) } }
   my $v; unless (up() && socket($v, PF_INET, SOCK_STREAM, 0) && connect($v, pack_sockaddr_in($vpn, INADDR_LOOPBACK))) { all($c, "HTTP/1.1 502 The VPN is off\r\nContent-Length: 0\r\n\r\n"); exit }
   all($v, "CONNECT $host:$port HTTP/1.1\r\nHost: $host:$port\r\n\r\n"); my ($a, $more) = head($v); defined $a or exit;
   $a =~ s{^HTTP/\S+ 2[^\r\n]*}{HTTP/1.0 200 Connected} if $how eq "HTTP/1.0";      # the nc of macOS, through which SSH goes, knows no other answer
@@ -479,8 +489,8 @@ my $door = IO::Select->new($l); while (getppid == $boss) { next unless $door->ca
   my $w = IO::Select->new($c, $v); while (my @r = $w->can_read) { for my $s (@r) { my $o = $s == $c ? $v : $c; if (sysread($s, my $b, 65536)) { all($o, $b) or exit } else { shutdown($o, 1); $w->remove($s) } } last unless $w->count } exit }'
 open_gate() {
   local f i; f="$(mktemp "$CONF/gate.XXXXXX")" || die "Could not write to $CONF"; rm -f "$f"
-  DOORFILE="$f.door"; TUNFILE="$f.tun"; TUN="$(tunnel)"; [ -z "$TUN" ] || HADTUN=1; echo "$TUN" > "$TUNFILE"
-  /usr/bin/perl -e "$GATE" "$PORT" "$f" "$TUNFILE" </dev/null >/dev/null 2>&1 & GATEPID=$!; disown; trap 'kill -CONT $GATEPID 2>/dev/null; kill $GATEPID $LINKSPID 2>/dev/null; [ $LINKSMINE = 0 ] || rm -f "$HELP/links"; rm -f "$TUNFILE" "$DOORFILE"' EXIT
+  DOORFILE="$f.door"; TUNFILE="$f.tun"; BEATFILE="$f.beat"; ACTFILE="$f.act"; OKFILE="$f.ok"; WATCHFILE="$f.watch"; TUN="$(tunnel)"; [ -z "$TUN" ] || HADTUN=1; echo "$TUN" > "$TUNFILE"; : > "$ACTFILE"
+  /usr/bin/perl -e "$GATE" "$PORT" "$f" "$TUNFILE" "$BEATFILE" "$ACTFILE" "$OKFILE" "$SOON" "$WATCHFILE" </dev/null >/dev/null 2>&1 & GATEPID=$!; disown; trap 'kill -CONT $GATEPID 2>/dev/null; kill $GATEPID $LINKSPID 2>/dev/null; [ $LINKSMINE = 0 ] || rm -f "$HELP/links"; rm -f "$TUNFILE" "$DOORFILE" "$BEATFILE" "$ACTFILE" "$OKFILE" "$WATCHFILE"' EXIT
   for i in $(seq 50); do [ ! -s "$f" ] || break; sleep 0.1; done; DOOR="$(cat "$f" 2>/dev/null)"; rm -f "$f"; is_port "$DOOR" || die "Not started: the gate in front of your VPN app does not open."
   DOORFILE="$f.door"; echo "$DOOR $GATEPID" > "$DOORFILE"
 }
@@ -544,6 +554,8 @@ check() {
   if [ $FREE = 1 ]; then l="$(netstat -rn -f inet </dev/null 2>/dev/null | awk '$1 == "default" && $NF ~ /^en/ {print $2; exit}')"
     out="$(walled /usr/bin/curl -s -m 5 -p -o /dev/null -w '%{http_code}' "http://${l:-192.168.1.1}/" 2>/dev/null)"
     if [ "${out:-000}" = 000 ]; then ok "your router cannot be reached through your VPN app either"; else fail "through your VPN app, $LABEL reaches your router"; fi; fi
+  other="$(via https://ipinfo.io/ip 6 | grep -Eo '([0-9]{1,3}\.){3}[0-9]{1,3}' | head -1)"
+  [ -z "$other" ] || mine "$other" || note "ipinfo.io sees $other instead. That is another server of your VPN, or your own address if your VPN app sends some websites around the VPN. Global mode in the VPN app prevents it"
   other="$(via https://myip.ipip.net/ 6 | grep -Eo '([0-9]{1,3}\.){3}[0-9]{1,3}' | head -1)"
   [ -z "$other" ] || mine "$other" || note "A website in China sees $other instead. If that is your own address, your VPN app sends some websites around the VPN. $SITE is not among them, but pages that $LABEL opens may be, and one could tell it that address. Global mode in the VPN app prevents it"
   return $bad
@@ -553,41 +565,51 @@ check() {
 tree() { ps -axo pid=,ppid= | awk -v r="$1" '{ up[$1] = $2 } END { for (p in up) { q = p; n = 0; while (q > 1 && q != r && n++ < 50) q = up[q]; if (q == r) print p } }'; }
 tell() { osascript -e "display notification \"$1\" with title \"$LABEL\"" >/dev/null 2>&1; }
 say()  { [ "$WHAT" != claude ] || { printf '%s\t%s\t%s\t%s\n' "$1" "$2" "${IP:-}" "${LAND:-}" > "$CONF/state.new" && mv "$CONF/state.new" "$CONF/state"; }; }      # for Claude Guard
-look() {  # the questions that take a while. What SITE sees, then a line for each thing that is not as it should be
-  local p l; if seen; then echo "seen $IP $LAND"; else echo none; fi
+look() {  # look KNOWN [1]: the questions that take a while. What SITE sees, then a line for each thing that is not as it should be
+  local p l now; if ! seen; then echo none; else echo "seen $IP $LAND"
+    # Claude's servers see a confirmed address: for the next SOON seconds the gate lets new connections through
+    ! mine "$IP" || [ -z "$OKFILE" ] || [ ! -e "$OKFILE" ] || echo $SECONDS > "$OKFILE"; fi
+  [ "${2:-0}" != 1 ] || return 0      # asked only because a connection waits at the gate: the rest waits for its regular turn
   case " $OPENED " in *" cowork "*|*" chrome "*|*" apps "*|*" docker "*) l="$(outside_leaks)"; [ -z "$l" ] || echo "why $l. $LABEL can reach programs outside the wall, so this could show your real address" ;; esac
   ! on links || { l="$(browser_leaks)"; [ -z "$l" ] || echo "why $l"; }
   [ $GROUPED = 0 ] || pf_holds || echo "why The firewall's rule that keeps your network away from Claude's servers is gone"
   # Another program that came later, and leads past the VPN
-  [ $FREE = 0 ] || { p="$(listening | grep -vxF "$1")"; [ -z "$p" ] || { l="$(bad_ports $p | grep -E "^($(echo $p | tr ' ' '|')) ")"; [ -z "$l" ] || echo "why Another program on port $l. Quit it, or quit $LABEL"; }; }
+  now="$(listening)"; [ $FREE = 0 ] || { p="$(echo "$now" | grep -vxF "$1")"; [ -z "$p" ] || { l="$(bad_ports $p | grep -E "^($(echo $p | tr ' ' '|')) ")"; [ -z "$l" ] || echo "why Another program on port $l. Quit it, or quit $LABEL"; }; }
+  echo "known $(echo $now)"      # the ports that are open now. Asked here, so that the watch itself never has to wait for it
 }
 wake() {  # wake PID: it, all it has started, and the sudo above it, which stops itself when its program is stopped
   local p; p="$(ps -o ppid= -p "$1" 2>/dev/null | tr -d ' ')"; case "$(ps -o comm= -p "${p:-0}" 2>/dev/null)" in *sudo) kill -CONT "$p" 2>/dev/null ;; esac
   kill -CONT $(tree "$1") 2>/dev/null
 }
 watch_vpn() {  # watch_vpn PIDFILE: freezes the app when your VPN is gone, and while it would go out by another address than your VPN's
-  local pid all r="$1.look" job='' since=0 next=0 fresh=0 misses=0 paused=0 why='' q t l known p i; known="$(listening)"
-  trap '[ -z "$job" ] || kill $job 2>/dev/null; rm -f "$r" "$r.new"; exit 0' TERM; trap '' INT HUP; trap 'fresh=1' USR1      # USR1: the network has changed, look now
-  while [ ! -s "$1" ]; do sleep 0.2; done; pid="$(cat "$1")"; say running ''
+  local pid all r="$1.look" job='' since=0 next=0 fresh=0 misses=0 paused=0 why='' q t l known p i act='' lastact='' others='' poke=1 quick=0 full=0 me=''; known="$(listening)"
+  trap '[ -z "$job" ] || kill $job 2>/dev/null; rm -f "$r" "$r.new"; [ -z "${ONLYVPN_COST:-}" ] || times > "$ONLYVPN_COST"; exit 0' TERM; trap '' INT HUP; trap 'fresh=1' USR1      # USR1: the network has changed, look now
+  trap 'poke=1' USR2      # USR2: no time to sleep. A connection waits at the gate, or an answer has come
+  beat() { [ -z "$BEATFILE" ] || echo $SECONDS > "$BEATFILE"; }      # the gate lets nothing through once this stops coming
+  while [ ! -s "$1" ]; do beat; sleep 0.2; done; pid="$(cat "$1")"; beat; say running ''; [ -z "$WATCHFILE" ] || me="$(cat "$WATCHFILE" 2>/dev/null)"
   hold() {  # nothing of it moves, and nothing that it sent before goes on
     kill -STOP $(tree "$pid") 2>/dev/null      # each time, as something may have been starting just then
     [ $paused = 1 ] && [ "$1" = "$why" ] || say "${2:-paused}" "$1"
     [ $paused = 1 ] || { paused=1; [ $FREE = 0 ] || { kill -STOP $GATEPID; pkill -KILL -P $GATEPID; } 2>/dev/null; tell "Paused: $1" & }; why="$1"
   }
-  while sleep 1 & wait $!; kill -0 "$pid" 2>/dev/null; do
+  while { [ $poke = 1 ] || { sleep 1 & wait $!; }; }; poke=0; kill -0 "$pid" 2>/dev/null; do
+    beat
     if [ "$WHAT" = claude ] && [ -e "$CONF/stop" ]; then      # from Claude Guard: end it, also when it is frozen
       rm -f "$CONF/stop"; say stopping ''; all="$(tree "$pid")"; echo $all > "$1.all"; wake "$pid"; kill -TERM "$pid" 2>/dev/null
       for i in $(seq 30); do kill -0 "$pid" 2>/dev/null || break; sleep 0.2; done; kill -KILL $all 2>/dev/null; continue; fi
     if [ "$WHAT" = claude ]; then      # a second one, started without the wall
-      p="$(pgrep -f "^$APP/Contents/MacOS/" | grep -vxF "$(tree "$pid")")"; [ -z "$p" ] || { kill $p 2>/dev/null; tell "Claude was also started without the wall. That one was closed" & }; fi
+      p="$(pgrep -f "^$APP/Contents/MacOS/")"      # only when these are not the same as a second ago is it asked which of them are ours
+      [ "$p" = "$others" ] || { others="$p"; p="$(echo "$p" | grep -vxF "$(tree "$pid")")"; [ -z "$p" ] || { others=''; kill $p 2>/dev/null; tell "Claude was also started without the wall. That one was closed" & }; }; fi
     q=''
     if [ $HADTUN = 1 ]; then t="$(tunnel)"
-      if [ -z "$t" ]; then q="Your VPN is not connected"; elif [ "$t" != "$TUN" ]; then TUN="$t"; echo "$t" > "$TUNFILE"; fresh=1; misses=1; ! kept freeze || hold "Your VPN has changed, so it is looked at again"; fi
+      if [ -z "$t" ]; then q="Your VPN is not connected"; elif [ "$t" != "$TUN" ]; then TUN="$t"; echo "$t" > "$TUNFILE.new" && mv "$TUNFILE.new" "$TUNFILE"; fresh=1; misses=1; ! kept freeze || hold "Your VPN has changed, so it is looked at again"; fi
     elif ! nc -z -w 1 127.0.0.1 "$PORT" >/dev/null 2>&1; then q="Your VPN app does not answer"; fi
     if [ -n "$q" ] && kept freeze; then hold "$q"; misses=1; fresh=1; [ -z "$job" ] || kill $job 2>/dev/null; job=''; rm -f "$r"; continue; fi
     if [ $fresh = 1 ] || { [ -n "$job" ] && [ $((SECONDS - since)) -gt 60 ]; }; then [ -z "$job" ] || kill $job 2>/dev/null; job=''; rm -f "$r"; next=0; fresh=0; fi
-    if [ -z "$job" ]; then
-      [ $SECONDS -lt $next ] || { since=$SECONDS; ( trap - USR1 TERM; look "$known" > "$r.new" 2>/dev/null; mv "$r.new" "$r" ) & job=$!; }; continue; fi
+    if [ -z "$job" ]; then quick=0; act=''; [ -z "$ACTFILE" ] || IFS= read -r act < "$ACTFILE"
+      # At the gate a connection waits, as what Claude's servers see was last asked more than SOON seconds ago: asked now, not only every EVERY seconds
+      if [ $SECONDS -lt $next ]; then [ $paused = 0 ] && [ $misses = 0 ] && kept freeze && [ "$act" != "$lastact" ] && [ $((SECONDS - since)) -ge $((SOON - 1)) ] || continue; quick=1; full=$next; fi
+      since=$SECONDS; lastact="$act"; ( trap - USR1 USR2 TERM; look "$known" $quick > "$r.new" 2>/dev/null; mv "$r.new" "$r"; [ -z "$me" ] || kill -USR2 "$me" 2>/dev/null ) & job=$!; continue; fi
     [ -e "$r" ] || continue
     l="$(cat "$r")"; rm -f "$r"; job=''; next=$((SECONDS + 3)); t="$(echo "$l" | sed -n 's/^why //p' | head -1)"; q=''
     case "$l" in
@@ -598,19 +620,23 @@ watch_vpn() {  # watch_vpn PIDFILE: freezes the app when your VPN is gone, and w
     if [ "$q" = new ]; then hold "$SITE now sees $IP ($LAND). If that is your VPN too, run in Terminal: bash onlyvpn.sh vpn" new
     elif [ -n "$t" ]; then hold "$t"
     elif [ $misses -gt 0 ] && kept freeze; then :      # asked once more before anything happens
-    else next=$((SECONDS + EVERY)); known="$(listening)"
+    elif [ $quick = 1 ]; then next=$full; say running ''      # only the address was asked. All else at its regular time
+    else next=$((SECONDS + EVERY)); known="$(echo "$l" | sed -n 's/^known //p' | tr ' ' '\n')"
       if [ $paused = 1 ]; then kill -CONT $GATEPID 2>/dev/null; wake "$pid"; paused=0; why=''; tell "All is well again" & fi; say running ''; fi
   done
+  [ -z "${ONLYVPN_COST:-}" ] || times > "$ONLYVPN_COST"      # for tests: how much processor time all of this took
 }
 start() {  # start COMMAND...
   local pidfile w rc; pidfile="$(mktemp "$CONF/run.XXXXXX")" || die "Could not write to $CONF"
   [ "$WHAT" != claude ] || rm -f "$CONF/stop"
-  watch_vpn "$pidfile" </dev/null >/dev/null 2>&1 & w=$!; [ "$WHAT" != claude ] || echo $w > "$CONF/watch"
+  # From here on the gate wants to hear from the watch every few seconds, and wants a fresh look before anything new goes out
+  [ -z "$BEATFILE" ] || { echo 0 > "$BEATFILE"; ! kept freeze || { echo 0 > "$OKFILE"; touch -t 200001010000 "$OKFILE"; }; }
+  watch_vpn "$pidfile" </dev/null >/dev/null 2>&1 & w=$!; [ -z "$WATCHFILE" ] || echo $w > "$WATCHFILE"; [ "$WHAT" != claude ] || echo $w > "$CONF/watch"
   trap : INT HUP TERM                            # these are for the app; the watch goes on until it has ended
   walled /bin/sh -c 'echo $$ >&9; exec 9>&-; exec "$@"' - "$@" 9>"$pidfile" 8>&-; rc=$?
   # Ended from Claude Guard: what Claude has started ends with it
   [ ! -s "$pidfile.all" ] || { sleep 1; kill -KILL $(cat "$pidfile.all") 2>/dev/null; }
-  kill $w 2>/dev/null; wait $w 2>/dev/null; rm -f "$pidfile" "$pidfile.all"; [ "$WHAT" != claude ] || rm -f "$CONF/watch" "$CONF/state"; return $rc
+  kill $w 2>/dev/null; wait $w 2>/dev/null; rm -f "$pidfile" "$pidfile.all"; [ -z "$BEATFILE" ] || rm -f "$BEATFILE" "$OKFILE"; [ "$WHAT" != claude ] || rm -f "$CONF/watch" "$CONF/state"; return $rc
 }
 
 find_app() {  # find_app NAME...: sets APP and BIN, and FLAGS for how it is told about the proxy

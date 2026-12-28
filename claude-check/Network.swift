@@ -77,7 +77,7 @@ func within<T>(_ seconds: Double, _ start: @escaping (Once<T>) -> Void) async ->
 func seen(by site: String, path: String = "/cdn-cgi/trace") async -> Seen? {
     let text: String
     if let port = wallHere?.port {      // as Claude is told to. Apple's own functions do not work here: they would tell the address of the router too
-        text = await withCheckedContinuation { done in DispatchQueue.global().async { done.resume(returning: run("/usr/bin/curl", "-s", "-m", "4", "--noproxy", "", "-x", "http://127.0.0.1:\(port)", "https://\(site)\(path)")) } }
+        text = await withCheckedContinuation { done in DispatchQueue.global().async { done.resume(returning: run("/usr/bin/curl", "-s", "-m", "6", "--noproxy", "", "-x", "http://127.0.0.1:\(port)", "https://\(site)\(path)")) } }
     } else {
         let settings = URLSessionConfiguration.ephemeral; settings.timeoutIntervalForRequest = 9; settings.timeoutIntervalForResource = 9
         guard let url = URL(string: "https://\(site)\(path)"), let (data, _) = try? await URLSession(configuration: settings).data(from: url) else { return nil }
@@ -132,8 +132,9 @@ func fetch(_ host: String, name: String, path: String, over card: NWInterface?) 
 func seenOver(_ card: NWInterface) async -> [Seen] {
     async let a = fetch("1.1.1.1", name: "one.one.one.one", path: "/cdn-cgi/trace", over: card), b = fetch("checkip.amazonaws.com", name: "checkip.amazonaws.com", path: "/", over: card)
     async let c = fetch("myip.ipip.net", name: "myip.ipip.net", path: "/", over: card), d = fetch("2606:4700:4700::1111", name: "one.one.one.one", path: "/cdn-cgi/trace", over: card)
-    let (w, x, y, z) = await (a, b, c, d)
-    return [("1.1.1.1", field("ip", of: w)), ("checkip.amazonaws.com", firstAddress(in: x)), ("myip.ipip.net", firstAddress(in: y)), ("IPv6", field("ip", of: z))].compactMap { site, ip in ip.map { Seen(site: site, address: $0, country: "") } }
+    async let e = fetch("ipinfo.io", name: "ipinfo.io", path: "/ip", over: card)
+    let (w, x, y, z, i) = await (a, b, c, d, e)
+    return [("1.1.1.1", field("ip", of: w)), ("checkip.amazonaws.com", firstAddress(in: x)), ("ipinfo.io", firstAddress(in: i)), ("myip.ipip.net", firstAddress(in: y)), ("IPv6", field("ip", of: z))].compactMap { site, ip in ip.map { Seen(site: site, address: $0, country: "") } }
 }
 /// What video calls and websites with calls use to learn an address
 func callAddress(_ host: String, _ port: UInt16) async -> String? {

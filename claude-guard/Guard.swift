@@ -13,7 +13,7 @@ struct Protection: Identifiable {
 let allProtections: [Protection] = [
     Protection(id: "vpn", part: .ban, symbol: "lock.shield", title: "Only through my VPN", text: "Every connection of Claude and of all it starts has to go through your VPN, also calls and name lookups. Everything else is blocked. No VPN, no internet for Claude.", off: "Claude can go around your VPN, so its servers could see your real address."),
     Protection(id: "address", part: .ban, symbol: "eye.slash", title: "Hide my real IPv6 and IPv4 address", text: "Claude cannot read this Mac's addresses, your router or your hardware addresses. This also holds while IPv6 is switched on.", off: "Claude can read them, as any app can."),
-    Protection(id: "freeze", part: .ban, symbol: "snowflake", title: "Freeze Claude when my VPN drops", text: "It stops at once and its connections are cut. It goes on by itself when the VPN is back. It also stops if Claude's servers see an address that you have not confirmed.", off: "Claude keeps running, and nobody notices if your VPN sends it out by another address."),
+    Protection(id: "freeze", part: .ban, symbol: "snowflake", title: "Freeze Claude when my VPN drops", text: "It stops at once and its connections are cut. It goes on by itself when the VPN is back. It also stops if Claude's servers see an address that you have not confirmed, and no new connection leaves before that was checked in the last 3 seconds.", off: "Claude keeps running, and nobody notices if your VPN sends it out by another address."),
     Protection(id: "location", part: .privacy, symbol: "location.slash", title: "Hide my location and Wi-Fi", text: "The location service, the names of Wi-Fi networks you have used, and what Maps, Weather and Find My remember.", off: "Wi-Fi names are on public maps, so they can show where you live."),
     Protection(id: "private", part: .privacy, symbol: "envelope.badge.shield.half.filled", title: "Keep Messages, Mail and Photos closed", text: "Also Safari, contacts, calendars, calls and iPhone backups. macOS keeps these from Claude too, unless it was allowed to open them.", off: "Only macOS decides whether Claude may open them."),
     Protection(id: "keys", part: .privacy, symbol: "key", title: "Hide keys, logins and browser data", text: "SSH keys, saved logins, Terminal history, and the data of Chrome and other browsers. While this is on, SSH and the logins of GitHub, npm and Docker do not work in Claude.", off: "Claude can use these logins, and read them."),
@@ -109,7 +109,7 @@ enum Wall {
     @Published private(set) var ended: String?      // why it is over, if you did not end it
     @Published private(set) var updating = false
     @Published private(set) var updateSaid: String?
-    private var watch: Int32?, store: SCDynamicStore?, mine = false, following = false
+    private var watch: Int32?, store: SCDynamicStore?, mine = false, following = false, lostWatch = false, awake: NSObjectProtocol?
 
     // ---------- page 1 ----------
     func load() async {
@@ -189,22 +189,26 @@ enum Wall {
     }
     func launch() {
         guard claude == .off, !updating else { return }
-        claude = .starting; ended = nil; mine = true; parts = (0, 0)
+        claude = .starting; ended = nil; mine = true; parts = (0, 0); try? FileManager.default.removeItem(atPath: Wall.folder + "/state")      // nothing left over from a run that was cut short
         let started = Wall.startClaude { code in Task { @MainActor in self.over(code) } }
         if started { follow() } else { over(1) }
     }
     private func over(_ code: Int32) {
-        let wanted = claude == .stopping; claude = .off; mine = false; watch = nil; parts = (0, 0); question = nil
+        let wanted = claude == .stopping, lost = lostWatch; claude = .off; mine = false; watch = nil; parts = (0, 0); question = nil; lostWatch = false
+        if let awake { ProcessInfo.processInfo.endActivity(awake) }; awake = nil
         let last = ((try? String(contentsOfFile: Wall.log, encoding: .utf8)) ?? "").split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
-        ended = wanted ? nil : code == 0 ? "Claude was closed, so the protection has ended." : last.first { $0.hasPrefix("FAIL") }.map { String($0.dropFirst(4)).trimmingCharacters(in: .whitespaces) } ?? last.last ?? "Claude did not start."
+        ended = wanted ? nil : lost ? "The watch over Claude had stopped, so Claude was closed." : code == 0 ? "Claude was closed, so the protection has ended." : last.first { $0.hasPrefix("FAIL") }.map { String($0.dropFirst(4)).trimmingCharacters(in: .whitespaces) } ?? last.last ?? "Claude did not start."
     }
     /// Reads what the watch says, and wakes it at once when anything about the network changes
     private func follow() {
         listen(); guard !following else { return }; following = true
+        // macOS slows down apps whose window is not in front. Not this one while it watches: it tells the watch at once when the network changes
+        if awake == nil { awake = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Watching over Claude") }
         Task {
-            var turn = 0
+            var turn = 0, gone = 0
             while claude != .off {
-                if watch == nil || turn % 10 == 0 { watch = await Task.detached { Wall.watch() }.value }
+                // Each time: is the watch still there? Every 30 seconds: is it still the same program?
+                if watch == nil || turn % 60 == 0 || kill(watch ?? 1, 0) != 0 { watch = await Task.detached { Wall.watch() }.value }
                 if let line = Wall.file("state") {
                     let said = line.components(separatedBy: "\t"); if said.count > 3, !said[2].isEmpty { address = "\(said[2]), \(said[3])" }
                     if claude != .stopping { switch said[0] {
@@ -212,14 +216,23 @@ enum Wall {
                         case "paused": claude = .paused(said[safe: 1] ?? ""); question = nil
                         case "new": claude = .new; question = Question(own: false, address: said[safe: 2] ?? "", country: said[safe: 3] ?? "?")
                         default: break } }
+                    // The watch is gone while Claude runs: nothing would freeze Claude any more, so it is closed. The gate cuts its internet by itself
+                    if watch == nil, claude != .starting, claude != .stopping, claude != .off { gone += 1; if gone == 4, !NSRunningApplication.runningApplications(withBundleIdentifier: claudeApp).isEmpty { lost() } } else { gone = 0 }
                 } else if !mine, watch == nil { over(0) }      // started by an earlier run of this app, and over now
-                if turn % 6 == 0, claude != .starting {
+                if turn % (NSApplication.shared.isActive || parts.all == 0 ? 6 : 30) == 0, claude != .starting {
                     parts = await Task.detached {
                         let all = run("/usr/bin/pgrep", "-f", "^/Applications/Claude\\.app/Contents/").split(whereSeparator: \.isNewline).compactMap { Int32($0) }; return (all.filter(isWalled).count, all.count) }.value
                 }
                 turn += 1; try? await Task.sleep(nanoseconds: 500_000_000)
             }
             following = false
+        }
+    }
+    private func lost() {
+        lostWatch = true; for a in NSRunningApplication.runningApplications(withBundleIdentifier: claudeApp) { a.forceTerminate() }
+        Task {
+            try? await Task.sleep(nanoseconds: 5_000_000_000); guard lostWatch, claude != .off else { return }
+            _ = await Task.detached { run("/usr/bin/pkill", "-KILL", "-f", "^/Applications/Claude\\.app/Contents/") }.value; over(1)
         }
     }
     private func listen() {
