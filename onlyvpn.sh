@@ -305,8 +305,8 @@ EOF
       "Library/Application Support/"{AddressBook,Arc,BraveSoftware,CallHistoryDB,Chromium,com.apple.TCC,Firefox,Google,Knowledge,"Microsoft Edge",MobileSync,Vivaldi}; do
       echo "  (subpath (string-append (param \"HOME\") \"/$p\"))"
     done
-    # Your Apple Account, and the list of all you downloaded. In Terminal, npm may need its file
-    for p in Library/Preferences/{MobileMeAccounts.plist,com.apple.LaunchServices.QuarantineEventsV2{,-wal,-shm,-journal}} $([ "$KIND" != app ] || echo .npmrc); do
+    # Your Apple Account, and the list of all you downloaded. For Codex in Terminal, npm may need its file
+    for p in Library/Preferences/{MobileMeAccounts.plist,com.apple.LaunchServices.QuarantineEventsV2{,-wal,-shm,-journal}} $([ $FREE = 0 ] && [ "$KIND" != app ] || echo .npmrc); do
       echo "  (literal (string-append (param \"HOME\") \"/$p\"))"
     done
     echo ')'
@@ -503,7 +503,7 @@ check() {
   out="$(walled /bin/echo works 2>&1)"
   [ "$out" = works ] || { fail "the sandbox does not start on this macOS: $out"; return 1; }
   out="$(walled /usr/bin/perl -e "$PROBE" 2>&1)"
-  case "$out" in done) ok "every connection around your VPN is refused: IPv4, IPv6, UDP and name lookups" ;; *) fail "not refused: $(echo "$out" | grep -v '^done$' | paste -sd, -)" ;; esac
+  if on vpn; then note "$LABEL may go around your VPN, as \"only through my VPN\" is off"; else case "$out" in done) ok "every connection around your VPN is refused: IPv4, IPv6, UDP and name lookups" ;; *) fail "not refused: $(echo "$out" | grep -v '^done$' | paste -sd, -)" ;; esac; fi
   out="$(walled /usr/bin/curl -s -m 10 "https://$SITE/cdn-cgi/trace" 2>/dev/null | sed -n 's/^ip=//p')"
   if [ -n "$out" ] && mine "$out"; then ok "$SITE sees $out, your VPN"; else fail "from inside, $SITE sees ${out:-nothing, so there is no connection}"; fi
 
