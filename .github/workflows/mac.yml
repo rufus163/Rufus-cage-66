@@ -82,53 +82,6 @@ jobs:
         run: bash claude-guard/test/app.sh
       - name: The disk image itself, for downloading
         run: cd /tmp/out && shasum -a 256 *.dmg && base64 -i "Claude Check.dmg" | tr -d '\n' | fold -w 8000 | sed 's/^/DMGPART /'
-  lab:
-    if: inputs.only == 'lab'
-    strategy: { fail-fast: false, matrix: { os: [ xcode-27, macos-26 ] } }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@v5
-      - run: |
-          (HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet --cask claude > /tmp/claude.log 2>&1; xattr -dr com.apple.quarantine /Applications/Claude.app) &
-          en=$(route -n get default | awk '/interface:/{print $2}'); sudo ifconfig $en inet6 2001:db8:77:88::1234 prefixlen 64 alias; (python3 claude-guard/test/proxy.py 1082 /tmp/hosts &) ; sleep 1; bash claude-guard/test/lab.sh; echo; echo "--- asked the VPN for"; sort /tmp/hosts | uniq -c
-  claude-guard:
-    if: inputs.only == 'claude-guard'
-    strategy: { fail-fast: false, matrix: { os: [ xcode-27, macos-26 ] } }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 11
-    steps:
-      - uses: actions/checkout@v5
-      - run: (HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet --cask claude > /tmp/claude.log 2>&1; xattr -dr com.apple.quarantine /Applications/Claude.app; touch /tmp/claude.done) &
-      - run: bash claude-check/build.sh /tmp/out && ditto "/tmp/out/Claude Check.app" "/Applications/Claude Check.app"
-      - name: A Mac that leaks, and a stand-in for the VPN app
-        run: bash claude-guard/test/leaky.sh; for i in $(seq 150); do [ -e /tmp/claude.done ] && break; sleep 1; done; ls -d /Applications/Claude.app || { tail -5 /tmp/claude.log; exit 1; }
-      - name: Claude Check without the wall
-        run: cd "/Applications/Claude Check.app/Contents/MacOS" && ./ClaudeCheck --test | tail -1; ./ClaudeCheck --ways | tee /tmp/before; ./ClaudeCheck --text --full
-      - name: Claude Check behind the wall
-        run: |
-          bash /tmp/confirm; cp onlyvpn.sh /tmp/g.sh; bash /tmp/g.sh check claudecheck; echo "check ended with $?"
-          sed -i '' 's/-ge 15 ]/-ge 0 ]/' /tmp/g.sh; bash /tmp/g.sh claudecheck --ways > /tmp/said; cp ~/Library/Logs/onlyvpn.log /tmp/after; cat /tmp/said /tmp/after; bash /tmp/g.sh claudecheck --text --full > /dev/null; cat ~/Library/Logs/onlyvpn.log | tee /tmp/report
-          grep 'Serial number and hardware ID: ' /tmp/report | grep -v 'cannot be read' | cut -c1-34      # Claude may see it, so it has to be readable
-          printf '#!/bin/bash\n[ "$1" = -p ] && printf "%%s" "$2" > /tmp/wall.sb; env | grep -E "^ONLYVPN" > /tmp/wall.env; echo works\n' > /tmp/dump; chmod +x /tmp/dump; SANDBOX_EXEC=/tmp/dump bash onlyvpn.sh check claude > /dev/null 2>&1 || true
-          echo "--- never seen to work, so not proven:"; grep '^closed' /tmp/before || true; echo "--- gaps:"; grep '^OPEN' /tmp/after && exit 1; grep -c '^closed' /tmp/after; grep 'Nothing gives away your real address' /tmp/report; ! grep -E '2001:db8:77|192\.168\.|fe80:|a2b3:c4ff' /tmp/report
-      - name: Proof without Claude Check
-        if: success() || failure()
-        run: |
-          clang -Wall -Wno-deprecated-declarations claude-guard/test/probe.c -framework IOKit -framework CoreFoundation -o /tmp/probe; nc -lk 127.0.0.1 1083 > /dev/null 2>&1 &
-          sleep 3; until [ -x /tmp/probe ]; do sleep 1; done; [ -s /tmp/wall.sb ]
-          echo "--- a program without the wall"; /tmp/probe try || true
-          echo "--- the same program behind the wall"; bash onlyvpn.sh run /tmp/probe try
-          sleep 2; echo "--- what macOS wrote down about it"; log show --last 20s --style compact --predicate 'eventMessage CONTAINS "deny" AND process == "kernel"' 2>/dev/null | grep -oE 'probe\([0-9]+\) deny.*' | sed -E 's/\([0-9]+\)//' | sort -u | cut -c1-140 | head -30
-      - name: The Claude app behind the wall
-        if: success() || failure()
-        run: bash claude-guard/test/app.sh
-      - name: The switches
-        if: success() || failure()
-        run: bash claude-guard/test/switches.sh
-      - name: The disk image itself, for downloading
-        if: success() || failure()
-        run: cd /tmp/out && shasum -a 256 *.dmg && base64 -i "Claude Check.dmg" | tr -d '\n' | fold -w 8000 | sed 's/^/DMGPART /'
   claude-switches:
     if: inputs.only == 'claude-guard'
     runs-on: xcode-27
