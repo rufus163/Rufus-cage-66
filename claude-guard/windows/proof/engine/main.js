@@ -9,7 +9,7 @@ app.whenReady().then(async () => {
   // "folder": the dialog for a folder, as the Claude app shows it for working in one, and whether what was chosen can be used
   if (process.argv.includes('folder')) {
     for (const n of [1, 2, 3, 4]) {
-      say('ask folder ' + n); const r = await dialog.showOpenDialog(w, { title: 'Choosing a folder', properties: ['openDirectory'] }), f = r.filePaths[0]; let use = '';
+      say('asked ' + n + ' ' + Date.now()); say('ask folder ' + n); const r = await dialog.showOpenDialog(w, { title: 'Choosing a folder', properties: ['openDirectory'] }), f = r.filePaths[0]; let use = '';
       if (f) { try { use += 'lists ' + fs.readdirSync(f).join(',').slice(0, 80); } catch (e) { use += 'no list: ' + e.code; } try { fs.writeFileSync(path.join(f, 'by-engine.txt'), 'x'); use += ', writes'; } catch (e) { use += ', no write: ' + e.code; } try { use += ', real ' + fs.realpathSync.native(f); } catch (e) { use += ', no real path: ' + e.code; } }
       say('folder ' + n + ': ' + (r.canceled ? 'cancelled' : f) + ' ' + use); await wait(1500);
     }

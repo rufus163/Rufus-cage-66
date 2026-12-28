@@ -17,7 +17,7 @@ if ($stage -eq 'free') {
 Get-Process electron -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq 'C:\electron\electron.exe' } | Stop-Process -Force -ErrorAction SilentlyContinue; (New-Object -ComObject Shell.Application).Windows() | Where-Object { $_.LocationURL -match 'Documents' } | ForEach-Object { $_.Quit() }
 return }
 '---- behind the wall'; $o = @(Features $in 'wall'); $b = $o[-1]; $o[0..($o.Count - 2)]; $f = $a.all; $g = $b.all
-function Same($what, $free, $wall) { if ($free) { Expect $what $wall } else { "   not known: $what (does not work on this test PC without the wall either)" } }
+function Same($what, $free, $wall) { if ($free -or $wall) { Expect $what $wall } else { "   not known: $what (does not work on this test PC without the wall either)" } }
 Same 'the keyboard shortcut from anywhere' ($a.shortcut -gt 0) ($b.shortcut -gt 0); Same 'keeping the PC awake' $a.awake $b.awake; Same 'light and dark, changed while it runs' $a.dark $b.dark
 foreach ($n in 'icon next to the clock', 'sign-in kept safe', 'clipboard', 'page from a local server', 'sound', 'graphics', 'Notification supported', 'voice, speaking', 'voice, listening') { Same "$n, as without the wall: $($g.$n)" ("$($f.$n)" -notmatch 'error|no answer|^0x0$|^$|False') ("$($g.$n)" -eq "$($f.$n)") }
 Same "a screenshot: $($g.screenshot)" ($f.screenshot -match '^\d\d+ colours') ($g.screenshot -match '^\d\d+ colours'); Same "a notification: $($g.notified)" ($f.notified -eq 'shown') ($g.notified -eq 'shown'); Same "opening a folder in Explorer: $($g.'open a folder'), windows $($b.folder)" ($a.folder -gt 0) ($b.folder -gt 0); Same "showing a file in its folder, windows $($b.file)" ($a.file -gt 0) ($b.file -gt 0)

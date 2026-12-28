@@ -8,10 +8,10 @@ function Dialog($n, $log = { Engine }) {
         if ((& $log) -contains "ask folder $n") { foreach ($w in $u::RootElement.FindAll('Children', [Windows.Automation.Condition]::TrueCondition)) {
             # other programs have such windows too: the test PC shows one of its own. And the dialog belongs to the engine's window, so it stands below that one
             try { if ((Get-Process -Id $w.Current.ProcessId).Name -ne 'electron') { continue }; $d = if ($w.Current.ClassName -eq '#32770') { $w } else { $w.FindFirst('Children', $is) } } catch { continue }
-            if ($d) { [W.U]::SetForegroundWindow([IntPtr]$d.Current.NativeWindowHandle) | Out-Null; Write-Host "   dialog $n after $([int]$t.Elapsed.TotalSeconds) s: '$($d.Current.Name)'"; return $d } } }
+            if ($d) { [W.U]::SetForegroundWindow([IntPtr]$d.Current.NativeWindowHandle) | Out-Null; $ms = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); $at = (& $log) | Where-Object { $_ -match "^asked $n " } | Select-Object -Last 1; Write-Host "   dialog $n after $([int]$t.Elapsed.TotalSeconds) s, $($ms - [long]("$at 0" -split ' ')[2]) ms after the app asked: '$($d.Current.Name)'"; return $d } } }
         if ($t.Elapsed.TotalSeconds -gt 40 -and $script:dumped -ne $n) { $script:dumped = $n; $cdb = "C:\Program Files (x86)\Windows Kits\10\Debuggers\$(if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' })\cdb.exe"; New-Item -ItemType Directory -Force C:\dumps | Out-Null
             foreach ($p in Get-CimInstance Win32_Process -Filter "Name='electron.exe'" | Where-Object { $_.CommandLine -notmatch '--type=' }) { Write-Host "   written down: $($p.ProcessId), started $($p.CreationDate), $($p.CommandLine)"; & $cdb -pv -p $p.ProcessId -c ".dump /o /m C:\dumps\drive-$n-$($p.ProcessId).dmp; q" | Out-Null }; Picture "drive-hang-$n" }
-        Start-Sleep -Milliseconds 500 }
+        Start-Sleep -Milliseconds 100 }
     Write-Host "   dialog $n did not come: $((& $log) -join ' | ')"; $script:bad++; Write-Host "  FAIL  the dialog for folder $n comes"
 }
 # what stands in it: places at the left, and what is in the folder
