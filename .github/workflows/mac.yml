@@ -41,7 +41,8 @@ jobs:
         run: cd /tmp/out && shasum -a 256 *.dmg && base64 -i "Claude Check.dmg" | tr -d '\n' | fold -w 8000 | sed 's/^/DMGPART /'
   claude-guard:
     if: inputs.only == 'claude-guard'
-    runs-on: macos-15
+    strategy: { fail-fast: false, matrix: { os: [ macos-15, macos-26 ] } }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 9
     steps:
       - uses: actions/checkout@v5
