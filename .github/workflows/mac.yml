@@ -154,8 +154,8 @@ jobs:
         if: success() || failure()
         run: bash claude-guard/test/place.sh
   guard-feel:
-    if: inputs.only == 'guard-feel'
-    strategy: { fail-fast: false, matrix: { os: [ xcode-27, macos-26 ] } }
+    if: startsWith(inputs.only, 'guard-feel')
+    strategy: { fail-fast: false, matrix: { os: "${{ fromJSON(inputs.only == 'guard-feel-27' && '[\"xcode-27\"]' || '[\"xcode-27\", \"macos-26\"]') }}" } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
