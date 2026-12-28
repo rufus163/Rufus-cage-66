@@ -25,6 +25,16 @@ def _claude_guard():
     socket.gethostbyname = lambda host: "127.0.0.1" if mine(host) else one(host)
     socket.gethostbyname_ex = lambda host: ("localhost", [], ["127.0.0.1"]) if mine(host) else more(host)
 
+    # the name of this PC: Windows keeps it next to the addresses, and refuses. "PC", as Claude Guard tells every program
+    host = socket.gethostname
+    def gethostname():
+        try:
+            return host()
+        except OSError:
+            import os
+            return os.environ.get("COMPUTERNAME", "PC")
+    socket.gethostname = _socket.gethostname = gethostname
+
     # the same for sockets that are given the name themselves, such as a server at ("localhost", 8000) or at ("", 8000)
     def plain(own, to, serve=False):
         if not isinstance(to, tuple) or len(to) < 2 or own.family not in (socket.AF_INET, socket.AF_INET6):
