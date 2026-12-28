@@ -15,14 +15,15 @@ untun 2>/dev/null; sleep 1; tun; bash /tmp/confirm; rm -f $C/stop
 
 echo "--- the watch is stopped while a program runs behind the wall"
 (bash "$W" run /bin/sleep 70 > /tmp/w1 2>&1 &); for i in $(seq 80); do pgrep -f '^/bin/sleep 70' > /dev/null && ls $C/gate.*.beat > /dev/null 2>&1 && break; sleep 0.5; done; sleep 2
-engine="$(pgrep -f 'onlyvpn.sh run /bin/sleep 70' | head -1)"; watch=''      # the watch is the part of the engine that sleeps a second at a time
-for i in $(seq 20); do for p in $(pgrep -P "$engine" -f onlyvpn.sh); do pgrep -P "$p" -x sleep > /dev/null && watch="$p"; done; [ -z "$watch" ] || break; sleep 0.3; done; echo "engine $engine, watch $watch, gate $(gate), door $(door)"
+watch="$(cat $C/gate.*.watch)"; echo "watch $watch, gate $(gate), door $(door)"; ps -o command= -p "$watch" | grep -q onlyvpn.sh || no "that is not the watch"
 [ "$(through)" = 200 ] && yes "with the watch, the gate lets a connection through" || no "the gate lets nothing through: $(through)"
 rm -f /tmp/held; (curl -s -m 70 --limit-rate 4k -o /dev/null --noproxy '' -x "http://127.0.0.1:$(door)" "https://speed.cloudflare.com/__down?bytes=5000000"; echo "curl ended with $?" > /tmp/held) > /dev/null 2>&1 &
 sleep 4; n="$(held)"; long=0; [ "$n" -ge 1 ] && [ ! -e /tmp/held ] && { long=1; yes "a download runs through the gate"; } || echo "note  no long download could be started ($n, $(cat /tmp/held 2>/dev/null)), so cutting it cannot be shown"
-kill -KILL "$watch"; t="$(now)"; sleep 8; [ $long = 0 ] || [ ! -e /tmp/held ] || { long=0; echo "note  the download ended by itself"; }
-for i in $(seq 30); do r="$(through)"; [ "$r" = 502 ] && break; sleep 1; done
-[ "$r" = 502 ] && yes "$(since "$t") seconds after the watch was stopped, the gate lets nothing new through" || no "the gate still answers $r"
+sleep 4; kill -KILL "$watch"; t="$(now)"; sleep 1.5; r="$(through 3)"      # the last look is more than 3 seconds old by now, and nobody looks again
+[ "$r" != 200 ] && yes "2 seconds after the watch was stopped, no new connection gets through (answer: ${r:-none})" || no "a new connection still gets through without the watch"
+[ $long = 0 ] || [ ! -e /tmp/held ] || { long=0; echo "note  the download ended by itself"; }
+for i in $(seq 40); do r="$(through 2)"; [ "$r" = 502 ] && break; sleep 0.5; done
+[ "$r" = 502 ] && yes "$(since "$t") seconds after it, the gate refuses at once and by itself" || no "the gate still answers ${r:-nothing}"
 sleep 3; n="$(held)"; [ "$n" = 0 ] || no "$n connections are still open"; [ $long = 0 ] || { [ -e /tmp/held ] && yes "and the download that was running is cut: $(cat /tmp/held)" || no "the download still runs"; }; pkill -f '^/bin/sleep 70'; sleep 2
 
 echo "--- what it costs while Claude sits idle"
