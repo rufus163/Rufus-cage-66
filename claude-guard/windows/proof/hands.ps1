@@ -8,18 +8,10 @@ for ($i = 0; $i -lt 50 -and -not (Title); $i++) { Start-Sleep 1 }; $e = Title; "
     [W.U]::ShowWindow($e.MainWindowHandle, 9) | Out-Null; [W.U]::SetWindowPos($e.MainWindowHandle, [IntPtr](-1), $left, 20, $wide, 900, 0x40) | Out-Null; [W.U]::SetForegroundWindow($e.MainWindowHandle) | Out-Null; Start-Sleep 2; [Windows.Forms.SendKeys]::SendWait('{F5}'); Start-Sleep 5; "   with the microphone: $((Title).MainWindowTitle)"; Start-Sleep 6; "   the engine of the Claude app: $(Engine)"; $mic = [bool](Get-PnpDevice -Class AudioEndpoint -Status OK -ErrorAction SilentlyContinue); Expect 'with its switch closed, nothing can listen' ((Title).MainWindowTitle -notmatch 'microphone=live' -and (Engine) -notmatch 'microphone=live')
 Picture 'hands-0'; $r = New-Object int[] 4; [W.U]::GetWindowRect($e.MainWindowHandle, $r) | Out-Null
     function At($x, $y) { [W.U]::SetCursorPos([int]$x, [int]$y) | Out-Null; Start-Sleep -Milliseconds 300 }; function Down { [W.U]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero) }; function Up { [W.U]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero) }; $mid = ($r[0] + $r[2]) / 2
-    $cdb = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Debuggers\*\cdb.exe', 'C:\Program Files\Windows Kits\10\Debuggers\*\cdb.exe' -ErrorAction SilentlyContinue | Where-Object { $_.Directory.Name -eq $(if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }) } | Select-Object -First 1; "   debugger: $($cdb.FullName)"; New-Item -ItemType Directory -Force C:\dumps | Out-Null
-    # until the dialog has its line for the file's name. What it waits for is written down at 2, 5, 9 and 14 seconds
+    # until the dialog is there and answers, and then until it has its line for the file's name
     function Opened($which) {
-        $began = Now; $d = [Dlg]::Wait(@('msedge'), 20000); $script:took = @{ seen = $d[0] - $began; ready = $d[1] - $began }; if ($d[1]) { "   the $which time there after $($took.seen) ms, answers after $($took.ready) ms" } else { "   the $which time not there in 20 s ($($d -join ' '))" }
-        $n = [Diagnostics.Stopwatch]::StartNew(); $at = @(2, 5, 9, 14); $done = 0; $p = [Windows.Automation.AutomationElement]
-        while ($n.Elapsed.TotalSeconds -lt 90) {
-            $w = [W.U]::GetForegroundWindow(); $id = 0; [W.U]::GetWindowThreadProcessId($w, [ref]$id) | Out-Null; $el = $null; try { $top = $p::FromHandle($w); if ($top.Current.ClassName -eq '#32770') { $el = $top.FindFirst('Descendants', (New-Object Windows.Automation.PropertyCondition ($p::AutomationIdProperty), '1148')) } } catch { }
-            if ($el) { "   and for screen readers after $([Math]::Round($n.Elapsed.TotalSeconds, 1)) s, window '$($top.Current.Name)'"; return }
-            if ($done -lt $at.Count -and $n.Elapsed.TotalSeconds -gt $at[$done]) { if ($cdb) { & $cdb.FullName -pv -p $id -c ".dump /o /mhi C:\dumps\$which-$($at[$done]).dmp; q" | Out-Null; "   written down at $([Math]::Round($n.Elapsed.TotalSeconds, 1)) s: process $id $((Get-Process -Id $id).Name), window '$(try { $p::FromHandle($w).Current.Name + ' ' + $p::FromHandle($w).Current.ClassName } catch { })'" }; $done++ }
-            Start-Sleep -Milliseconds 300
-        }
-        "   the $which time it was not ready in 90 s"
+        Timed @('msedge') "the dialog of the browser, the $which time" (Now); $n = [Diagnostics.Stopwatch]::StartNew(); $p = [Windows.Automation.AutomationElement]
+        while ($n.Elapsed.TotalSeconds -lt 30) { try { $top = $p::FromHandle([W.U]::GetForegroundWindow()); if ($top.Current.ClassName -eq '#32770' -and $top.FindFirst('Descendants', (New-Object Windows.Automation.PropertyCondition ($p::AutomationIdProperty), '1148'))) { return } } catch { }; Start-Sleep -Milliseconds 300 }; "   the $which time it was not ready in 30 s"
     }
     '---- choosing a file'; At ($r[0] + 90) ($r[1] + 240); Down; Up; Opened 'first'; Picture 'hands-1'; Set-Clipboard "$h\Documents\letter.txt"; [Windows.Forms.SendKeys]::SendWait('^v'); Start-Sleep 1; Picture 'hands-2'; [Windows.Forms.SendKeys]::SendWait('{ENTER}'); for ($k = 0; $k -lt 20 -and (Title).MainWindowTitle -notmatch 'chosen'; $k++) { Start-Sleep 1 }; $e = Title; "   after $k s $($e.MainWindowTitle)"; Expect 'a file of yours can be chosen in the dialog' ($e.MainWindowTitle -match 'chosen=letter\.txt:7')
     At ($r[0] + 90) ($r[1] + 240); Down; Up; Opened 'second'; [Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 2
@@ -42,4 +34,4 @@ Picture 'hands-0'; $r = New-Object int[] 4; [W.U]::GetWindowRect($e.MainWindowHa
     if ($mic) { Expect 'with its switch open, the microphone answers in the engine of the Claude app' ((Engine) -match 'microphone=live') } else { '   this test PC has no microphone, so nothing is known about it' }; Tell switch 'microphone closed' | Out-Null
     '---- a notification, without the wall'; powershell -NoProfile -ExecutionPolicy Bypass -File "$here\proof\toast.ps1"; Start-Sleep 1; Picture 'hands-5'
 }
-'---- what the dialog waited for'; if ($cdb) { $env:_NT_SYMBOL_PATH = 'srv*C:\sym*https://msdl.microsoft.com/download/symbols'; Get-ChildItem C:\dumps\*.dmp | Select-Object -First 4 | ForEach-Object { "   == $($_.Name)"; & $cdb.FullName -z $_.FullName -c '!uniqstack -n; q' 2>&1 | Select-String 'comdlg32|shell32|explorerframe|windows_storage|RPCRT4|combase|ntdll!Zw|ntdll!Nt|^\s*\.?\s*\d+\s+Id:' | Select-Object -First 400 | ForEach-Object { '   ' + $_.Line } } }
+'---- what the dialog waited for'; Waited

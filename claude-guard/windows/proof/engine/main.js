@@ -6,6 +6,11 @@ app.whenReady().then(async () => {
   const w = new BrowserWindow({ width: 900, height: 700 }); await w.loadFile(path.join(__dirname, '..', 'hands.html'));
   // "page": only the page, again and again, for a test that changes something meanwhile
   if (process.argv.includes('page')) for (let n = 0; n < 60; n++) { w.reload(); await wait(5000); say('page: ' + w.getTitle()); }
+  // "pick": the dialog for a file, as pages in the Claude app show it for attaching one. The test closes it
+  if (process.argv.includes('pick')) {
+    for (const n of [1, 2, 3]) { say('pick ' + n + ' ' + Date.now()); await w.webContents.executeJavaScript('new Promise((r) => { f.addEventListener("cancel", () => r(), { once: true }); f.click(); })', true); await wait(1500); }
+    say('picked'); app.exit(0); return;
+  }
   // "folder": the dialog for a folder, as the Claude app shows it for working in one, and whether what was chosen can be used
   if (process.argv.includes('folder')) {
     for (const n of [1, 2, 3, 4]) {

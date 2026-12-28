@@ -25,7 +25,7 @@ static class Hand {
     /// `sid`: Claude's account, which may write into the pipe and nothing else
     public static int Run(string sid) {
         new Thread(() => { for (;;) try { Listen(sid); } catch (Exception e) { Console.WriteLine(e.Message); Thread.Sleep(1000); } }) { IsBackground = true }.Start();
-        Application.EnableVisualStyles(); using (var c = new Catcher()) using (var t = new Teller()) { teller = t; Application.Run(new ApplicationContext()); } return 0;
+        new Thread(Notes) { IsBackground = true }.Start(); Application.EnableVisualStyles(); using (var c = new Catcher()) using (var t = new Teller()) { teller = t; Application.Run(new ApplicationContext()); } return 0;
     }
     static void Listen(string sid) {
         IntPtr sd; int size; var sa = new Attributes(); Check(ConvertStringSecurityDescriptorToSecurityDescriptor("D:P(A;;0x12019b;;;" + sid + ")(A;;GA;;;OW)(A;;GA;;;SY)S:(ML;;NW;;;LW)", 1, out sd, out size)); sa.length = Marshal.SizeOf(typeof(Attributes)); sa.sd = sd;
@@ -45,19 +45,21 @@ static class Hand {
     public static bool Harmless(string path, Func<string, bool> file, Func<string, string> final) { return Explorer(path, x => false, file, final) != null && new[] { path, final(path) }.All(p => Kinds.Contains(Path.GetExtension(p.Replace('\\', '/')), StringComparer.OrdinalIgnoreCase)); }
     static string Final(string path) { using (var h = CreateFile(path, 0, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero)) { if (h.IsInvalid) return null; var s = new StringBuilder(2000); return GetFinalPathNameByHandle(h, s, 2000, 0) > 0 ? s.ToString() : null; } }
     /// A line for what the service writes down, without names of files
-    static void Note(string what) { ThreadPool.QueueUserWorkItem(x => Talk.Say(new Dictionary<string, string> { { "do", "note" }, { "what", what } }, 1000)); }
+    static void Note(string what) { notes.Add(what); } static readonly System.Collections.Concurrent.BlockingCollection<string> notes = new System.Collections.Concurrent.BlockingCollection<string>();
+    static void Notes() { foreach (string n in notes.GetConsumingEnumerable()) for (int i = 0; i < 5 && Talk.Say(new Dictionary<string, string> { { "do", "note" }, { "what", n } }, 1000) == null; i++) Thread.Sleep(500); }
     static void Check(bool good) { if (!good) throw new System.ComponentModel.Win32Exception(); }
 
     /// Whether a program is one of those behind the wall. Only the service knows. Null: it did not say
     static bool? Ours(int id) { string said = Talk.Say(new Dictionary<string, string> { { "do", "inside" }, { "what", "" + id } }, 1000); if (said == null) { Note("no answer: " + Talk.Why); return null; } return said.Contains("yes"); }
 
     static volatile Teller teller;
-    /// Shows a notification for Claude (see Bell.cs). A click on it brings Claude to the front
+    /// Shows a notification for Claude (see Bell.cs). A click on it brings Claude to the front. With "Do not disturb" Windows only keeps it in its list, so it stays until you are back in Claude
     sealed class Teller : Control {
-        readonly NotifyIcon icon = new NotifyIcon { Text = "Claude Guard" }; long last = -60000; static long Now { get { return Stopwatch.GetTimestamp() * 1000 / Stopwatch.Frequency; } }
-        public Teller() { CreateHandle(); try { icon.Icon = Icon.ExtractAssociatedIcon(Program.Exe); } catch (Exception) { icon.Icon = SystemIcons.Information; } icon.BalloonTipClicked += (s, e) => { icon.Visible = false; Front(); }; icon.BalloonTipClosed += (s, e) => icon.Visible = false; }
-        public void Tell() { BeginInvoke(new Action(() => { if (Now - last < 3000) return; last = Now; icon.Visible = true; icon.ShowBalloonTip(10000, "Claude", "Claude is done, or has a question for you.", ToolTipIcon.None); Note("a notification"); })); }
-        protected override void Dispose(bool on) { icon.Dispose(); base.Dispose(on); }
+        readonly NotifyIcon icon = new NotifyIcon { Text = "Claude Guard" }; readonly System.Windows.Forms.Timer back = new System.Windows.Forms.Timer { Interval = 2000 }; long last = -60000; static long Now { get { return Stopwatch.GetTimestamp() * 1000 / Stopwatch.Frequency; } }
+        public Teller() { CreateHandle(); try { icon.Icon = Icon.ExtractAssociatedIcon(Program.Exe); } catch (Exception) { icon.Icon = SystemIcons.Information; } icon.BalloonTipClicked += (s, e) => { Gone(); Front(); }; icon.MouseClick += (s, e) => { Gone(); Front(); }; back.Tick += (s, e) => { int id; GetWindowThreadProcessId(GetForegroundWindow(), out id); if (App(id) && Ours(id) == true) Gone(); }; }
+        void Gone() { icon.Visible = false; back.Stop(); }
+        public void Tell() { BeginInvoke(new Action(() => { if (Now - last < 3000) return; last = Now; icon.Visible = true; back.Start(); icon.ShowBalloonTip(10000, "Claude", "Claude is done, or has a question for you.", ToolTipIcon.None); Note("a notification"); })); }
+        protected override void Dispose(bool on) { icon.Dispose(); back.Dispose(); base.Dispose(on); }
         /// Claude's window, or null while it has none
         static IntPtr Window() {
             IntPtr found = IntPtr.Zero; var known = new Dictionary<int, bool>(); EnumWindows((w, x) => { if (!IsWindowVisible(w) || GetWindow(w, 4) != IntPtr.Zero) return true; var s = new StringBuilder(200); if (GetWindowText(w, s, 200) == 0) return true; int id; GetWindowThreadProcessId(w, out id); bool is_; if (!known.TryGetValue(id, out is_)) known[id] = is_ = App(id) && Ours(id) == true; if (is_) found = w; return !is_; }, IntPtr.Zero); return found;
@@ -79,11 +81,11 @@ static class Hand {
             if (!Down) { if (up == 0) up = Now; if (Now - up > 600) { Away(); clock.Stop(); seen = false; } return; } up = 0; if (since == 0) since = Now;
             IntPtr image = FindWindow("SysDragImage", null); if (image == IntPtr.Zero || !IsWindowVisible(image)) { if (over == IntPtr.Zero && Now - since > 60000) clock.Stop(); return; } int from; GetWindowThreadProcessId(image, out from); if (Inside(from)) return; See("something is dragged");
             Spot m; GetCursorPos(out m); if (over != IntPtr.Zero) { Box r; if (IsWindow(over) && GetWindowRect(over, out r) && m.x >= r.left && m.x < r.right && m.y >= r.top && m.y < r.bottom) return; Away(); }
-            IntPtr w = GetAncestor(WindowFromPoint(m), 2); int id; if (w == IntPtr.Zero || w == pane.Handle) return; GetWindowThreadProcessId(w, out id); if (!Inside(id)) return; Note("it is over Claude"); over = w; Box at; GetWindowRect(w, out at); pane.Over = w; SetWindowPos(pane.Handle, (IntPtr)(-1), at.left, at.top, at.right - at.left, at.bottom - at.top, 0x50);
+            IntPtr w = GetAncestor(WindowFromPoint(m), 2); int id; if (w == IntPtr.Zero || w == pane.Handle) return; GetWindowThreadProcessId(w, out id); bool is_ = Inside(id); if (w != last) { last = w; var kind = new StringBuilder(100); GetClassName(w, kind, 100); Note("over " + kind + (is_ ? ", Claude's" : ", not Claude's")); } if (!is_) return; over = w; Box at; GetWindowRect(w, out at); pane.Over = w; SetWindowPos(pane.Handle, (IntPtr)(-1), at.left, at.top, at.right - at.left, at.bottom - at.top, 0x50);
         }
         void Away() { over = IntPtr.Zero; ShowWindow(pane.Handle, 0); }
         bool Inside(int id) { KeyValuePair<long, bool> k; if (known.TryGetValue(id, out k) && Now - k.Key < 5000) return k.Value; bool? is_ = Ours(id); if (is_ != null) known[id] = new KeyValuePair<long, bool>(Now, is_ == true); return is_ == true; }
-        bool seen; void See(string what) { if (!seen) Note(what); seen = true; }
+        IntPtr last; bool seen; void See(string what) { if (!seen) Note(what); seen = true; }
         public void Dispose() { UnhookWinEvent(h); clock.Dispose(); pane.Dispose(); }
     }
     sealed class Pane : Form {
@@ -104,7 +106,7 @@ static class Hand {
         static void Wait(int ms) { var t = Stopwatch.StartNew(); while (t.ElapsedMilliseconds < ms) { Application.DoEvents(); Thread.Sleep(5); } }
     }
 
-    delegate bool Each(IntPtr w, IntPtr x); [DllImport("user32.dll")] static extern bool EnumWindows(Each f, IntPtr x); [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr w, int how); [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr w, StringBuilder s, int n); [DllImport("user32.dll")] static extern bool IsIconic(IntPtr w);
+    delegate bool Each(IntPtr w, IntPtr x); [DllImport("user32.dll")] static extern bool EnumWindows(Each f, IntPtr x); [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr w, int how); [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr w, StringBuilder s, int n); [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr w, StringBuilder s, int n); [DllImport("user32.dll")] static extern bool IsIconic(IntPtr w);
     delegate void Hook(IntPtr hook, int what, IntPtr w, int a, int b, int thread, int time);
     [StructLayout(LayoutKind.Sequential)] struct Spot { public int x, y; } [StructLayout(LayoutKind.Sequential)] struct Box { public int left, top, right, bottom; } [StructLayout(LayoutKind.Sequential)] struct Attributes { public int length; public IntPtr sd; public int inherit; }
     [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(int first, int last, IntPtr dll, Hook f, int process, int thread, int how); [DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr h);
