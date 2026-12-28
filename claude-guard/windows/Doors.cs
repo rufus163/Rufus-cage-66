@@ -77,15 +77,21 @@ class Doors {
     static readonly Regex Open = new Regex(@"^(Afd|Nsi|NamedPipe|Null|MountPointManager)$", RegexOptions.IgnoreCase);
     void Devices(bool on) {
         // drives too: not the drive itself, which tells its serial number, but one may pass through it to its files. Those with a letter: the others are Windows' own
-        var drives = new HashSet<string>(Enumerable.Range('A', 26).Select(c => Target((char)c + ":")), StringComparer.OrdinalIgnoreCase); var well = new List<string>(); var not = new List<string>();
+        var drives = new HashSet<string>(Enumerable.Range('A', 26).Select(c => Target((char)c + ":")), StringComparer.OrdinalIgnoreCase); var well = new List<string>(); var not = new List<string>(); var passes = new List<string>(); letters = Letters();
         foreach (string folder in new[] { @"\Device", @"\Device\NPCAP" }.Concat(Enumerable.Range(0, 16).Select(i => @"\Device\Harddisk" + i))) foreach (var o in Win.Objects(folder)) {
             string name = folder + "\\" + o.Key; if (o.Value != "Device" || Open.IsMatch(o.Key)) continue; bool named = Closed.IsMatch(o.Key) || folder.Contains("NPCAP") || Regex.IsMatch(name, @"\\Harddisk\d+\\DR\d+$");
-            using (var h = Win.Object(name, false)) { if (!named && (h == null || !Kinds.Contains(Win.Device(h)))) continue; var was = h == null ? null : Win.Security(h); if (was == null) { not.Add(o.Key); continue; } var b = Win.Refuse(was, sid, !on ? 0 : drives.Contains(name) ? 0x1F01FF & ~Pass : 0x1F01FF); if (b != null && !Win.Security(h, b)) not.Add(o.Key); else well.Add(o.Key); }
+            using (var h = Win.Object(name, false)) { if (!named && (h == null || !Kinds.Contains(Win.Device(h)))) continue; var was = h == null ? null : Win.Security(h); if (was == null) { not.Add(o.Key); continue; } bool drive = drives.Contains(name); var b = Win.Refuse(was, sid, !on ? 0 : drive ? 0x1F01FF & ~Pass : 0x1F01FF);
+                // some drives let only those pass who sit at this PC, which Claude's programs do not count as: virtual and removable ones
+                if (drive || !on) { var c = Win.Allow(b ?? was, sid, on ? Pass : 0); if (c != null) { if (on) passes.Add(o.Key + " " + new RawSecurityDescriptor(was, 0).GetSddlForm(AccessControlSections.Access)); b = c; } }
+                if (b != null && !Win.Security(h, b)) not.Add(o.Key); else well.Add(o.Key); }
         }
-        Say((on ? "closed" : "opened") + " devices: " + string.Join(" ", well) + (not.Count > 0 ? "; NOT: " + string.Join(" ", not) : ""));
+        Say((on ? "closed" : "opened") + " devices: " + string.Join(" ", well) + (not.Count > 0 ? "; NOT: " + string.Join(" ", not) : "") + (passes.Count > 0 ? "; drives to pass through: " + string.Join(", ", passes) : ""));
     }
 
     const int Pass = 0x20;
+    /// Which drives there are, and where each leads
+    static string Letters() { return string.Join("|", Enumerable.Range('A', 26).Select(c => Target((char)c + ":"))); }
+    string letters = "";
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int QueryDosDevice(string name, StringBuilder target, int n);
     static string Target(string drive) { var s = new StringBuilder(500); return QueryDosDevice(drive, s, 500) == 0 ? "" : s.ToString(); }
 
@@ -97,7 +103,7 @@ class Doors {
     static readonly string[] Pipes = { "atsvc", "wkssvc", "srvsvc", "spoolss", "eventlog", "trkwks", "tapsrv", "SessEnvPublicRpc", "W32TIME_ALT", "winreg", "ROUTER", "browser", "epmapper", "docker_engine", "docker_engine_linux", "docker_engine_windows", "dockerDesktopEngine", "openssh-ssh-agent", "cowork-vm-service", "cowork-vm-service-cli" };
     int[] last = { };
     /// Whether a service started or ended since the last time
-    public bool Changed { get { return !Running().Keys.OrderBy(x => x).SequenceEqual(last); } }
+    public bool Changed { get { return !Running().Keys.OrderBy(x => x).SequenceEqual(last) || (Part & 8) != 0 && letters != "" && letters != Letters(); } }
     void Services(bool on) {
         var all = Running(); last = all.Keys.OrderBy(x => x).ToArray(); var ids = new HashSet<int>(all.Where(p => !p.Value.Any(s => s == But || Basic.Contains(s) || Basic.Contains(Regex.Replace(s, "_[0-9a-f]+$", "")))).Select(p => p.Key));
         int n = Ports.Shut(ids, sid, on), pipes = 0; var there = new HashSet<string>(Win.Pipes(), StringComparer.OrdinalIgnoreCase);

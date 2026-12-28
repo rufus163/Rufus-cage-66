@@ -11,15 +11,18 @@ using System.Threading;
 using System.Web.Script.Serialization;
 
 /// One line of the check, as the window shows it
-class Row { public string Group, Title, Value = "", Why = "", Fix = "", Short = ""; public int Level; public List<string> Tags = new List<string>(); public string Do = "", DoName = ""; }
-/// Something that you can open or close to Claude
-class Switch { public string Id, Title, Text; public bool Open; }
+class Row { public string Group, Title, Value = "", Why = "", Fix = "", Short = ""; public int Level; public bool Chosen; public List<string> Tags = new List<string>(); public string Do = "", DoName = ""; }
+/// One of the protections. `Part`: "A" for what Claude's servers see of your connection, "B" for what Claude can read on this PC. `Open`: switched off.
+/// `Off`: what that means. `Lock`: why it cannot be switched off
+class Switch { public string Id, Title, Text, Part = "B", Off = "", Lock = ""; public bool Open; }
+/// What the check comes to, in one line. `Kind`: "busy", "ask", "no", "less" or "safe"
+class Verdict { public string Kind = "", Title = "", Text = ""; }
 /// What the service knows, for the window
 class State {
     public string Phase = "", Problem = "", Version = "", Latest = "", Pause = "", Pausing = ""; public int Percent, Port, Passed, Refused; public bool Busy, Checked, Good, Running, Unguarded; public string When = "";
     /// Something that the window says besides: a warning, and how far the download of Claude Code is. `Opened`: "claude", "terminal"
     public string Warn = "", Code = "", Home = ""; public List<string> Opened = new List<string>(); public List<Switch> Switches = new List<Switch>();
-    public List<Row> Rows = new List<Row>(); public List<string> Confirmed = new List<string>(), Folders = new List<string>(), New = new List<string>();
+    public List<Row> Rows = new List<Row>(); public List<string> Confirmed = new List<string>(), Folders = new List<string>(), New = new List<string>(), Drives = new List<string>();
 }
 
 static class Talk {

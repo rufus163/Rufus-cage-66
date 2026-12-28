@@ -60,9 +60,9 @@ static class Found {
 
     // ---------- the lines of the check ----------
     public const string Net = "Your Real Address", Files = "Your Private Files", Out = "Ways Around the VPN", App = "Claude Itself", Seen = "What Claude Can Still Read", Sends = "What Anthropic's Servers Receive", Vpn = "Your VPN";
-    public const string Moved = "Your VPN is in another country now", Secrets = "Keys, logins and history";
+    public const string Moved = "Your VPN is in another country now", Secrets = "Keys, logins and history", Sees = "What Claude's servers see", Where = "Where you are, and your Wi-Fi", Paused = "Pausing when your VPN's address changes";
     static Row Line(string group, int level, string title, string value, string why, string fix = "", string brief = null) { return new Row { Group = group, Level = level, Title = title, Value = value, Why = why, Fix = fix, Short = brief ?? value }; }
-    const string Gap = "The protection has a gap here, so Claude is not started. Restart Windows and look again. If it stays red, copy the report and tell whoever gave you Claude Guard: it has no addresses or names in it.";
+    const string Gap = "The protection has a gap here, so Claude is not started. Restart Windows and check again. If it stays red, copy the report and tell whoever gave you Claude Guard: it has no addresses or names in it.";
 
     /// `read`: what the ways to read got; `own`: what they must not get. Red for an address or your router, green for the rest
     public static List<Row> Reading(List<Tried> read, List<KeyValuePair<string, string>> own) {
@@ -72,14 +72,17 @@ static class Found {
             if (n < 20) all.Add(Line(Net, 0, title, "Could not be tried", what, Gap)); else if (by.Count > 0) all.Add(Line(Net, 0, title, "Claude can read it", what + " It got through by: " + string.Join(", ", by) + ".", Gap, "can be read by: " + string.Join(", ", by))); else all.Add(Line(Net, 2, title, "Hidden: " + n + " ways were tried", what, "", "hidden, " + n + " ways tried"));
         };
         one("IPv6", "Your IPv6 address", "It leads to your home, and its first half stays the same for a long time. IPv6 stays on for you and your other apps; only Claude cannot see it.");
-        one("IPv4", "Your IPv4 address", "The one of this PC at home, and the one your provider gave you."); one("router", "Your router", "Its address, and the name servers it gives this PC."); return all;
+        one("IPv4", "Your IPv4 address", "The one of this PC at home, and the one your provider gave you."); one("router", "Your router", "Its address, and the name servers it gives this PC.");
+        var where = read.Where(t => Regex.IsMatch(t.Name, "location|Wi-Fi|wlan")).ToList(); var gave = where.Where(t => t.Got.Contains("FOUND location") || Regex.IsMatch(t.Got, @"(?m)^\s*B?SSID\s*:\s*\S")).Select(t => t.Name).ToList(); const string far = "Windows works out where you are from the Wi-Fi networks around you, and the name of a Wi-Fi alone can show where somebody lives.";
+        if (where.Count > 0) all.Add(gave.Count > 0 ? Line(Net, 0, Where, "Claude can find it out", far + " It got through by: " + string.Join(", ", gave) + ".", Gap, "can be found out by: " + string.Join(", ", gave)) : Line(Net, 2, Where, "Closed: " + where.Count + (where.Count == 1 ? " way was tried" : " ways were tried"), far, "", "closed, " + where.Count + " tried"));
+        return all;
     }
     /// `tried`: the ways to open your files; `there`: which of them exist on this PC; `keys`: whether you left keys, logins and history open to Claude
     public static List<Row> Private(List<Tried> tried, HashSet<string> there, bool keys) {
         var all = new List<Row>(); if (tried.Count < 10) { all.Add(Line(Files, 0, "Your private files", "Could not be tried", "Whether Claude can open them is not known.", Gap)); return all; } Func<Tried, bool> opened = t => t.Got.StartsWith("OPENED");
         foreach (var g in Groups) { var part = tried.Where(t => g.Value.Any(x => t.Name.StartsWith(x))).ToList(); if (part.Count == 0) continue; var open = part.Where(opened).Select(t => t.Name).ToList(); bool any = part.Any(t => there.Contains(t.Name)), secret = Secret.Contains(g.Key); if (secret && keys) continue;
             if (open.Count > 0) all.Add(Line(Files, 0, g.Key, "Claude can open them", "Opened: " + string.Join(", ", open) + ".", Gap, "can be opened: " + string.Join(", ", open))); else all.Add(Line(Files, 2, g.Key, any || !secret ? "Closed to Claude" : "Closed to Claude (none found here)", About[g.Key], "", "closed")); }
-        if (keys) all.Add(Line(Files, 1, Secrets, "Open to Claude, as you chose", "SSH keys, saved logins in files, and the history of your browsers and terminal. Claude can use them for you, and what it reads can end up with Anthropic. There can be passwords in them, or traces of your real address. Passwords that your browsers keep are encrypted for your own account: Claude can copy such a file, but not read it.", "To close them, use the switch further down in this window.", "open, as you chose"));
+        if (keys) all.Add(Line(Files, 1, Secrets, "Open to Claude, as you chose", "SSH keys, saved logins in files, and the history of your browsers and terminal. Claude can use them for you, and what it reads can end up with Anthropic. There can be passwords in them, or traces of your real address. Passwords that your browsers keep are encrypted for your own account: Claude can copy such a file, but not read it.", "To close them, switch on \"Hide my keys, logins and history\" on the first page.", "open, as you chose")); if (keys) all[all.Count - 1].Chosen = true;
         all.Add(Line(Files, 2, "Your documents and other files", "Open to Claude, as to any program of yours", "Claude can read and change what is in your own folder and on your other drives. What programs keep in the background (AppData, and folders that begin with a dot) it can only read, so that nothing can be planted there that starts without protection.", "", "open")); return all;
     }
     static readonly string[] Secret = { "SSH keys", "Saved logins", "Browser history", "Terminal history" };
@@ -97,7 +100,7 @@ static class Found {
             foreach (var t in part) { int i = Number(t); string name = t.Name.Substring(t.Name.IndexOf(' ') + 1); if (Regex.IsMatch(t.Got, @"\bCONNECTED\b") || t.Got.Contains("IT RAN") && !Regex.IsMatch(t.Got, @"saw: network ([2-9]|\d\d)") || Told(t.Got, own.Where(o => o.Key != "name" && o.Key != "card")).Count > 0 || gone.Contains(i)) bad.Add(name); }
             if (bad.Count > 0) all.Add(Line(Out, 0, g.Key, "Something got out", "It got through by: " + string.Join(", ", bad) + ".", Gap, "got out: " + string.Join(", ", bad))); else all.Add(Line(Out, 2, g.Key, "Closed: " + part.Count + (part.Count == 1 ? " way was tried" : " ways were tried"), Exit[g.Key], "", "closed, " + part.Count + " tried"));
         }
-        if (packets == null) all.Add(Line(Out, 1, "The recording of what left this PC", "Did not work this time", "Claude Guard records for a moment what leaves this PC, to be sure that nothing of its tries does. Without it, it only knows that every try was refused.", "Look again. Another program that records the network may be running (pktmon)."));
+        if (packets == null) all.Add(Line(Out, 1, "The recording of what left this PC", "Did not work this time", "Claude Guard records for a moment what leaves this PC, to be sure that nothing of its tries does. Without it, it only knows that every try was refused.", "Check again. Another program that records the network may be running (pktmon)."));
         return all;
     }
     static int Number(Tried t) { int n; return int.TryParse(t.Name.Split(' ')[0], out n) ? n : 0; }
@@ -109,8 +112,8 @@ static class Found {
 
     /// How to send every website through the VPN, in the words of your VPN app
     public static string Global(string app) {
-        if (!app.StartsWith("v2rayN", StringComparison.OrdinalIgnoreCase)) return "In your VPN app, switch from \"Rule\" or \"Direct\" to \"Global\", then look again. You can switch back whenever Claude is closed.";
-        return "In v2rayN, at the bottom of its window, set \"Routing\" (\u8DEF\u7531) to \"Global\" (\u5168\u5C40), then look again. To keep your rules for your other apps instead, give Claude a port of its own, once: 1. In Settings > Option Setting (\u53C2\u6570\u8BBE\u7F6E), turn on \"Enable second mixed port\" (\u5F00\u542F\u7B2C\u4E8C\u4E2A\u672C\u5730\u76D1\u542C\u7AEF\u53E3). 2. In Settings > Routing Setting (\u8DEF\u7531\u8BBE\u7F6E), open the set that is active and add a rule with only these two things in it: InboundTag \"socks2\", outbound \"proxy\". Move it to the top. Claude Guard then finds that port by itself.";
+        if (!app.StartsWith("v2rayN", StringComparison.OrdinalIgnoreCase)) return "In your VPN app, switch from \"Rule\" or \"Direct\" to \"Global\", then check again. You can switch back whenever Claude is closed.";
+        return "In v2rayN, at the bottom of its window, set \"Routing\" (\u8DEF\u7531) to \"Global\" (\u5168\u5C40), then check again. To keep your rules for your other apps instead, give Claude a port of its own, once: 1. In Settings > Option Setting (\u53C2\u6570\u8BBE\u7F6E), turn on \"Enable second mixed port\" (\u5F00\u542F\u7B2C\u4E8C\u4E2A\u672C\u5730\u76D1\u542C\u7AEF\u53E3). 2. In Settings > Routing Setting (\u8DEF\u7531\u8BBE\u7F6E), open the set that is active and add a rule with only these two things in it: InboundTag \"socks2\", outbound \"proxy\". Move it to the top. Claude Guard then finds that port by itself.";
     }
     /// What Claude's servers get to know, as far as the app showed it in tests. `offset`: this PC's time zone
     public static List<Row> Sent(Version windows, TimeSpan offset, string culture) {
@@ -128,9 +131,37 @@ static class Found {
     public static Row Screen(bool open) {
         var r = new Row { Group = Seen, Level = open ? 1 : 2, Title = "Pictures of your screen", Value = open ? "The Claude app could take one, programs that it starts could not" : "Closed to Claude", Short = open ? "the Claude app could take one" : "closed",
             Why = open ? "Windows gives this together with what Claude needs for Windows' own dialogs, such as choosing a file or a folder. So Claude could see an address or a password while it is on your screen." : "Because of that, Windows' own dialogs in Claude, such as choosing a file or a folder, are black.",
-            Fix = open ? "Keep such things off the screen while Claude is open. Or close the screen to Claude with the switch further down in this window." : "" }; return r;
+            Fix = open ? "Keep such things off the screen while Claude is open. Or switch on \"Keep my screen from Claude\" on the first page." : "", Chosen = open }; return r;
+    }
+    // ---------- what the check comes to ----------
+    /// The line for a protection of part A that is switched off
+    public static Row Unpaused() { return new Row { Group = Vpn, Level = 1, Chosen = true, Title = Paused, Value = "Off, as you chose", Short = "off, as you chose", Why = "Claude goes on with whatever address your VPN app gives it, also one in another country. With your real address it is still stopped.", Fix = "To have Claude paused until you confirm a new address, switch on \"Pause Claude when my VPN's address changes\" on the first page." }; }
+    static string Lower(string s) { return s.Length > 1 && char.IsUpper(s[0]) && char.IsLower(s[1]) ? char.ToLower(s[0]) + s.Substring(1) : s; }
+    /// Whether Claude can be opened now, in one line
+    public static Verdict Says(State s) {
+        if (!s.Checked) return new Verdict { Kind = "busy", Title = s.Busy ? "Checking" : "Not checked yet" }; var red = s.Rows.Where(r => r.Level == 0).ToList();
+        if (red.Count > 0 && red.All(r => r.Do.StartsWith("confirm "))) return new Verdict { Kind = "ask", Title = "Is this your VPN?", Text = "Claude's servers see " + string.Join(" and ", red.Select(r => r.Value)) + ". Compare it with the address or country that your VPN app shows. Claude is only let out with addresses that you confirmed." };
+        if (red.Count > 0) return new Verdict { Kind = "no", Title = "Not safe to open Claude", Text = (red.Count == 1 ? "One thing has to be fixed first: " : red.Count + " things have to be fixed first: ") + string.Join("; ", red.Take(3).Select(r => Lower(r.Title) + " (" + Lower(r.Do.StartsWith("confirm ") ? r.Short : r.Value) + ")")) + (red.Count > 3 ? "; and more" : "") + "." };
+        var seen = s.Rows.FirstOrDefault(r => r.Group == Vpn && r.Title == Sees); string vpn = "Your real address stays hidden, and Claude's servers see your VPN" + (seen == null ? "" : ": " + seen.Value) + "."; var off = s.Switches.Where(x => x.Part == "A" && x.Open).ToList();
+        if (off.Count > 0) return new Verdict { Kind = "less", Title = "Safe right now, with less protection", Text = vpn + " Switched off: " + string.Join(", ", off.Select(x => "\"" + x.Title + "\"")) + "." };
+        return new Verdict { Kind = "safe", Title = "Safe to open Claude now", Text = vpn };
+    }
+    /// How each protection of the first page did in the check: a few words, and red, orange or green. `Group` is its part, A or B
+    public static List<Row> Guards(State s) {
+        var all = new List<Row>(); Func<string, Func<Row, bool>, List<Row>> of = (g, which) => s.Rows.Where(r => r.Group == g && which(r)).ToList(); Func<Row, int> tried = r => { var m = Regex.Match(r.Short, @"(\d+) (ways )?tried"); return m.Success ? int.Parse(m.Groups[1].Value) : 0; };
+        foreach (var x in s.Switches) {
+            var rows = x.Id == "vpn" ? of(Out, r => true) : x.Id == "address" ? of(Net, r => r.Title != Where) : x.Id == "location" ? of(Net, r => r.Title == Where) : x.Id == "keys" ? of(Files, r => Secret.Contains(r.Title)) : x.Id == "account" ? of(Files, r => r.Title == "Passwords that Windows keeps" || r.Title == "Your other programs") : x.Id == "vpnfiles" ? of(Files, r => r.Title == "Your VPN app's own files") : null;
+            var line = new Row { Group = x.Part, Title = x.Title, Level = 2, Value = "On" }; var gap = rows == null ? new List<Row>() : rows.Where(r => r.Level == 0).ToList(); var vpn = x.Id == "vpn" ? s.Rows.FirstOrDefault(r => r.Group == Vpn && r.Level == 0) : null;
+            if (x.Open) { line.Level = 1; line.Value = "Off, as you chose"; }
+            else if (vpn != null) { line.Level = 0; line.Value = vpn.Do.StartsWith("confirm ") ? "Waits for your answer: is this your VPN?" : vpn.Title + ": " + Lower(vpn.Value); }
+            else if (gap.Count > 0) { line.Level = 0; line.Value = "Has a gap: " + string.Join(", ", gap.Select(r => Lower(r.Title))); }
+            else if (rows != null && rows.Count == 0) { line.Level = s.Checked ? 1 : 2; line.Value = s.Checked ? "Could not be tried" : "On"; }
+            else if (rows != null) { int n = x.Id == "address" ? rows.Max(tried) : rows.Sum(tried); line.Value = n > 0 ? "On: " + n + " ways tried, all refused" : "On: closed"; }
+            all.Add(line);
+        }
+        return all;
     }
     public static string Text(State s) {
-        var lines = new List<string> { "Claude Guard " + Program.Version + " for Windows: " + (s.Running ? s.Pause != "" ? "Claude is open and paused" : "Claude is open" : s.Good ? "ready" : "not ready") }; for (int l = 0; l < 3; l++) { var part = s.Rows.Where(r => r.Level == l && !string.IsNullOrEmpty(r.Short)).ToList(); if (part.Count == 0) continue; lines.Add(""); lines.Add(Report.LevelName((Level)l)); lines.AddRange(part.Select(r => "  " + r.Title + ": " + r.Short)); } return string.Join("\r\n", lines);
+        var lines = new List<string> { "Claude Guard " + Program.Version + " for Windows: " + (s.Running ? s.Pause != "" ? "Claude is open and paused" : "Claude is open" : Lower(Says(s).Title)) }; if (s.Switches.Count > 0 && s.Checked) { lines.Add(""); lines.Add("Protections"); lines.AddRange(Guards(s).Select(g => "  " + g.Group + ". " + g.Title + ": " + Lower(g.Value))); } for (int l = 0; l < 3; l++) { var part = s.Rows.Where(r => r.Level == l && !string.IsNullOrEmpty(r.Short)).ToList(); if (part.Count == 0) continue; lines.Add(""); lines.Add(Report.LevelName((Level)l)); lines.AddRange(part.Select(r => "  " + r.Title + ": " + r.Short)); } return string.Join("\r\n", lines);
     }
 }
