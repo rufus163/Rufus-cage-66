@@ -121,6 +121,10 @@ EOF
     "Library/Application Support/"{AddressBook,Arc,BraveSoftware,CallHistoryDB,Chromium,com.apple.TCC,Firefox,Google,Knowledge,"Microsoft Edge",MobileSync,Vivaldi}; do
     echo "  (subpath (string-append (param \"HOME\") \"/$p\"))"
   done
+  # Your Apple Account, and the list of all you downloaded. In Terminal, npm may need its file
+  for p in Library/Preferences/{MobileMeAccounts.plist,com.apple.LaunchServices.QuarantineEventsV2{,-wal,-shm,-journal}} $([ "$KIND" != app ] || echo .npmrc); do
+    echo "  (literal (string-append (param \"HOME\") \"/$p\"))"
+  done
   echo ')'
   # Codex and the Codex part of ChatGPT stop with an error if they cannot ask macOS for its proxy settings. The second rule
   # hides the address of the router, which often has its hardware address inside, but also stops Apple's way of loading pages

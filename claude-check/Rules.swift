@@ -64,9 +64,13 @@ func findings(_ f: Facts) -> [Finding] {
             fix: "Switch it off for them too.", action: turnOffSix(open), short: count(open.count, "connection", "connections"), tags: open)
     } else if six.isEmpty, !f.services.isEmpty { add(.connection, .fine, "IPv6 is switched off", "for every connection", "No network can give this Mac an IPv6 address, so it stays that way.", short: "everywhere") }
     if !four.isEmpty { add(.connection, .real, "Public IPv4 address", four.map { "\($0.address)  (\($0.card))" }.joined(separator: "\n"), "This Mac is on the internet without a router in between, and any app can read its address.", short: "\(four.count)") }
+    let tied = f.ways.filter { $0.name.hasPrefix("tied to") }, asked = f.ways.first { $0.name == "asking your router" }
     if vpn {
         if !around.isEmpty { add(.connection, .real, "Your address around the VPN", around.joined(separator: "\n"), "An app can tie a connection to your network card, \(f.card ?? "?"). It then skips the VPN and learns your real address. A website cannot do this, and an app has to do it on purpose.", fix: enforce, short: "reachable over \(f.card ?? "?")") }
-        else if f.card != nil { add(.connection, .fine, "Your address around the VPN", "not reachable", f.around.isEmpty ? "A connection tied to your network card gets no answer." : "Also a connection tied to your network card goes through the VPN.", short: "not reachable") }
+        else if f.card == nil, !tied.isEmpty {      // behind the wall nobody tells which cards there are, so each was tried
+            let open = tied.filter(\.open).map(\.name)
+            add(.connection, open.isEmpty ? .fine : .real, "Your address around the VPN", open.isEmpty ? "not reachable" : open.joined(separator: ", "), open.isEmpty ? "A connection tied to a network card is refused." : "A connection tied to a network card gets out, past the VPN.", short: open.isEmpty ? "not reachable" : "reachable")
+        } else if f.card != nil { add(.connection, .fine, "Your address around the VPN", "not reachable", f.around.isEmpty ? "A connection tied to your network card gets no answer." : "Also a connection tied to your network card goes through the VPN.", short: "not reachable") }
         if let s = f.six {
             if mine(s) { add(.connection, .real, "IPv6 goes past the VPN", s, "Your VPN only takes IPv4, so a server that Claude reaches over IPv6 sees your real address.", fix: "Switch IPv6 off, as above.", short: "yes") }
             else { add(.connection, .fine, "IPv6 through the VPN", s, "IPv6 connections leave with your VPN's address.", short: "yes") }
@@ -75,6 +79,7 @@ func findings(_ f: Facts) -> [Finding] {
         if !bad.isEmpty { add(.connection, .real, "Some sites see your real address", list(bad), "Your VPN lets some sites through directly, often those of one country. An app only has to ask one of them.", fix: "In your VPN app, send everything through the VPN. In Shadowrocket: Global Routing > Proxy. Sites from home may then be slower.", short: bad.map(\.site).joined(separator: ", ")) }
         else if !sites.isEmpty, !f.claudeSees.isEmpty { add(.connection, .hint, "Some sites see another address", list(sites), "Not the one that Claude sees. It is another server of your VPN, or your own address if your VPN lets some sites through directly.", fix: "If you do not know it, send everything through the VPN. In Shadowrocket: Global Routing > Proxy.", short: sites.map(\.site).joined(separator: ", ")) }
         if let router { add(.connection, .real, "Your router tells your address", router, "Any app can ask your router for the address you have on the internet, and it answers, VPN or not.", fix: "In your router's settings, switch off UPnP and NAT-PMP. Some games and file sharing then connect less well. Nothing on the Mac can stop it.", short: "yes") }
+        else if f.card == nil, let asked, !asked.open { add(.connection, .fine, "Your router tells your address", "no", "An app gets no answer from it.", short: "no") }
         else if f.card != nil { add(.connection, .fine, "Your router tells your address", "no", f.routerSays == nil ? "It does not answer when an app asks." : "It has no public address itself.", short: "no") }
         let calls = f.calls.filter(mine), strange = f.calls.filter { c in !ordinary.contains { $0.address == c } }
         if !calls.isEmpty { add(.connection, .real, "Calls go past the VPN", calls.joined(separator: "\n"), "Voice and video use another kind of connection (UDP), and your VPN lets it out directly. Pages with calls learn your real address this way.", fix: "In your VPN app, send UDP through the VPN or block it. In Shadowrocket: switch on UDP for your server, and in the config file under [General] set udp-policy-not-supported-behaviour = REJECT.", short: "yes") }
@@ -125,6 +130,7 @@ func findings(_ f: Facts) -> [Finding] {
     if let hardware = f.routerHardware { add(.network, .hint, "Hardware address of your router", hardware, "Often nearly the same as the number that your Wi-Fi sends out, and there are maps of those numbers. An app would have to look it up on purpose.", short: "readable") }
     if let name = f.wifiName { add(.network, .hint, "Wi-Fi name", name, "Wi-Fi names are on public maps, so a name can lead to a home.", short: "readable") }
     else if f.hasWifi { add(.network, .fine, "Wi-Fi name", "hidden by macOS", "Apps only get it if you allow them your location.", short: "hidden") }
+    if !f.knownWifi.isEmpty { add(.network, .hint, "Wi-Fi networks you have used", "\(f.knownWifi.count)", "macOS gives any app the names of all networks this Mac has joined. Such names are on public maps, so together they can show where you live, work and travel.", fix: "System Settings > Wi-Fi > Advanced: remove the ones you no longer use.", short: "\(f.knownWifi.count) names", tags: f.knownWifi) }
     if let country = f.wifiCountry, !country.isEmpty { add(.network, .hint, "Wi-Fi country", country, "The country your Wi-Fi is set to, which it takes from the routers around you.", short: country) }
 
     // ---------- every way, tried one by one ----------
@@ -148,7 +154,7 @@ func findings(_ f: Facts) -> [Finding] {
             else if !vpn { add(.claude, .hint, title, "without a VPN", "No VPN is on, so Claude's servers see your own address.", short: "without a VPN") }
             else if past.isEmpty { add(.claude, .fine, title, "through your VPN, \(count(through.count, "connection", "connections"))", "All connections that the Claude app has open go through your VPN.", short: "through the VPN") }
             else { add(.claude, .real, title, "\(past.count) of \(past.count + through.count) go past your VPN\n" + unique(past.map { "\($0.from) to \($0.to)" }).prefix(4).joined(separator: "\n"), "These leave straight from your network card, so the other side sees your real address. They may be from before the VPN was on.", fix: "Quit Claude with Command-Q and open it again while the VPN is on. If this stays red: \(enforce)", short: "\(past.count) of \(past.count + through.count) past the VPN") }
-            if f.wall { }      // the wall does this work, and refuses the location service
+            if f.wall { add(.claude, .fine, "App sandbox", "the wall stands in for it", "The Claude app has none of its own. The wall is macOS's sandbox too, put around the app from outside before it starts.", short: "the wall stands in for it") }
             else if c.sandboxed { add(.claude, .fine, "App sandbox", "on", "Apple's app sandbox limits the app, so it can read less than this shows.", short: "on") }
             else { add(.claude, .hint, "App sandbox", "off", "Usual for apps from outside the App Store. It means that the Claude app can read all that is shown here without asking.", short: "off") }
             if !f.wall, c.mayAsk.contains(where: { $0.hasPrefix("Location") }) { add(.claude, .hint, "Location", "look for yourself", "macOS does not let this app see what you have allowed Claude. Your location would give away more than anything else here.", fix: "See that Claude is off in this list, or not in it.", action: locationPage, short: "to look at by hand") }
@@ -173,12 +179,15 @@ func findings(_ f: Facts) -> [Finding] {
     if !f.shellKeys.isEmpty { add(.files, .hint, "Keys in your Terminal settings", f.shellKeys.joined(separator: ", "), "They stand in a plain file such as .zshrc, and every program you start in Terminal gets them, Claude Code too.", short: "\(f.shellKeys.count)", tags: f.shellKeys) }
     if !f.logins.isEmpty { add(.files, .hint, "Saved logins", f.logins.joined(separator: ", "), "Files with which these programs sign in. Some hold a key that works anywhere.", short: f.logins.joined(separator: ", "), tags: f.logins) }
     if !f.browsing.isEmpty { add(.files, .hint, "Browser history", f.browsing.joined(separator: ", "), "macOS asks before an app opens your Documents or Photos, but not for these.", short: f.browsing.joined(separator: ", "), tags: f.browsing) }
-    if !all.contains(where: { $0.category == .files }) { add(.files, .fine, "Keys and private files", "none found", "None of the usual ones are there.", short: "none") }
+    if f.downloads { add(.files, .hint, "List of your downloads", "readable", "macOS keeps a list of the files you downloaded and the websites they came from. An app does not have to ask for it.", short: "readable") }
+    if !f.surroundings.isEmpty { add(.files, .hint, "Keys that every app gets", f.surroundings.joined(separator: ", "), "They stand in the settings that macOS hands to each app when it starts.", short: "\(f.surroundings.count)", tags: f.surroundings) }
+    if f.clipboard { add(.files, .hint, "Clipboard", "readable", "An app can read what you copied last, such as a password. macOS may ask you first. Claude needs it for pasting, so the wall leaves it alone.", short: "readable") }
 
     // ---------- you and this Mac ----------
     if let apple = f.apple { add(.person, .hint, "Apple Account", apple, "The name and e-mail address of your iCloud account are in a file that an ordinary app can open.", short: "readable") }
     add(.person, .hint, "Your name on this Mac", "\(f.fullName)  (\(f.userName))", "Also part of the path of every file that you give Claude.", short: "readable")
     if let git = f.git { add(.person, .hint, "Name and e-mail in Git", git, "From .gitconfig in your home folder. Claude Code puts them into your commits.", short: "readable") }
+    if !f.bluetooth.isEmpty { add(.person, .hint, "Names of your Bluetooth devices", f.bluetooth.joined(separator: ", "), "Headphones and phones often have their owner's name in theirs.", short: "\(f.bluetooth.count)", tags: f.bluetooth) }
     let owner = f.fullName.split(separator: " ").contains { $0.count > 2 && f.computer.localizedCaseInsensitiveContains($0) }
     add(.person, owner ? .hint : .fine, "Name of the Mac", f.computer, owner ? "Your own name is in it." : "Your own name is not in it.", fix: owner ? "System Settings > General > About > Name." : nil, short: owner ? "has your name in it" : "does not have your name in it")
     add(.place, .hint, "Time zone", f.zone, "Follows where your Mac is, unless you set it by hand. Websites get it too.", short: f.zone)
@@ -188,7 +197,55 @@ func findings(_ f: Facts) -> [Finding] {
     let ids = [f.serial, f.hardware].compactMap { $0 }
     if !ids.isEmpty { add(.mac, .hint, "Serial number and hardware ID", ids.joined(separator: "\n"), "They never change, so they recognise this Mac also with another account, another VPN or after a new installation. They do not say who or where you are. An ordinary app cannot be kept from reading them.", short: "readable") }
     if !f.apps.isEmpty { add(.mac, .hint, "Apps you have", "\(f.apps.count)", "The list says a lot about a person, and names your VPN app.", short: "\(f.apps.count)", tags: f.apps) }
+    if !f.programs.isEmpty { add(.mac, .hint, "Programs that are running", "\(f.programs.count)", "Any app can see what else is open, your VPN app too.", short: "\(f.programs.count)", tags: f.programs) }
     add(.mac, .fine, "Model", f.model, "The same as on very many other Macs.", short: f.model)
     add(.mac, .fine, "System", "macOS \(f.system)", "The same as on very many other Macs.", short: f.system)
-    return all
+
+    // ---------- no check may vanish ----------
+    // A check that found nothing, or was refused, says so. Otherwise nobody can tell it from one that is gone
+    for check in checklist where !all.contains(where: { check.titles.contains($0.title) }) && check.applies(f, vpn) {
+        let no = f.denied.contains(check.name)
+        all.append(Finding(category: check.category, level: .fine, title: check.name, value: no ? "cannot be read" : check.nothing, why: no ? (f.wall ? "This was tried, and macOS refused it because of the wall." : "This was tried, and macOS refused it.") : check.why, short: no ? "cannot be read" : check.nothing))
+    }
+    return Category.allCases.flatMap { c in all.filter { $0.category == c } }
 }
+/// Checks that have a row of their own even when there is nothing to tell. titles: the rows that count as an answer
+struct Check { let category: Category, name: String, titles: [String], nothing: String, why: String; var applies: (Facts, Bool) -> Bool = { _, _ in true } }
+let checklist: [Check] = {
+    func check(_ c: Category, _ name: String, _ nothing: String, _ why: String, also: [String] = [], if applies: @escaping (Facts, Bool) -> Bool = { _, _ in true }) -> Check { Check(category: c, name: name, titles: [name] + also, nothing: nothing, why: why, applies: applies) }
+    let app: (Facts, Bool) -> Bool = { f, _ in f.claude?.app == true }, any: (Facts, Bool) -> Bool = { f, _ in f.claude != nil }, vpn: (Facts, Bool) -> Bool = { _, vpn in vpn }
+    return [
+        check(.connection, "Public IPv4 address", "none", "No network card has a public one that could be read."),
+        check(.connection, "Whether IPv6 is switched on", "only where shown above", "No other connection has it switched on.", also: ["IPv6 is still switched on", "IPv6 is switched off"]),
+        check(.connection, "Your address around the VPN", "no answer", "There is no network card in use to try it with.", if: vpn),
+        check(.connection, "Your router tells your address", "no answer", "There is no router to ask right now.", if: vpn),
+        check(.connection, "Some sites see another address", "no", "The other websites that were asked see the same address as Claude, or did not answer.", also: ["Some sites see your real address"], if: vpn),
+        check(.network, "Name servers", "none found", "macOS names none right now."),
+        check(.network, "Name of your network", "nothing special", "Your router gives it no name, or one that very many homes have."),
+        check(.network, "Address of your router at home", "not told", "Apple's network functions do not name it right now, as the VPN stands in between."),
+        check(.network, "Hardware address of your router", "not told", "macOS keeps it back."),
+        check(.network, "Wi-Fi name", "no Wi-Fi", "This Mac has no Wi-Fi card."),
+        check(.network, "Wi-Fi country", "not told", "macOS keeps it back, or Wi-Fi is off."),
+        check(.network, "Wi-Fi networks you have used", "none", "macOS names none."),
+        check(.claude, "Location", "not asked for", "The Claude app has no way to ask you for it.", if: app),
+        check(.claude, "Extensions and tools", "none", "You have added none to Claude.", if: any),
+        check(.claude, "Keys in Claude's settings", "none", "No tool there has a password or key in a plain file.", if: any),
+        check(.claude, "Way into your browser", "none", "Claude has set up no link to a browser.", if: any),
+        check(.claude, "Claude Code asks before it acts", "Claude Code is not used here", "There are no settings of Claude Code on this Mac.", if: any),
+        check(.files, "SSH keys without a passphrase", "none", "There is none in the usual folder."),
+        check(.files, "Terminal history", "none", "There is no such file.", also: ["Passwords in your Terminal history"]),
+        check(.files, "Keys in your Terminal settings", "none", "There is none in the usual files, such as .zshrc."),
+        check(.files, "Saved logins", "none", "None of the usual files is there."),
+        check(.files, "Browser history", "none", "There is none of Chrome, Edge, Brave or Firefox in the usual places."),
+        check(.files, "List of your downloads", "none", "There is no such list."),
+        check(.files, "Keys that every app gets", "none", "None of the settings that macOS hands to each app looks like one."),
+        check(.files, "Clipboard", "empty", "Nothing is copied right now."),
+        check(.person, "Apple Account", "not told", "It is not in the file where apps could find it on older versions of macOS."),
+        check(.person, "Name and e-mail in Git", "none", "There is no .gitconfig with a name in it."),
+        check(.person, "Names of your Bluetooth devices", "none", "macOS names none."),
+        check(.place, "Keyboards", "not told", "macOS names none."),
+        check(.mac, "Serial number and hardware ID", "not told", "macOS keeps them back."),
+        check(.mac, "Apps you have", "none", "The Applications folder looks empty."),
+        check(.mac, "Programs that are running", "not told", "macOS names none."),
+    ]
+}()

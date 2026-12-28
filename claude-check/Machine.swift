@@ -19,6 +19,19 @@ func run(_ program: String, _ arguments: String...) -> String {
     DispatchQueue.global().asyncAfter(deadline: .now() + 5) { if p.isRunning { p.terminate() } }
     let said = out.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit(); return String(decoding: said, as: UTF8.self)
 }
+/// Whether macOS refuses to open a file or folder. One that is not there is not refused
+func barred(_ path: String) -> Bool { let f = open(path.hasPrefix("/") ? path : home + "/" + path, O_RDONLY); if f >= 0 { close(f); return false }; return errno == EPERM || errno == EACCES }
+/// The names of all Wi-Fi networks that this Mac has joined, which any app gets without asking
+func wifiNames() -> [String] {
+    let said = run("/usr/sbin/networksetup", "-listpreferredwirelessnetworks", CWWiFiClient.shared().interface()?.interfaceName ?? "en0").split(whereSeparator: \.isNewline)
+    return said.first?.hasPrefix("Preferred networks") == true ? said.dropFirst().map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } : []
+}
+func bluetoothNames() -> [String] {
+    let said = (try? JSONSerialization.jsonObject(with: Data(run("/usr/sbin/system_profiler", "-json", "SPBluetoothDataType").utf8))) as? [String: Any]
+    let lists = (said?["SPBluetoothDataType"] as? [[String: Any]] ?? []).flatMap { part in ["device_connected", "device_not_connected"].flatMap { part[$0] as? [[String: Any]] ?? [] } }
+    return unique(lists.flatMap { Array($0.keys) }).sorted()
+}
+let downloadList = "Library/Preferences/com.apple.LaunchServices.QuarantineEventsV2"
 func filesIn(_ folder: String) -> [String] { (try? FileManager.default.contentsOfDirectory(atPath: folder.hasPrefix("/") ? folder : home + "/" + folder)) ?? [] }
 func sysctl(_ name: String) -> String? {
     var size = 0; guard sysctlbyname(name, nil, &size, nil, 0) == 0, size > 0 else { return nil }
@@ -84,7 +97,8 @@ func openConnections() -> [Link] { linksIn(run("/usr/sbin/lsof", "-nP", "-iTCP",
 func vpnIsOn() -> Bool { if wallHere != nil { return true }; var f = Facts(); f.cards = cardAddresses(); (f.tunnels, f.proxy) = vpnSigns(); return hasVPN(f) }
 extension Facts {
     @MainActor static func gather() async -> Facts {
-        var first = Facts(); first.keyboards = keyboardNames(); let start = first      // macOS wants this one asked in the app's main part
+        var first = Facts(); first.keyboards = keyboardNames(); first.clipboard = NSPasteboard.general.types?.isEmpty == false
+        first.programs = unique(NSWorkspace.shared.runningApplications.filter { $0.activationPolicy != .prohibited }.compactMap(\.localizedName)).sorted(); let start = first      // macOS wants this one asked in the app's main part
         async let mac = Task.detached { start.withMac() }.value
         async let claude = seen(by: "claude.ai"), claude2 = seen(by: "claude.com"), api = seen(by: "api.anthropic.com")
         async let one = seen(by: "1.1.1.1"), amazon = seen(by: "checkip.amazonaws.com", path: "/"), china = seen(by: "myip.ipip.net", path: "/")
@@ -119,8 +133,20 @@ extension Facts {
         let support = "Library/Application Support/"
         f.browsing = readable([("Chrome", support + "Google/Chrome/Default/History"), ("Edge", support + "Microsoft Edge/Default/History"), ("Brave", support + "BraveSoftware/Brave-Browser/Default/History"), ("Firefox", support + "Firefox/Profiles")])
         f.apps = unique((filesIn("/Applications") + filesIn("Applications")).filter { $0.hasSuffix(".app") }.map { String($0.dropLast(4)) }).sorted(); f.claude = claudeHere()
+        f.knownWifi = wifiNames(); f.bluetooth = bluetoothNames(); f.downloads = access(home + "/" + downloadList, R_OK) == 0
+        f.surroundings = ProcessInfo.processInfo.environment.filter { $0.key.range(of: "KEY|TOKEN|SECRET|PASSW", options: .regularExpression) != nil && $0.value.count > 7 }.map(\.key).sorted()
         f.serial = platform("IOPlatformSerialNumber"); f.hardware = platform("IOPlatformUUID")
         f.model = "\(sysctl("hw.model") ?? "?"), \(sysctl("machdep.cpu.brand_string") ?? "?"), \(ProcessInfo.processInfo.physicalMemory >> 30) GB"; f.system = ProcessInfo.processInfo.operatingSystemVersionString
+        // where nothing was found: was there nothing, or did macOS refuse to say?
+        func no(_ check: String, _ refused: Bool) { if refused { f.denied.insert(check) } }
+        let store = SCDynamicStoreCreate(nil, "claudecheck" as CFString, nil, nil) == nil
+        for check in ["Name servers", "Name of your network", "Hardware address of your router"] { no(check, store) }
+        no("Whether IPv6 is switched on", f.services.isEmpty); no("Address of your router at home", f.gateways.isEmpty && wallHere != nil); no("Wi-Fi country", f.wifiCountry == nil)
+        no("Wi-Fi networks you have used", barred("/Library/Preferences/SystemConfiguration")); no("Serial number and hardware ID", f.serial == nil && f.hardware == nil)
+        no("SSH keys without a passphrase", barred(".ssh")); no("Terminal history", barred(".zsh_history") || barred(".bash_history")); no("Keys in your Terminal settings", barred(".zshrc"))
+        no("Saved logins", [".aws", ".config/gh", ".config/gcloud", ".docker", ".npmrc", ".kube", ".netrc"].contains(where: barred)); no("Apple Account", barred("Library/Preferences/MobileMeAccounts.plist")); no("List of your downloads", barred(downloadList))
+        for check in ["Browser history", "Way into your browser"] { no(check, ["Google", "Microsoft Edge", "BraveSoftware", "Arc", "Firefox"].contains { barred(support + $0) }) }
+        no("Location", wallHere != nil)
         return f
     }
 }

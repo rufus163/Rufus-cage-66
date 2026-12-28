@@ -74,5 +74,7 @@ struct Facts {
     var hasWifi = false, wifiName: String?, wifiCountry: String?, zone = "", region = "", languages: [String] = [], keyboards: [String] = []
     var apple: String?, fullName = "", userName = "", git: String?
     var openKeys: [String] = [], secretLines = 0, history = false, shellKeys: [String] = [], logins: [String] = [], browsing: [String] = []
+    var denied: Set<String> = []      // names of checks where macOS said no, which is not the same as nothing there
+    var knownWifi: [String] = [], downloads = false, surroundings: [String] = [], bluetooth: [String] = [], programs: [String] = [], clipboard = false
     var computer = "", serial: String?, hardware: String?, model = "", system = "", apps: [String] = [], claude: Claude?
 }

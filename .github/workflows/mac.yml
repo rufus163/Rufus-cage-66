@@ -52,7 +52,7 @@ jobs:
         run: |
           en=$(route -n get default | awk '/interface:/{print $2}'); sudo ifconfig $en inet6 2001:db8:77:88::1234 prefixlen 64 alias; sudo route -n add -inet6 default fe80::a2b3:c4ff:fed5:e6f7%$en
           sudo sed -i '' "/$(hostname -s)/d" /etc/hosts      # an ordinary Mac does not have its own address in there
-          cd ~; touch .zsh_history .bash_history .zshrc .netrc; mkdir -p .ssh .aws .gnupg .kube .config/gcloud .config/gh .docker .zsh_sessions Library/LaunchAgents Library/Cookies "Library/Application Support/"{Google,"Microsoft Edge",BraveSoftware,Arc,Vivaldi,Firefox,MobileSync}; cd - > /dev/null
+          cd ~; touch .zsh_history .bash_history .zshrc .netrc .npmrc Library/Preferences/MobileMeAccounts.plist Library/Preferences/com.apple.LaunchServices.QuarantineEventsV2; mkdir -p .ssh .aws .gnupg .kube .config/gcloud .config/gh .docker .zsh_sessions Library/LaunchAgents Library/Cookies "Library/Application Support/"{Google,"Microsoft Edge",BraveSoftware,Arc,Vivaldi,Firefox,MobileSync}; cd - > /dev/null
           (python3 claude-guard/test/proxy.py 1082 /tmp/hosts &) ; sleep 1; mkdir -p ~/.config/onlyvpn; echo 1082 > ~/.config/onlyvpn/port
           curl -s --noproxy '' -x http://127.0.0.1:1082 https://claude.ai/cdn-cgi/trace | sed -n 's/^ip=//p' > /tmp/ip; for i in $(seq 0 255); do echo "$(cut -d. -f1-3 /tmp/ip).$i"; done > ~/.config/onlyvpn/addresses      # GitHub's Macs change between neighbours
           for i in $(seq 60); do [ -e /tmp/claude.done ] && break; sleep 1; done; ls -d /Applications/Claude*.app
@@ -62,6 +62,9 @@ jobs:
         run: |
           cp onlyvpn.sh /tmp/g.sh; bash /tmp/g.sh check claudecheck; echo "check ended with $?"
           sed -i '' 's/-ge 15 ]/-ge 0 ]/' /tmp/g.sh; bash /tmp/g.sh claudecheck --ways > /dev/null; cp ~/Library/Logs/onlyvpn.log /tmp/after; cat /tmp/after; bash /tmp/g.sh claudecheck --text --full > /dev/null; cat ~/Library/Logs/onlyvpn.log | tee /tmp/report
+          echo "--- does the log of refusals show it when the serial number is asked for?"; log show --last 30s --style compact --predicate 'eventMessage CONTAINS "deny" AND process == "kernel"' 2>/dev/null | grep -oE 'ClaudeCheck\([0-9]+\) deny.*(iokit|Serial|UUID).*' | sed -E 's/\([0-9]+\)//' | sort | uniq -c | head -5
+          printf 'import Foundation\nvar u = URL(fileURLWithPath: "/tmp/dl.txt"), v = URLResourceValues(); try "x".write(to: u, atomically: true, encoding: .utf8)\nv.quarantineProperties = ["LSQuarantineAgentName": "Test", "LSQuarantineDataURLString": "https://example.com/x"]; try u.setResourceValues(v); print("a download behind the wall works")\n' > /tmp/q.swift; xcrun swiftc /tmp/q.swift -o /tmp/q
+          printf '#!/bin/bash\n[ "$1" = -p ] && printf "%%s" "$2" > /tmp/wall.sb; echo works\n' > /tmp/dump; chmod +x /tmp/dump; SANDBOX_EXEC=/tmp/dump bash onlyvpn.sh check claude > /dev/null 2>&1 || true; sandbox-exec -f /tmp/wall.sb -D HOME="$HOME" -D FOLDER="$PWD" -D SELF=/tmp/g.sh /tmp/q; xattr -p com.apple.quarantine /tmp/dl.txt
           echo "--- never seen to work, so not proven:"; grep '^closed' /tmp/before || true; echo "--- gaps:"; grep '^OPEN' /tmp/after && exit 1; grep -c '^closed' /tmp/after; grep 'Nothing gives away your real address' /tmp/report; ! grep -E '2001:db8:77|192\.168\.|fe80:|a2b3:c4ff' /tmp/report
       - name: The Claude app behind the wall
         if: success() || failure()
@@ -70,7 +73,7 @@ jobs:
           (bash onlyvpn.sh claudecheck > /tmp/check.log 2>&1 &) ; sleep 25; shot check; cat /tmp/check.log; pkill -x ClaudeCheck; sleep 2; : > /tmp/hosts
           (bash onlyvpn.sh claude > /tmp/guard.log 2>&1 &) ; sleep 35; shot claude; cat /tmp/guard.log; head -30 ~/Library/Logs/onlyvpn.log | cut -c1-300
           ps -axo pid,ppid,comm | grep -i '[C]laude' | cut -c1-150; pgrep -f 'Claude Helper .Renderer' > /dev/null; echo "--- asked the VPN for"; sort /tmp/hosts | uniq -c; echo "--- connections"; lsof -nP -i -a -c Claude | head -20 || true
-          echo "--- refused"; log show --last 40s --style compact --predicate 'eventMessage CONTAINS "deny" AND process == "kernel"' 2>/dev/null | grep -oE '(Claude|node|disclaimer)[^ ]*\([0-9]+\) deny.*' | sed -E 's/\([0-9]+\)//g' | sort | uniq -c | sort -rn | head -60 | cut -c1-200
+          echo "--- refused"; log show --last 60s --style compact --predicate 'eventMessage CONTAINS "deny" AND process == "kernel"' 2>/dev/null | grep -oE '(Claude|node|disclaimer)[^ ]*\([0-9]+\) deny.*' | sed -E 's/\([0-9]+\)//g' | sort | uniq -c | sort -rn | head -60 | cut -c1-200
       - name: The disk image itself, for downloading
         if: success() || failure()
         run: cd /tmp/out && shasum -a 256 *.dmg && base64 -i "Claude Check.dmg" | tr -d '\n' | fold -w 8000 | sed 's/^/DMGPART /'

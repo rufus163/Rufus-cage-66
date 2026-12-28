@@ -9,6 +9,7 @@ let demo: Facts = {
     f.claudeSees = [Seen(site: "claude.ai", address: "203.0.113.7", country: "NL"), Seen(site: "api.anthropic.com", address: "203.0.113.7", country: "NL")]
     f.othersSee = [Seen(site: "1.1.1.1", address: "203.0.113.7", country: "NL"), Seen(site: "checkip.amazonaws.com", address: "203.0.113.7", country: ""), Seen(site: "myip.ipip.net", address: "198.51.100.24", country: "")]
     f.around = [Seen(site: "1.1.1.1", address: "198.51.100.24", country: ""), Seen(site: "myip.ipip.net", address: "198.51.100.24", country: "")]; f.routerSays = "198.51.100.24"; f.calls = ["203.0.113.7"]
+    f.knownWifi = ["Example Home", "Example Hotel"]; f.downloads = true; f.bluetooth = ["Alex's Headphones"]; f.programs = ["Claude", "Example VPN", "Finder"]; f.clipboard = true
     f.dns = ["198.18.0.2", "192.168.1.1"]; f.domains = ["lan"]; f.routerHardware = "a0:b1:c2:0:0:1"; f.tunnels = ["utun4"]; f.proxy = "127.0.0.1:7890"; f.vpnNames = ["Example VPN"]; f.hasWifi = true; f.wifiCountry = "DE"
     f.zone = "Europe/Berlin"; f.region = "DE"; f.languages = ["de-DE", "en-US"]; f.keyboards = ["German", "ABC"]
     f.apple = "Alex Example, alex@example.com"; f.fullName = "Alex Example"; f.userName = "alex"; f.computer = "Alex's MacBook Pro"
@@ -59,6 +60,13 @@ func test() -> Bool {
     f = demo; f.gateways = ["192.168.1.1", "fe80::1%en0"]; expect("an ordinary router", level(f, "Address of your router at home") == .fine); f.gateways = ["fe80::a2b3:c4ff:fed5:e6f7%en0"]; expect("a router that tells its hardware address", level(f, "Address of your router at home") == .hint)
     f.gateways = ["2001:db8:10:20::1"]; expect("a router with a public address", level(f, "Address of your router at home") == .real)
     f = demo; f.wall = true; expect("a wall that lets addresses be read", red(f).contains("Public IPv6 address"))
+    // no check may vanish
+    func missing(_ f: Facts) -> [String] { let titles = Set(findings(f).map(\.title)); return checklist.filter { titles.isDisjoint(with: $0.titles) }.map(\.name) }
+    expect("each check has a row", missing(demo).isEmpty)
+    var bare = Facts(); bare.proxy = "127.0.0.1:7890"; bare.claude = Claude(app: true, genuine: true); expect("also when nothing was found", missing(bare).isEmpty && red(bare).isEmpty)
+    bare.wall = true; bare.denied = Set(checklist.map(\.name)); expect("also behind the wall", missing(bare).isEmpty && findings(bare).first { $0.title == "Browser history" }?.short == "cannot be read")
+    bare.ways = [Way(group: .out, name: "tied to a card, IPv4", open: false)]; expect("a way around the VPN, tried behind the wall", level(bare, past) == .fine); bare.ways = [Way(group: .out, name: "tied to a card, IPv4", open: true)]; expect("and found open", level(bare, past) == .real)
+    expect("nothing found is not the same as refused", findings(Facts()).first { $0.title == "Browser history" }?.short == "none")
     // no VPN, no network
     f = demo; f.tunnels = []; f.proxy = nil; f.cards.removeAll { $0.card == "utun4" }; f.claudeSees = f.claudeSees.map { Seen(site: $0.site, address: "198.51.100.24", country: "DE") }
     expect("no VPN", red(f) == [seen, "Public IPv6 address"] && level(f, "VPN is on") == nil && level(f, now) == .hint)
@@ -84,7 +92,7 @@ func test() -> Bool {
     expect("keys in Terminal settings", keyNames("export EXAMPLE_API_KEY=\"\(madeUp)\"\nexport PATH=/usr/bin\nexport A_TOKEN=$(cat x)\n") == ["EXAMPLE_API_KEY"])
     expect("names in commands", quoted(#"A "b" $c `d` \e"#) == #""A \"b\" \$c \`d\` \\e""#)
     // the report and the window
-    let text = report(findings(demo)); expect("the report keeps private things out", !["2001:db8", "198.51", "203.0", "Alex", "alex", "X0EX", "Discord", "0000-", "a0:b1", "id_ed", "Example VPN", "EXAMPLE_API"].contains { text.contains($0) })
+    let text = report(findings(demo)); expect("the report keeps private things out", !["2001:db8", "198.51", "203.0", "Alex", "alex", "X0EX", "Discord", "0000-", "a0:b1", "id_ed", "Example VPN", "EXAMPLE_API", "Example H"].contains { text.contains($0) })
     expect("every row has its own name", Set(findings(demo).map(\.id)).count == findings(demo).count)
     print("\(count) tests, \(good ? "all ok" : "NOT all ok")"); return good
 }

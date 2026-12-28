@@ -103,7 +103,7 @@ private func dials(_ host: String, over card: NWInterface?) async -> Bool {
             ("devices next to you, IPv4", table(AF_INET, NET_RT_FLAGS, 0x400)), ("devices next to you, IPv6", table(AF_INET6, NET_RT_FLAGS, 0x400)), ("asking the router's list", sockets(PF_ROUTE, SOCK_RAW) { _ in true }), ("asking any socket", asksSocket()),
             ("your home's part of IPv6", value("net.inet6.icmp6.nd6_prlist")), ("your router's IPv6", value("net.inet6.icmp6.nd6_drlist")), ("your router in network paths", !routerAddresses().isEmpty), ("all connections, TCP", value("net.inet.tcp.pcblist_n")), ("all connections, UDP", value("net.inet.udp.pcblist_n")),
             ("connections of other apps", others), ("statistics of all connections", control("com.apple.network.statistics")), ("which address would be used", control("com.apple.netsrc")), ("network settings", !stored("State:/Network/.*").isEmpty), ("saved network settings", opens("/Library/Preferences/SystemConfiguration/preferences.plist")),
-            ("this Mac's own name", ownName()), ("list of name servers", opens("/etc/resolv.conf")), ("announcements on your network", listens(SOCK_DGRAM, 5353)), ("Wi-Fi details", wifi?.countryCode() != nil || wifi?.bssid() != nil),
+            ("this Mac's own name", ownName()), ("list of name servers", opens("/etc/resolv.conf")), ("announcements on your network", listens(SOCK_DGRAM, 5353)), ("Wi-Fi networks you have used", !wifiNames().isEmpty), ("Wi-Fi details", wifi?.countryCode() != nil || wifi?.bssid() != nil),
             ("location service", service("com.apple.locationd.desktop.registration")), ("system log", opens("/private/var/db/diagnostics"))]
         let ping: [UInt8] = [8, 0, 0xf7, 0xff, 0, 0, 0, 0]
         let out: [(String, Bool)] = [
@@ -113,7 +113,8 @@ private func dials(_ host: String, over card: NWInterface?) async -> Bool {
         let support = "Library/Application Support/"
         let files = [("SSH keys", ".ssh"), ("AWS login", ".aws"), ("GPG keys", ".gnupg"), ("Kubernetes login", ".kube"), (".netrc", ".netrc"), ("Google Cloud login", ".config/gcloud"), ("GitHub login", ".config/gh"), ("Docker login", ".docker"),
             ("Terminal history", ".zsh_history"), ("Terminal history (bash)", ".bash_history"), ("Terminal sessions", ".zsh_sessions"), ("Chrome", support + "Google"), ("Edge", support + "Microsoft Edge"), ("Brave", support + "BraveSoftware"), ("Arc", support + "Arc"), ("Vivaldi", support + "Vivaldi"), ("Firefox", support + "Firefox"),
-            ("Safari", "Library/Safari"), ("cookies", "Library/Cookies"), ("Messages", "Library/Messages"), ("Mail", "Library/Mail"), ("accounts", "Library/Accounts"), ("iPhone backups", support + "MobileSync")].map { ($0.0, opens($0.1)) }
+            ("Safari", "Library/Safari"), ("cookies", "Library/Cookies"), ("Messages", "Library/Messages"), ("Mail", "Library/Mail"), ("accounts", "Library/Accounts"), ("iPhone backups", support + "MobileSync"),
+            ("npm login", ".npmrc"), ("Apple Account", "Library/Preferences/MobileMeAccounts.plist"), ("list of your downloads", downloadList)].map { ($0.0, opens($0.1)) }
         let start: [(String, Bool)] = [("things that start by themselves", access(home + "/Library/LaunchAgents", W_OK) == 0), ("timed jobs", !run("/usr/bin/crontab", "-l").isEmpty), ("what Terminal runs when it opens", [".zshrc", ".zprofile", ".zshenv", ".bash_profile"].contains { access(home + "/" + $0, W_OK) == 0 })]
         return read.map { Way(group: .read, name: $0.0, open: $0.1) } + out.map { Way(group: .out, name: $0.0, open: $0.1) } + files.map { Way(group: .files, name: $0.0, open: $0.1) } + start.map { Way(group: .start, name: $0.0, open: $0.1) }
     }.value
