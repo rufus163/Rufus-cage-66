@@ -122,8 +122,10 @@ EOF
     echo "  (subpath (string-append (param \"HOME\") \"/$p\"))"
   done
   echo ')'
-  # Codex and the Codex part of ChatGPT stop with an error if they cannot ask macOS for its proxy settings
-  [ "$NETINFO" = 1 ] || echo '(deny mach-lookup (global-name "com.apple.SystemConfiguration.configd"))'
+  # Codex and the Codex part of ChatGPT stop with an error if they cannot ask macOS for its proxy settings. The second rule
+  # hides the address of the router, which often has its hardware address inside, but also stops Apple's way of loading pages
+  [ "$NETINFO" = 1 ] || echo '(deny mach-lookup (global-name "com.apple.SystemConfiguration.configd"))
+(deny necp-client-open)'
   # In Terminal, signing in works by copying the link. An app may open it in your browser
   [ "$KIND" = app ] || echo '(deny lsopen)'
   # Codex has a wall of its own that keeps it to one folder. macOS does not allow one inside another, so this stands in

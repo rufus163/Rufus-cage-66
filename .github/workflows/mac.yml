@@ -39,19 +39,6 @@ jobs:
           zsh claude-check/uninstall.sh; ls -d "/Applications/Claude Check.app" "/Volumes/Claude Check" ~/Library/*/local.claudecheck* 2>/dev/null && exit 1; ls -d /Applications/Claude.app
       - name: The disk image itself, for downloading
         run: cd /tmp/out && shasum -a 256 *.dmg && base64 -i "Claude Check.dmg" | tr -d '\n' | fold -w 8000 | sed 's/^/DMGPART /'
-  lab:
-    if: inputs.only == 'lab'
-    strategy: { fail-fast: false, matrix: { os: [ xcode-27, macos-26 ] } }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 6
-    steps:
-      - uses: actions/checkout@v5
-      - run: (HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet --cask claude > /tmp/claude.log 2>&1; xattr -dr com.apple.quarantine /Applications/Claude.app; touch /tmp/claude.done) &
-      - run: |
-          en=$(route -n get default | awk '/interface:/{print $2}'); sudo ifconfig $en inet6 2001:db8:77:88::1234 prefixlen 64 alias; sudo route -n add -inet6 default fe80::a2b3:c4ff:fed5:e6f7%$en; mkdir -p ~/Library/Logs ~/.config/onlyvpn; echo 1082 > ~/.config/onlyvpn/port
-          (python3 claude-guard/test/proxy.py 1082 /tmp/hosts &) ; sleep 1; curl -s --noproxy '' -x http://127.0.0.1:1082 https://claude.ai/cdn-cgi/trace | sed -n 's/^ip=//p' > ~/.config/onlyvpn/addresses
-          mkdir -p "/Applications/Claude Check.app/Contents/MacOS"; printf '#!/bin/sh\n' > "/Applications/Claude Check.app/Contents/MacOS/ClaudeCheck"; chmod +x "/Applications/Claude Check.app/Contents/MacOS/ClaudeCheck"; defaults write "/Applications/Claude Check.app/Contents/Info" CFBundleExecutable ClaudeCheck
-          sed -i '' 's/check claude >/check claudecheck >/' claude-guard/test/lab.sh; bash claude-guard/test/lab.sh
   claude-guard:
     if: inputs.only == 'claude-guard'
     strategy: { fail-fast: false, matrix: { os: [ xcode-27, macos-26 ] } }
@@ -75,7 +62,7 @@ jobs:
         run: |
           cp onlyvpn.sh /tmp/g.sh; bash /tmp/g.sh check claudecheck; echo "check ended with $?"
           sed -i '' 's/-ge 15 ]/-ge 0 ]/' /tmp/g.sh; bash /tmp/g.sh claudecheck --ways > /dev/null; cp ~/Library/Logs/onlyvpn.log /tmp/after; cat /tmp/after; bash /tmp/g.sh claudecheck --text --full > /dev/null; cat ~/Library/Logs/onlyvpn.log | tee /tmp/report
-          echo "--- never seen to work, so not proven:"; grep '^closed' /tmp/before || true; echo "--- gaps:"; grep '^OPEN' /tmp/after && exit 1; grep -c '^closed' /tmp/after; ! grep -E '2001:db8:77|192\.168\.[0-9]+\.([2-9]|[1-9][0-9])' /tmp/report
+          echo "--- never seen to work, so not proven:"; grep '^closed' /tmp/before || true; echo "--- gaps:"; grep '^OPEN' /tmp/after && exit 1; grep -c '^closed' /tmp/after; ! grep -E '2001:db8:77|192\.168\.|fe80:|a2b3:c4ff' /tmp/report
       - name: The Claude app behind the wall
         if: success() || failure()
         run: |

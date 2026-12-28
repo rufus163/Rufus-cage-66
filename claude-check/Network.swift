@@ -74,11 +74,15 @@ func within<T>(_ seconds: Double, _ start: @escaping (Once<T>) -> Void) async ->
 }
 /// How a website sees this Mac, by the way an ordinary app goes
 func seen(by site: String, path: String = "/cdn-cgi/trace") async -> Seen? {
-    let settings = URLSessionConfiguration.ephemeral
-    if let port = wallHere?.port { settings.connectionProxyDictionary = ["HTTPSEnable": 1, "HTTPSProxy": "127.0.0.1", "HTTPSPort": port] }      // as Claude is told to
-     settings.timeoutIntervalForRequest = 9; settings.timeoutIntervalForResource = 9
-    guard let url = URL(string: "https://\(site)\(path)"), let (data, _) = try? await URLSession(configuration: settings).data(from: url) else { return nil }
-    let text = String(decoding: data, as: UTF8.self); guard let ip = field("ip", of: text) ?? firstAddress(in: text) else { return nil }
+    let text: String
+    if let port = wallHere?.port {      // as Claude is told to. Apple's own functions do not work here: they would tell the address of the router too
+        text = await withCheckedContinuation { done in DispatchQueue.global().async { done.resume(returning: run("/usr/bin/curl", "-s", "-m", "4", "--noproxy", "", "-x", "http://127.0.0.1:\(port)", "https://\(site)\(path)")) } }
+    } else {
+        let settings = URLSessionConfiguration.ephemeral; settings.timeoutIntervalForRequest = 9; settings.timeoutIntervalForResource = 9
+        guard let url = URL(string: "https://\(site)\(path)"), let (data, _) = try? await URLSession(configuration: settings).data(from: url) else { return nil }
+        text = String(decoding: data, as: UTF8.self)
+    }
+    guard let ip = field("ip", of: text) ?? firstAddress(in: text) else { return nil }
     return Seen(site: site, address: ip, country: field("loc", of: text) ?? "")
 }
 /// The Wi-Fi or Ethernet card that is in use, under any VPN
@@ -89,7 +93,7 @@ func realCard() async -> NWInterface? {
         monitor.start(queue: DispatchQueue(label: "path"))
     }
 }
-/// The addresses of the router, which Apple's network functions tell every app. The wall cannot keep them back
+/// The addresses of the router, which Apple's network functions tell every app
 func routerAddresses() -> [String] {
     let path = NWPathMonitor(); path.start(queue: DispatchQueue(label: "gateways")); usleep(300_000); defer { path.cancel() }
     return unique(path.currentPath.gateways.compactMap {
