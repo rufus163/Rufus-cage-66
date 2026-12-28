@@ -43,7 +43,13 @@ foreach ($n in 'WlanSvc', 'lfsvc') { try { Set-Service $n -StartupType Manual; S
 foreach ($x in @(@('HKLM:\SYSTEM\CurrentControlSet\Services\lfsvc\Service\Configuration', 'Status'), @('HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Sensor\Overrides\{BFA794E4-F964-4FDB-90F6-51056BFE4B44}', 'SensorPermissionState'))) { if (-not (Test-Path $x[0])) { New-Item -Force $x[0] | Out-Null }; Set-ItemProperty $x[0] $x[1] 1 -Type DWord }
 foreach ($k in 'HKLM:', 'HKCU:') { $p = "$k\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\location"; New-Item -Force "$p\NonPackaged" | Out-Null; Set-ItemProperty $p Value Allow; Set-ItemProperty "$p\NonPackaged" Value Allow }
 Restart-Service lfsvc -ErrorAction SilentlyContinue
-if ($Option -eq 'why') { ssh-keygen -q -t ed25519 -N '""' -f "$h\.ssh\cgkey"; Get-Service Dnscache | Format-Table Status | Out-Host;  C:\cg\Proof.exe why $set; "PICTURE why.jpg " + [Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\cg\sheet.jpg")); exit 0 }
+if ($Option -eq 'why') {
+    ssh-keygen -q -t ed25519 -N '""' -f "$h\.ssh\cgkey"; . "$here\microphone.ps1"
+    $env:CG_CDB = "C:\Program Files (x86)\Windows Kits\10\Debuggers\$(if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' })\cdb.exe"; "debugger: $(Test-Path $env:CG_CDB)"
+    C:\cg\Proof.exe why $set; if (Test-Path C:\cg\sheet.jpg) { "PICTURE why.jpg " + [Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\cg\sheet.jpg")) }
+    $env:_NT_SYMBOL_PATH = 'srv*C:\sym*https://msdl.microsoft.com/download/symbols'; Get-ChildItem C:\cg\d*.dmp | Select-Object -First 7 | ForEach-Object { "== $($_.Name)"; $t = (& $env:CG_CDB -z $_.FullName -c '~*kc 70; q' 2>&1 | Out-String) -split '(?m)(?=^\s*[.#]?\s*\d+\s+Id: )'; $t | Where-Object { $_ -match 'comdlg32|shell32!|windows_storage!|ExplorerFrame!' } | Select-Object -First 5 | ForEach-Object { $_ -split "`r?`n" | ForEach-Object { "   $_" } } }
+    exit 0
+}
 pktmon start --capture --pkt-size 256 --file-name C:\cg\x.etl --file-size 256 | Out-Null
 $t = [Diagnostics.Stopwatch]::StartNew(); C:\cg\Proof.exe $Option $set; "code $LASTEXITCODE, $([int]$t.Elapsed.TotalSeconds) s"
 Start-Sleep 3; pktmon stop | Out-Null; pktmon etl2pcap C:\cg\x.etl --out C:\cg\x.pcapng | Out-Null

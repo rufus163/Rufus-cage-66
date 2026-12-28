@@ -1,14 +1,7 @@
 # What a person does with Claude, tried with a page in a browser behind the wall: choosing a file, dragging one in from Explorer, copying one, the microphone. Part of test.ps1
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes; Add-Type -AssemblyName System.Windows.Forms
 $pol = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; New-Item -Force "$pol\AudioCaptureAllowedUrls" | Out-Null; Set-ItemProperty "$pol\AudioCaptureAllowedUrls" 1 'http://localhost:8766'; Set-ItemProperty "$pol\AudioCaptureAllowedUrls" 2 'http://127.0.0.1:8766'; Set-ItemProperty $pol HideFirstRunExperience 1
-foreach ($k in 'HKLM:', 'HKCU:') { foreach ($f in 'microphone', 'microphone\NonPackaged') { $p = "$k\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\$f"; "   $k $f was $((Get-ItemProperty $p -ErrorAction SilentlyContinue).Value)"; if (-not (Test-Path $p)) { New-Item -Force $p | Out-Null }; Set-ItemProperty $p Value Allow } }
-'---- a microphone for this test PC, as it has none'; try {
-    Set-Service Audiosrv -StartupType Automatic; Set-Service AudioEndpointBuilder -StartupType Automatic; Start-Service AudioEndpointBuilder, Audiosrv; Quiet { choco install vb-cable -y --no-progress } | Select-Object -Last 1
-    # its driver only goes in without a question if the maker is trusted on this test PC
-    $f = Get-ChildItem C:\ProgramData\chocolatey\lib\vb-cable, $env:TEMP -Recurse -Include 'vbaudio_cable*.cat', 'VBCABLE_Setup*.exe' -ErrorAction SilentlyContinue; "   files: $($f.Count)"; $f | ForEach-Object { (Get-AuthenticodeSignature $_.FullName).SignerCertificate } | Where-Object { $_ } | Sort-Object Thumbprint -Unique | ForEach-Object { "   trusted: $($_.Subject)"; $s = New-Object Security.Cryptography.X509Certificates.X509Store 'TrustedPublisher', 'LocalMachine'; $s.Open('ReadWrite'); $s.Add($_); $s.Close() }
-    $set = $f | Where-Object Name -eq 'VBCABLE_Setup_x64.exe' | Select-Object -First 1; if ($set) { $p = Start-Process $set.FullName -ArgumentList '-i', '-h' -WorkingDirectory $set.DirectoryName -PassThru; $null = $p.WaitForExit(40000); "   setup: $($p.HasExited) $($p.ExitCode)" }
-    Restart-Service AudioEndpointBuilder -Force; Start-Service Audiosrv; Start-Sleep 4; Get-CimInstance Win32_SoundDevice | ForEach-Object { "   $($_.Name) $($_.Status)" }; Get-PnpDevice -Class AudioEndpoint -ErrorAction SilentlyContinue | ForEach-Object { "   $($_.FriendlyName) $($_.Status)" }
-} catch { "   none: $_" }
+. "$here\proof\microphone.ps1"
 function Title { (Get-Process msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -match 'waiting|microphone|localhost' } | Select-Object -First 1) }
 for ($i = 0; $i -lt 50 -and -not (Title); $i++) { Start-Sleep 1 }; $e = Title; "the page is there after $i s: $($e.MainWindowTitle)"; Expect 'a page in a browser behind the wall' ([bool]$e); if ($e) {
     $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $wide = [Math]::Min(1100, $b.Width - 620); $left = $b.Width - $wide; if ($c) { [W.U]::ShowWindow($c.MainWindowHandle, 6) | Out-Null }

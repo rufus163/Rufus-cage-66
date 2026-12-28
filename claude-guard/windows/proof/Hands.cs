@@ -86,6 +86,33 @@ static class Hands {
         foreach (string k in new[] { "cgone", "cgtwo", "https", "http", "ftp" }) Console.WriteLine(k + ": " + Started(k + "://example.org/", 0, null) + "; kind: " + ask(k, 20) + ", command: " + ask(k, 1) + ", taken over by: " + ask(k, 18));
         Thread.Sleep(3000); Console.WriteLine("Edge: " + Process.GetProcessesByName("msedge").Length + ", asks what to open it with: " + Process.GetProcessesByName("OpenWith").Length); Thread.Sleep(60000); return 0;
     }
+    // ---------- sound: how many loudspeakers and microphones there are, and whether a microphone can be listened to ----------
+    [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class Sounds { }
+    [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ISounds { [PreserveSig] int All(int kind, int state, out ISoundList l); [PreserveSig] int First(int kind, int role, out ISound s); }
+    [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ISoundList { [PreserveSig] int Count(out int n); [PreserveSig] int Get(int i, out ISound s); }
+    [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ISound { [PreserveSig] int Open(ref Guid what, int how, IntPtr with, [MarshalAs(UnmanagedType.IUnknown)] out object o); }
+    [ComImport, Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IStream_ { [PreserveSig] int Begin(int share, int flags, long time, long period, IntPtr format, IntPtr session); [PreserveSig] int Size(out int n); [PreserveSig] int Late(out long n); [PreserveSig] int Waiting(out int n); [PreserveSig] int Can(int share, IntPtr format, out IntPtr near); [PreserveSig] int Format(out IntPtr f); [PreserveSig] int Period(out long a, out long b); [PreserveSig] int Start(); [PreserveSig] int Stop(); }
+    public static IEnumerable<Way> Sound() {
+        foreach (int k in new[] { 0, 1 }) { int kind = k; yield return new Way { Name = kind == 0 ? "loudspeakers" : "microphones", Patience = 40, Do = () => {
+            var s = new StringBuilder(); var all = (ISounds)new Sounds(); ISoundList l; int rc = all.All(kind, 1, out l), n = 0; if (rc == 0) l.Count(out n); s.Append("list " + rc.ToString("x") + ", " + n + " there"); ISound one; rc = all.First(kind, 0, out one); s.Append("; first " + rc.ToString("x")); if (rc != 0) return "(refused) " + s;
+            object o; var id = typeof(IStream_).GUID; rc = one.Open(ref id, 23, IntPtr.Zero, out o); s.Append("; opened " + rc.ToString("x")); if (rc != 0) return "(refused) " + s; var c = (IStream_)o; IntPtr f; rc = c.Format(out f); s.Append("; format " + rc.ToString("x")); rc = c.Begin(0, 0, 10000000, 0, f, IntPtr.Zero); s.Append("; begun " + rc.ToString("x")); if (rc != 0) return "(refused) " + s; rc = c.Start(); Thread.Sleep(600); int w; c.Waiting(out w); s.Append("; started " + rc.ToString("x") + ", " + w + " sounds waiting"); c.Stop(); return (rc == 0 ? "WORKS " : "(refused) ") + s; } }; }
+    }
+    // ---------- how long the dialog for a file takes, until its line for the name is there ----------
+    delegate bool Each(IntPtr w, IntPtr x);
+    [DllImport("user32.dll")] static extern bool EnumWindows(Each f, IntPtr x);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr w, Each f, IntPtr x);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr w);
+    [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr w, out int id);
+    public static IEnumerable<Way> Choose() {
+        foreach (string s in new[] { "first", "second" }) { yield return new Way { Name = "the dialog for a file, the " + s + " time", Patience = 80, Do = () => {
+            var clock = Stopwatch.StartNew(); int me = Process.GetCurrentProcess().Id; var t = new Thread(() => { using (var d = new OpenFileDialog { Title = "Choosing a file" }) d.ShowDialog(); }); t.SetApartmentState(ApartmentState.STA); t.IsBackground = true; t.Start(); long frame = 0;
+            while (clock.ElapsedMilliseconds < 70000) {
+                IntPtr top = IntPtr.Zero; EnumWindows((w, x) => { int by; GetWindowThreadProcessId(w, out by); if (by == me && Class(w) == "#32770") top = w; return top == IntPtr.Zero; }, IntPtr.Zero);
+                if (top != IntPtr.Zero) { if (frame == 0) frame = clock.ElapsedMilliseconds; bool line = false; EnumChildWindows(top, (w, x) => { if (Class(w) == "Edit" && IsWindowVisible(w)) line = true; return !line; }, IntPtr.Zero); if (line && IsWindowVisible(top)) { string r = "WORKS frame after " + frame + " ms, ready after " + clock.ElapsedMilliseconds + " ms"; Thread.Sleep(1500); PostMessage(top, 0x10, IntPtr.Zero, IntPtr.Zero); t.Join(5000); return r; } }
+                Thread.Sleep(50);
+            }
+            return "(refused) not ready in 70 s, frame after " + frame + " ms"; } }; }
+    }
     /// The name localhost, asked in every usual way, and a server under it
     public static IEnumerable<Way> Local() {
         Func<string, Func<string>, Way> w = (n, f) => new Way { Name = n, Patience = 30, Do = f };
