@@ -21,8 +21,10 @@ static class Desktop {
     /// How Windows' own windows look: shared memory that belongs to you. Without it Claude's dialogs look as they did in the year 2000. Returns how many
     public static int Theme(int session, SecurityIdentifier sid, bool on) {
         int n = 0; foreach (string f in new[] { @"\Sessions\" + session + @"\Windows", @"\Windows" }) foreach (var o in Win.Objects(f)) if (o.Value == "Section" && o.Key.StartsWith("Theme")) using (var h = Win.Section(f + "\\" + o.Key)) { var was = h == null ? null : Win.Security(h); var b = was == null ? null : Win.Allow(was, sid, on ? 0x20005 : 0); if (b != null && Win.Security(h, b)) n++; }
-        return n;
+        Counters(session, sid, on); return n;
     }
+    /// A few numbers by which Windows' windows notice that a setting of theirs has changed. Without them Windows' dialog for choosing a file reads those settings again for every single file in it, and hangs for seconds
+    public static bool Counters(int session, SecurityIdentifier sid, bool on) { using (var h = Win.Section(@"\Sessions\" + session + @"\BaseNamedObjects\windows_shell_global_counters")) { var was = h == null ? null : Win.Security(h); var b = was == null ? null : Win.Allow(was, sid, on ? 0x20007 : 0); return was != null && (b == null || Win.Security(h, b)); } }
     /// With `less`: without what is needed to photograph the screen (0x200) or follow keys (8, 10 and 20 of the desktop). A program gets a keyboard shortcut only with 0x10 of the screen
     public static void Open(SecurityIdentifier sid, bool less) { Open(sid, less ? 0x2017F : 0xF037F, less ? 0x200C7 : 0xF01FF); }
     /// The same, and it may see the screen: Windows draws its own dialogs, for choosing a file, black in programs that may not

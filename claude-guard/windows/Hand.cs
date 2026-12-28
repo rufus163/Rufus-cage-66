@@ -74,14 +74,15 @@ static class Hand {
     /// Files that you drag onto a window of Claude's: Windows does not hand them to a program of another account, but it does let you paste them. So a pane that cannot be seen
     /// lies over that window while you drag something over it, takes what you drop, and pastes it there
     sealed class Catcher : IDisposable {
-        readonly Hook hook; readonly IntPtr h; readonly System.Windows.Forms.Timer clock = new System.Windows.Forms.Timer { Interval = 40 }; readonly Pane pane = new Pane(); readonly Dictionary<int, KeyValuePair<long, bool>> known = new Dictionary<int, KeyValuePair<long, bool>>(); long since, up; IntPtr over;
+        readonly Hook hook; readonly IntPtr h; readonly System.Windows.Forms.Timer clock = new System.Windows.Forms.Timer { Interval = 40 }; readonly Pane pane = new Pane(); readonly Dictionary<int, KeyValuePair<long, bool>> known = new Dictionary<int, KeyValuePair<long, bool>>(); long since, up; IntPtr over; int source;
         // Windows says when a program takes the mouse for itself, which dragging begins with. Only from then on is anything looked at, until the button is let go
-        public Catcher() { hook = (a, b, c, d, e, f, g) => { if (Down && !clock.Enabled) { since = up = 0; clock.Start(); } }; h = SetWinEventHook(8, 8, IntPtr.Zero, hook, 0, 0, 2); clock.Tick += (s, e) => Look(); IntPtr made = pane.Handle; }
+        public Catcher() { hook = (a, b, c, d, e, f, g) => { if (!Down || clock.Enabled && up == 0) return; since = up = 0; GetWindowThreadProcessId(c, out source); clock.Start(); }; h = SetWinEventHook(8, 8, IntPtr.Zero, hook, 0, 0, 2); clock.Tick += (s, e) => Look(); IntPtr made = pane.Handle; }
         static bool Down { get { return (GetAsyncKeyState(1) & 0x8000) != 0 || (GetAsyncKeyState(2) & 0x8000) != 0; } }
         static long Now { get { return Stopwatch.GetTimestamp() * 1000 / Stopwatch.Frequency; } }
         void Look() {
             if (!Down) { if (up == 0) up = Now; if (Now - up > 600) { Away(); clock.Stop(); seen = false; } return; } up = 0; if (since == 0) since = Now;
-            IntPtr image = FindWindow("SysDragImage", null); if (image == IntPtr.Zero || !IsWindowVisible(image)) { if (over == IntPtr.Zero && Now - since > 60000) clock.Stop(); return; } int from; GetWindowThreadProcessId(image, out from); if (Inside(from)) return; See("something is dragged");
+            IntPtr image = FindWindow("SysDragImage", null); if (image == IntPtr.Zero || !IsWindowVisible(image)) { if (over == IntPtr.Zero && Now - since > 60000) clock.Stop(); return; } // what comes from Claude's own windows is left alone. The picture itself does not tell: once it is over a window of Claude's, it is drawn by Claude
+            if (source == 0) GetWindowThreadProcessId(image, out source); if (Inside(source)) return; See("something is dragged");
             Spot m; GetCursorPos(out m); if (over != IntPtr.Zero) { Box r; if (IsWindow(over) && GetWindowRect(over, out r) && m.x >= r.left && m.x < r.right && m.y >= r.top && m.y < r.bottom) return; Away(); }
             IntPtr w = GetAncestor(WindowFromPoint(m), 2); int id; if (w == IntPtr.Zero || w == pane.Handle) return; GetWindowThreadProcessId(w, out id); bool is_ = Inside(id); if (w != last) { last = w; var kind = new StringBuilder(100); GetClassName(w, kind, 100); Note("over " + kind + (is_ ? ", Claude's" : ", not Claude's")); } if (!is_) return; over = w; Box at; GetWindowRect(w, out at); pane.Over = w; SetWindowPos(pane.Handle, (IntPtr)(-1), at.left, at.top, at.right - at.left, at.bottom - at.top, 0x50);
         }

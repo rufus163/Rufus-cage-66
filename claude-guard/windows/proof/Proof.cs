@@ -118,11 +118,12 @@ static class Proof {
                 foreach (string l in File_(file).Split('\n')) if (l.Trim() != "") Console.WriteLine("     " + (l.Length > 1500 ? l.Substring(0, 1500) : l).Trim()); } } finally { if (doors != 0) d.Shut(false); }
         };
         foreach (string x in new[] { "_CLUSTER_NETWORK_NAME_", "_CLUSTER_NETWORK_HOSTNAME_", "_CLUSTER_NETWORK_FQDN_", "COMPUTERNAME", "USERDOMAIN", "USERDOMAIN_ROAMINGPROFILE" }) v[x] = "PC"; v.Remove("LOGONSERVER"); Desktop.See(sid);
-        // with the trust of an ordinary program first, and then with less
-        using (var even = Win.Less(t)) using (var pass = Win.Fewer(t)) using (var app = Win.Less(t, Doors.Groups)) using (var hears = Win.Less(t, Doors.Groups.Where(g => g != Doors.Here).ToArray())) {
-            one("only another account", t, 0, false); one("fewer rights over files", pass, 0, false); one("fewer rights over files and folders", even, 0, false); foreach (var x in new[] { even, app, hears }) Win.Policy(x, 0);
-            one("and a network of its own", even, 0, true); one("and the registry closed", even, 1, true); one("and helpers closed", even, 3, true); one("and services closed", even, 19, true); one("and devices closed", even, 31, true); one("everything, and fewer groups", app, 31, true);
-            Win.Trust(app, 8000); Win.Mark(home, false, 8000); Win.Mark(@"USERS\" + sid.Value, true, 8000); Win.Mark(@"USERS\" + sid.Value + "_Classes", true, 8000); one("everything, with less trust", app, 31, true); one("less trust, and only the registry closed", app, 1, true); one("less trust, and nothing closed", app, 0, true);
+        // what of your sign-in's shared memory this account may not open, and whether the dialogs get faster with it
+        string names = @"\Sessions\" + session + @"\BaseNamedObjects"; Func<List<string>> shut = () => Win.Objects(names).Where(o => o.Value == "Section").Select(o => o.Key).Where(o => { using (var who = new WindowsIdentity(t.DangerousGetHandle())) using (who.Impersonate()) using (var h = Win.Section(names + "\\" + o, 4)) return h == null; }).ToList();
+        Action<string> say = when => { foreach (string o in shut()) using (var h = Win.Section(names + "\\" + o)) { var sd = h == null ? null : Win.Security(h); Console.WriteLine("     " + when + ", closed to it: " + o + " " + (sd == null ? "?" : new RawSecurityDescriptor(sd, 0).GetSddlForm(AccessControlSections.Access))); } };
+        using (var app = Win.Less(t, Doors.Groups)) {
+            Win.Policy(app, 0); Win.Trust(app, 8000); Win.Mark(home, false, 8000); Win.Mark(@"USERS\" + sid.Value, true, 8000); Win.Mark(@"USERS\" + sid.Value + "_Classes", true, 8000); Action both = () => { one("only another account", t, 0, false); one("everything, with less trust", app, 31, true); };
+            both(); say("at first"); Console.WriteLine("---- with the counters: " + Desktop.Counters(session, sid, true)); both(); int more = 0; foreach (string o in shut()) using (var h = Win.Section(names + "\\" + o)) { var was = h == null ? null : Win.Security(h); var b = was == null ? null : Win.Allow(was, sid, 0x20007); if (b != null && Win.Security(h, b)) more++; } Console.WriteLine("---- and " + more + " others"); both(); say("in the end");
         } Desktop.Close(sid); return 0;
     }
     /// Folder windows, and whose they are

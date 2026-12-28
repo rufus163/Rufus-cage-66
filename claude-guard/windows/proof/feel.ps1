@@ -20,6 +20,6 @@ public static class C { [DllImport("ole32.dll")] static extern int CoCreateInsta
     Said 'WMI' { (Get-WmiObject Win32_OperatingSystem -ErrorAction Stop).Caption }; Said 'WMI starts a program' { ([wmiclass]'Win32_Process').Create('cmd /c exit').ReturnValue }; Said 'planned tasks' { $s = New-Object -ComObject Schedule.Service; $s.Connect(); $s.Connected }; Said 'downloads' { Import-Module BitsTransfer; @(Get-BitsTransfer -ErrorAction Stop).Count }; Said 'your Explorer' { @((New-Object -ComObject Shell.Application).Windows()).Count }
 }
 if ($What -eq 'dialog') {
-    . "$PSScriptRoot\dialog.ps1"; Add-Type -AssemblyName System.Windows.Forms; $all = foreach ($i in 1..5) { $o = New-Object Windows.Forms.OpenFileDialog; $o.InitialDirectory = 'C:\cg'; $t = [Dlg]::Later('powershell', 15000); $from = Now; $o.ShowDialog() | Out-Null; $t.Join(); $g = [Dlg]::Got; if ($g[1]) { "$($g[0] - $from)/$($g[1] - $from)" } else { 'none' }; Start-Sleep -Milliseconds 700 }
+    . "$PSScriptRoot\dialog.ps1"; Add-Type -AssemblyName System.Windows.Forms; $all = foreach ($i in 1..5) { $o = New-Object Windows.Forms.OpenFileDialog; $o.InitialDirectory = 'C:\cg\many'; $t = [Dlg]::Later('powershell', 15000); $from = Now; $o.ShowDialog() | Out-Null; $t.Join(); $g = [Dlg]::Got; if ($g[1]) { "$($g[0] - $from)/$($g[1] - $from)" } else { 'none' }; Start-Sleep -Milliseconds 700 }
     "DIALOG, ms until it is there / answers, five times: $($all -join '  ')"
 }
