@@ -86,7 +86,8 @@ jobs:
       - run: bash claude-guard/test/switches.sh
   claude-features:
     if: inputs.only == 'claude-guard' || inputs.only == 'claude-features'
-    runs-on: xcode-27
+    strategy: { fail-fast: false, matrix: { os: "${{ fromJSON(inputs.only == 'claude-features' && '[\"xcode-27\", \"macos-26\"]' || '[\"xcode-27\"]') }}" } }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 24
     steps:
       - uses: actions/checkout@v5
