@@ -37,7 +37,7 @@ Claude Guard also warns you, and changes nothing, when your VPN is suddenly in a
 | Switch | At first | What it means |
 |---|---|---|
 | **Keys, logins and history** | open | SSH keys, logins kept in files, and the history of your browsers and terminal. These can hold passwords, and traces of your real address or router. SSH keys are given to Claude as copies: with one more reader, Windows' own ssh would refuse yours |
-| **Pictures of your screen** | open | Windows gives this together with its own dialogs, such as the one for choosing a file |
+| **Your screen** | open | Windows' own dialogs in Claude, such as the one for choosing a file, and the terminal's window are only drawn while the Claude app and that window may see the screen. Programs that Claude or Claude Code starts may not in any case |
 | **The name localhost for every program** | closed | Node, Python and curl know it anyway. For other programs a setting of Windows has to be open that also holds your name server, which is often your router's address |
 
 Your own settings stay as they are, IPv6 stays on, and other apps and your router are not affected.
@@ -86,7 +86,8 @@ Not found in there: real addresses, the router, Wi-Fi, location, serial numbers,
 ## What does not work in there
 
 - **Cowork**, which needs a virtual machine and a service of its own.
-- Network folders, and folders on drives without permissions (FAT, exFAT).
+- Network folders, such as those of a NAS: Windows would fetch them past the VPN.
+- The "real path" of a file, for programs that insist on asking Windows for it in one step (cargo and uv, for example). Windows ties that to the same right that opens network folders. Node and Python find it out in another way.
 - Your browser: links and the sign-in open in an Edge of Claude's own account, behind the same wall. There, one part of Edge's own protection is switched off (the extra container around each page), because pages stay blank with it in any second account. The rest of Edge's protection stays on, and your own Edge is not changed.
 - The keyboard shortcut that opens Claude from anywhere. Windows does not give one to a program of another account.
 - The passwords that your browser or Windows keeps for you, and files that are only in OneDrive's cloud (not tried).
@@ -116,8 +117,10 @@ The numbers of 28 December 2026, on Windows Server 2025. How many ways told the 
 | Separate account | 26 | 15 | 14 | 3 | 31 |
 | Account and filter rules | 25 | 15 | 14 | 3 | 9 |
 | Account and empty network | 8 | 4 | 4 | 3 | 3 |
-| **Claude Guard**, also on Windows 11 | **0** | **0** | **0** | **0** | **0** |
+| **Claude Guard**, also on Windows 11, with the switch for keys, logins and history closed | **0** | **0** | **0** | **0** | **0** |
 
-Some ways did not work without protection on these machines either, so there they prove nothing: Wi-Fi details, location, the list of networks, WSL (no Linux installed), Delivery Optimization, web folders, a program started by Explorer or as a service, a virtual machine's socket, and listening for announcements at home.
+Location: without protection Windows told the approximate place, behind the wall it refused. A search through every setting in the registry (about 600,000 keys) and the readable files outside of the user's folder found no address and no router either.
+
+Some ways did not work without protection on these machines either, so there they prove nothing: Wi-Fi details (no Wi-Fi card), the list of networks, WSL (no Linux installed), Delivery Optimization, web folders, a program started by Explorer or as a service, a virtual machine's socket, and listening for announcements at home.
 
 Not made by Anthropic.
