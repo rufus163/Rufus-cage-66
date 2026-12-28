@@ -31,7 +31,7 @@ class Service : ServiceBase {
         Prepare(); asked = Now; gate = new Gate(s => port == 0 ? null : Vpn.SeeAll(new[] { s }, port, 7).FirstOrDefault(), IsReal, a => Kept.List("confirmed").Any(c => Gate.Same(c, a)), () => Now); gate.Changed += Passes;
         NetworkChange.NetworkAddressChanged += (s, e) => { gate.Doubt(); Task.Run(() => { Known(); }); }; Talk.Listen(() => Account.Sid(Wall.Name), Answer); new Thread(Watch) { IsBackground = true }.Start(); Say("started, " + Program.Version);
     }
-    protected override void OnStop() { over = true; Say("ending"); lock (one) { End(); Say("taking the wall down"); if (wall != null) { try { wall.Dispose(); } catch (Exception e) { Say("" + e); } wall = null; } } Say("ended"); }
+    protected override void OnStop() { over = true; Say("ending"); lock (one) { End(); Say("taking the wall down"); if (wall != null) { wall.Step = Say; try { wall.Dispose(); } catch (Exception e) { Say("" + e); } wall = null; } } Say("ended"); }
     protected override void OnShutdown() { OnStop(); }
     /// The folder for what only the service may read
     static void Prepare() { var d = Directory.CreateDirectory(Program.Data); var acl = new DirectorySecurity(); acl.SetAccessRuleProtection(true, false); foreach (string s in new[] { "S-1-5-18", "S-1-5-32-544" }) acl.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(s), FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow)); d.SetAccessControl(acl); }
@@ -137,7 +137,7 @@ class Service : ServiceBase {
         }
     }
     readonly List<SafeFileHandle> second = new List<SafeFileHandle>();
-    void End() { if (job != null) { if (frozen) Win.Freeze(job, false); Win.TerminateJobObject(job, 0); job.Dispose(); job = null; Say("Claude ended"); } foreach (var j in second) { Win.TerminateJobObject(j, 0); j.Dispose(); } second.Clear(); frozen = state.Running = false; }
+    void End() { if (job != null) { if (frozen) Win.Freeze(job, false); Win.TerminateJobObject(job, 0); int left = Win.Emptied(job, 15000); job.Dispose(); job = null; Say("Claude ended" + (left == 0 ? "" : ", still ending: " + left)); } foreach (var j in second) { Win.TerminateJobObject(j, 0); Win.Emptied(j, 5000); j.Dispose(); } second.Clear(); frozen = state.Running = false; }
     /// The gate opened or shut
     void Passes(Why now) {
         Say("gate: " + now); var w = wall; if (w == null) return; if (now != Why.Open) w.Passage.Cut(); lock (one) { now = gate.State; if (job == null) return; bool ice = now == Why.New || now == Why.Real; if (ice == frozen) return; Win.Freeze(job, ice); foreach (var j in second) Win.Freeze(j, ice); frozen = ice; }

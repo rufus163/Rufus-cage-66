@@ -78,8 +78,11 @@ class Wall : IDisposable {
     static string Boot { get { using (var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters")) return "" + (k == null ? null : k.GetValue("BootId")); } }
     static void Left() { var was = (Kept.Text("network") ?? "").Split('@'); int old; if (was.Length == 2 && was[1] == Boot && was[1] != "" && int.TryParse(was[0], out old) && old > 1) Network.Remove(old); Kept.Text("network", null); }
 
+    public Action<string> Step = s => { };
     public void Dispose() {
-        if (passage != null) passage.Dispose(); if (network > 1) { Network.Remove(network); Kept.Text("network", null); } if (hive != IntPtr.Zero) Account.Unload(entered, hive); if (token != null) token.Dispose(); if (entered != null) entered.Dispose();
+        if (passage != null) passage.Dispose(); Step("passage closed"); if (hive != IntPtr.Zero) Account.Unload(entered, hive); Step("its settings closed"); if (token != null) token.Dispose(); if (entered != null) entered.Dispose();
+        // last: nothing else has to wait, should Windows take its time
+        if (network > 1) { Network.Remove(network); Kept.Text("network", null); } Step("network of its own removed");
     }
     /// Takes away everything that Windows would otherwise keep. The account's own folder goes with it, and with that Claude's sign-in and chats kept on this PC
     public static void Remove(Action<string> say) {

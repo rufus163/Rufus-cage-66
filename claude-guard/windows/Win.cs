@@ -50,6 +50,11 @@ static class Win {
     // press in them. It can also only write to what is marked with its own number or a lower one.
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetTokenInformation(SafeHandle token, int what, IntPtr value, int size);
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode)] static extern int SetNamedSecurityInfo(string name, int kind, int what, IntPtr owner, IntPtr group, IntPtr dacl, IntPtr sacl);
+    /// The group that stands for this one sign-in: "S-1-5-5-...", or null
+    public static string Logon(SafeHandle token) { var b = Marshal.AllocHGlobal(256); try { int n; if (!GetTokenInformation(token, 28, b, 256, out n) || Marshal.ReadInt32(b) < 1) return null; return new SecurityIdentifier(Marshal.ReadIntPtr(b, 8)).Value; } finally { Marshal.FreeHGlobal(b); } }
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetTokenInformation(SafeHandle t, int what, IntPtr p, int size, out int n);
+    /// Waits until everything in a job is really gone: told to end, a program still needs a moment. Returns how many are left
+    public static int Emptied(SafeHandle job, int time) { for (int t = 0; ; t += 50) { int left = Count(job); if (left <= 0 || t >= time) return left; System.Threading.Thread.Sleep(50); } }
     public static void Trust(SafeHandle token, int level) { IntPtr s = Pointer(new SecurityIdentifier("S-1-16-" + level)), p = Marshal.AllocHGlobal(16); try { Marshal.WriteIntPtr(p, s); Marshal.WriteInt64(p, 8, 0x20); Check(SetTokenInformation(token, 25, p, 16), "how far it is trusted"); } finally { Marshal.FreeHGlobal(s); Marshal.FreeHGlobal(p); } }
     /// A folder, or a part of the registry (USERS\...), that programs of this trust may write to, with everything below it. 0: as others
     public static void Mark(string name, bool registry, int level) {
