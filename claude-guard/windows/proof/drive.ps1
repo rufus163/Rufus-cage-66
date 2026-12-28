@@ -1,11 +1,11 @@
 # Folders on other drives, as a person reaches them in the dialog that the Claude app shows for a folder. Part of test.ps1
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes; Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes; Add-Type -AssemblyName System.Windows.Forms; . "$here\proof\dialog.ps1"
 function Engine { @(Get-Content C:\Users\ClaudeGuard\engine.log -ErrorAction SilentlyContinue) }
 $u = [Windows.Automation.AutomationElement]
 # the dialog, once the engine has asked for it. Nothing but the dialog comes back
 function Dialog($n, $log = { Engine }) {
-    $is = New-Object Windows.Automation.PropertyCondition ($u::ClassNameProperty), '#32770'; $t = [Diagnostics.Stopwatch]::StartNew(); while ($t.Elapsed.TotalSeconds -lt 120) {
-        if ((& $log) -contains "ask folder $n") { foreach ($w in $u::RootElement.FindAll('Children', [Windows.Automation.Condition]::TrueCondition)) {
+    $is = New-Object Windows.Automation.PropertyCondition ($u::ClassNameProperty), '#32770'; $there = $null; $t = [Diagnostics.Stopwatch]::StartNew(); while ($t.Elapsed.TotalSeconds -lt 120) {
+        if ((& $log) -contains "ask folder $n") { if (-not $there) { $there = [Dlg]::Wait(@('electron'), 15000); $at = (& $log) | Where-Object { $_ -match "^asked $n " } | Select-Object -Last 1; $asked = [long]("$at 0 0" -split ' ')[2]; if ($there[1]) { Write-Host "   dialog $n there $($there[0] - $asked) ms after the app asked, answers after $($there[1] - $asked) ms" } else { Write-Host "   dialog $n not there 15 s after the app asked ($($there -join ' '))" } }; foreach ($w in $u::RootElement.FindAll('Children', [Windows.Automation.Condition]::TrueCondition)) {
             # other programs have such windows too: the test PC shows one of its own. And the dialog belongs to the engine's window, so it stands below that one
             try { if ((Get-Process -Id $w.Current.ProcessId).Name -ne 'electron') { continue }; $d = if ($w.Current.ClassName -eq '#32770') { $w } else { $w.FindFirst('Children', $is) } } catch { continue }
             if ($d) { [W.U]::SetForegroundWindow([IntPtr]$d.Current.NativeWindowHandle) | Out-Null; $ms = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); $at = (& $log) | Where-Object { $_ -match "^asked $n " } | Select-Object -Last 1; Write-Host "   dialog $n after $([int]$t.Elapsed.TotalSeconds) s, $($ms - [long]("$at 0" -split ' ')[2]) ms after the app asked: '$($d.Current.Name)'"; return $d } } }

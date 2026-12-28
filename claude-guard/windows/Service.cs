@@ -50,9 +50,11 @@ class Service : ServiceBase {
     /// The folder for what only the service may read
     static void Prepare() { var d = Directory.CreateDirectory(Program.Data); var acl = new DirectorySecurity(); acl.SetAccessRuleProtection(true, false); foreach (string s in new[] { "S-1-5-18", "S-1-5-32-544" }) acl.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(s), FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow)); d.SetAccessControl(acl); }
 
+    /// Whether a program belongs to Claude. Asked while you drag something, so it does not wait for whatever else is being done
+    bool Inside(string about) { int id; if (int.TryParse(about, out id)) for (int i = 0; i < 3; i++) try { return runs.ToArray().Any(r => r != null && r.Kind != "hand" && Win.In(r.Job, id)); } catch (Exception) { Thread.Sleep(5); } return false; }
     // ---------- what the window asks for ----------
     string Answer(string line, int from, SecurityIdentifier who, Func<string, bool> may) {
-        var q = Talk.Json.Deserialize<Dictionary<string, string>>(line); string what; q.TryGetValue("do", out what); string about; q.TryGetValue("what", out about); if (what == "inside") { int id; lock (one) return "{\"inside\":\"" + (int.TryParse(about, out id) && runs.Any(r => r.Kind != "hand" && Win.In(r.Job, id)) ? "yes" : "no") + "\"}"; } asked = Now; if (what != "state") Say("asked: " + what);
+        var q = Talk.Json.Deserialize<Dictionary<string, string>>(line); string what; q.TryGetValue("do", out what); string about; q.TryGetValue("what", out about); if (what == "inside") return "{\"inside\":\"" + (Inside(about) ? "yes" : "no") + "\"}"; if (what == "note") { Say("hand: " + Regex.Replace(about ?? "", @"[^\w ,.:']", "")); return "{}"; } asked = Now; if (what != "state") Say("asked: " + what);
         bool same = from == session && who.Value == userSid; if (!same) { if (state.Running) return Talk.Json.Serialize(new State { Problem = "Claude is open for somebody else who is signed in to this PC.", Checked = true }); lock (one) { session = from; userSid = who.Value; home = Pc.Words(@"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\" + userSid, "ProfileImagePath") ?? ""; state.Checked = state.Good = false; checkedAt = long.MinValue / 2; } }
         switch (what) {
             case "check": Check(null); break;

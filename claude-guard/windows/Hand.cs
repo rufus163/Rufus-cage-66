@@ -39,6 +39,8 @@ static class Hand {
         return f ? (path.EndsWith("\\") ? path.Length == 3 ? path : "\"" + path.TrimEnd('\\') + "\"" : "\"" + path + "\"") : "/select,\"" + path + "\"";
     }
     static string Final(string path) { using (var h = CreateFile(path, 0, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero)) { if (h.IsInvalid) return null; var s = new StringBuilder(2000); return GetFinalPathNameByHandle(h, s, 2000, 0) > 0 ? s.ToString() : null; } }
+    /// A line for what the service writes down, without names of files
+    static void Note(string what) { ThreadPool.QueueUserWorkItem(x => Talk.Say(new Dictionary<string, string> { { "do", "note" }, { "what", what } }, 1000)); }
     static void Check(bool good) { if (!good) throw new System.ComponentModel.Win32Exception(); }
 
     /// Files that you drag onto a window of Claude's: Windows does not hand them to a program of another account, but it does let you paste them. So a pane that cannot be seen
@@ -50,14 +52,15 @@ static class Hand {
         static bool Down { get { return (GetAsyncKeyState(1) & 0x8000) != 0 || (GetAsyncKeyState(2) & 0x8000) != 0; } }
         static long Now { get { return Stopwatch.GetTimestamp() * 1000 / Stopwatch.Frequency; } }
         void Look() {
-            if (!Down) { if (up == 0) up = Now; if (Now - up > 600) { Away(); clock.Stop(); } return; } up = 0; if (since == 0) since = Now;
-            IntPtr image = FindWindow("SysDragImage", null); if (image == IntPtr.Zero || !IsWindowVisible(image)) { if (over == IntPtr.Zero && Now - since > 60000) clock.Stop(); return; } int from; GetWindowThreadProcessId(image, out from); if (Inside(from)) return;
+            if (!Down) { if (up == 0) up = Now; if (Now - up > 600) { Away(); clock.Stop(); seen = false; } return; } up = 0; if (since == 0) since = Now;
+            IntPtr image = FindWindow("SysDragImage", null); if (image == IntPtr.Zero || !IsWindowVisible(image)) { if (over == IntPtr.Zero && Now - since > 60000) clock.Stop(); return; } int from; GetWindowThreadProcessId(image, out from); if (Inside(from)) return; See("something is dragged");
             Spot m; GetCursorPos(out m); if (over != IntPtr.Zero) { Box r; if (IsWindow(over) && GetWindowRect(over, out r) && m.x >= r.left && m.x < r.right && m.y >= r.top && m.y < r.bottom) return; Away(); }
-            IntPtr w = GetAncestor(WindowFromPoint(m), 2); int id; if (w == IntPtr.Zero || w == pane.Handle) return; GetWindowThreadProcessId(w, out id); if (!Inside(id)) return; over = w; Box at; GetWindowRect(w, out at); pane.Over = w; SetWindowPos(pane.Handle, (IntPtr)(-1), at.left, at.top, at.right - at.left, at.bottom - at.top, 0x50);
+            IntPtr w = GetAncestor(WindowFromPoint(m), 2); int id; if (w == IntPtr.Zero || w == pane.Handle) return; GetWindowThreadProcessId(w, out id); if (!Inside(id)) return; Note("it is over Claude"); over = w; Box at; GetWindowRect(w, out at); pane.Over = w; SetWindowPos(pane.Handle, (IntPtr)(-1), at.left, at.top, at.right - at.left, at.bottom - at.top, 0x50);
         }
         void Away() { over = IntPtr.Zero; ShowWindow(pane.Handle, 0); }
         /// Whether a program is one of those behind the wall. Only the service knows
-        bool Inside(int id) { KeyValuePair<long, bool> k; if (known.TryGetValue(id, out k) && Now - k.Key < 5000) return k.Value; bool is_ = (Talk.Say(new Dictionary<string, string> { { "do", "inside" }, { "what", "" + id } }, 300) ?? "").Contains("yes"); known[id] = new KeyValuePair<long, bool>(Now, is_); return is_; }
+        bool Inside(int id) { KeyValuePair<long, bool> k; if (known.TryGetValue(id, out k) && Now - k.Key < 5000) return k.Value; string said = Talk.Say(new Dictionary<string, string> { { "do", "inside" }, { "what", "" + id } }, 1000); if (said == null) { Note("no answer: " + Talk.Why); return false; } bool is_ = said.Contains("yes"); known[id] = new KeyValuePair<long, bool>(Now, is_); return is_; }
+        bool seen; void See(string what) { if (!seen) Note(what); seen = true; }
         public void Dispose() { UnhookWinEvent(h); clock.Dispose(); pane.Dispose(); }
     }
     sealed class Pane : Form {
@@ -66,13 +69,13 @@ static class Hand {
         static bool Takes(IDataObject d) { return d.GetDataPresent(DataFormats.FileDrop) || d.GetDataPresent(DataFormats.UnicodeText); }
         protected override void OnDragEnter(DragEventArgs e) { e.Effect = Takes(e.Data) ? (e.AllowedEffect & DragDropEffects.Copy) != 0 ? DragDropEffects.Copy : e.AllowedEffect & DragDropEffects.Link : DragDropEffects.None; }
         protected override void OnDragOver(DragEventArgs e) { OnDragEnter(e); }
-        protected override void OnDragDrop(DragEventArgs e) { var d = new DataObject(); var files = e.Data.GetData(DataFormats.FileDrop) as string[]; if (files != null) d.SetData(DataFormats.FileDrop, true, files); else { var s = e.Data.GetData(DataFormats.UnicodeText) as string; if (s == null) return; d.SetText(s); } IntPtr to = Over; ShowWindow(Handle, 0); BeginInvoke(new Action(() => Paste(to, d))); }
+        protected override void OnDragDrop(DragEventArgs e) { var d = new DataObject(); var files = e.Data.GetData(DataFormats.FileDrop) as string[]; if (files != null) d.SetData(DataFormats.FileDrop, true, files); else { var s = e.Data.GetData(DataFormats.UnicodeText) as string; if (s == null) return; d.SetText(s); } IntPtr to = Over; Note(files != null ? "files were dropped" : "text was dropped"); ShowWindow(Handle, 0); BeginInvoke(new Action(() => Paste(to, d))); }
         /// What you had copied before is there again afterwards
         static void Paste(IntPtr to, DataObject d) {
             DataObject before = new DataObject(); bool any = false; try { var c = Clipboard.GetDataObject(); if (c != null) foreach (string f in new[] { DataFormats.FileDrop, DataFormats.UnicodeText, DataFormats.Html, DataFormats.Rtf, DataFormats.Bitmap }) if (c.GetDataPresent(f)) { object o = c.GetData(f); if (o != null) { before.SetData(f, o); any = true; } } } catch (ExternalException) { }
-            try { Clipboard.SetDataObject(d, true, 10, 50); } catch (ExternalException) { return; } int mine = GetClipboardSequenceNumber();
+            try { Clipboard.SetDataObject(d, true, 10, 50); } catch (ExternalException) { Note("the clipboard is busy"); return; } int mine = GetClipboardSequenceNumber();
             // a program may only bring another one's window to the front if the last key was its own: this one means nothing
-            keybd_event(0xFC, 0, 0, IntPtr.Zero); keybd_event(0xFC, 0, 2, IntPtr.Zero); SetForegroundWindow(to); for (int i = 0; i < 40 && GetForegroundWindow() != to; i++) Wait(25); if (GetForegroundWindow() == to) { Wait(60); keybd_event(0x11, 0, 0, IntPtr.Zero); keybd_event(0x56, 0, 0, IntPtr.Zero); keybd_event(0x56, 0, 2, IntPtr.Zero); keybd_event(0x11, 0, 2, IntPtr.Zero); Wait(1500); }
+            keybd_event(0xFC, 0, 0, IntPtr.Zero); keybd_event(0xFC, 0, 2, IntPtr.Zero); SetForegroundWindow(to); for (int i = 0; i < 40 && GetForegroundWindow() != to; i++) Wait(25); if (GetForegroundWindow() == to) { Wait(60); keybd_event(0x11, 0, 0, IntPtr.Zero); keybd_event(0x56, 0, 0, IntPtr.Zero); keybd_event(0x56, 0, 2, IntPtr.Zero); keybd_event(0x11, 0, 2, IntPtr.Zero); Wait(1500); } else Note("Claude's window did not come to the front");
             if (any && GetClipboardSequenceNumber() == mine) try { Clipboard.SetDataObject(before, true, 10, 50); } catch (ExternalException) { }
         }
         static void Wait(int ms) { var t = Stopwatch.StartNew(); while (t.ElapsedMilliseconds < ms) { Application.DoEvents(); Thread.Sleep(5); } }

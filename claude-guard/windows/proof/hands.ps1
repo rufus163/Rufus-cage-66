@@ -1,5 +1,5 @@
 # What a person does with Claude, tried with a page in a browser behind the wall: choosing a file, dragging one in from Explorer, copying one, the microphone. Part of test.ps1
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes; Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes; Add-Type -AssemblyName System.Windows.Forms; . "$here\proof\dialog.ps1"
 $pol = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; New-Item -Force "$pol\AudioCaptureAllowedUrls" | Out-Null; Set-ItemProperty "$pol\AudioCaptureAllowedUrls" 1 'http://localhost:8766'; Set-ItemProperty "$pol\AudioCaptureAllowedUrls" 2 'http://127.0.0.1:8766'; Set-ItemProperty $pol HideFirstRunExperience 1
 function Engine { try { @(Get-Content C:\Users\ClaudeGuard\engine.log)[-1] } catch { 'nothing' } }
 function Title { (Get-Process msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -match 'waiting|microphone|localhost' } | Select-Object -First 1) }
@@ -11,10 +11,11 @@ Picture 'hands-0'; $r = New-Object int[] 4; [W.U]::GetWindowRect($e.MainWindowHa
     $cdb = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Debuggers\*\cdb.exe', 'C:\Program Files\Windows Kits\10\Debuggers\*\cdb.exe' -ErrorAction SilentlyContinue | Where-Object { $_.Directory.Name -eq $(if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }) } | Select-Object -First 1; "   debugger: $($cdb.FullName)"; New-Item -ItemType Directory -Force C:\dumps | Out-Null
     # until the dialog has its line for the file's name. What it waits for is written down at 2, 5, 9 and 14 seconds
     function Opened($which) {
+        $began = Now; $d = [Dlg]::Wait(@('msedge'), 20000); $script:took = @{ seen = $d[0] - $began; ready = $d[1] - $began }; if ($d[1]) { "   the $which time there after $($took.seen) ms, answers after $($took.ready) ms" } else { "   the $which time not there in 20 s ($($d -join ' '))" }
         $n = [Diagnostics.Stopwatch]::StartNew(); $at = @(2, 5, 9, 14); $done = 0; $p = [Windows.Automation.AutomationElement]
         while ($n.Elapsed.TotalSeconds -lt 90) {
             $w = [W.U]::GetForegroundWindow(); $id = 0; [W.U]::GetWindowThreadProcessId($w, [ref]$id) | Out-Null; $el = $null; try { $top = $p::FromHandle($w); if ($top.Current.ClassName -eq '#32770') { $el = $top.FindFirst('Descendants', (New-Object Windows.Automation.PropertyCondition ($p::AutomationIdProperty), '1148')) } } catch { }
-            if ($el) { "   the $which time it is ready after $([Math]::Round($n.Elapsed.TotalSeconds, 1)) s, window '$($top.Current.Name)'"; return }
+            if ($el) { "   and for screen readers after $([Math]::Round($n.Elapsed.TotalSeconds, 1)) s, window '$($top.Current.Name)'"; return }
             if ($done -lt $at.Count -and $n.Elapsed.TotalSeconds -gt $at[$done]) { if ($cdb) { & $cdb.FullName -pv -p $id -c ".dump /o /mhi C:\dumps\$which-$($at[$done]).dmp; q" | Out-Null; "   written down at $([Math]::Round($n.Elapsed.TotalSeconds, 1)) s: process $id $((Get-Process -Id $id).Name), window '$(try { $p::FromHandle($w).Current.Name + ' ' + $p::FromHandle($w).Current.ClassName } catch { })'" }; $done++ }
             Start-Sleep -Milliseconds 300
         }
