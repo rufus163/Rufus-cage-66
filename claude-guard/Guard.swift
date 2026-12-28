@@ -473,6 +473,7 @@ func responsible(for pid: Int32) -> Int32 {
         if words.count > 2, words[1] == "--responsible", let pid = Int32(words[2]) { print(responsible(for: pid)); exit(0) }
         if option("--test") != nil { exit(test() ? 0 : 1) }
         if option("--data") != nil {      // behind the wall
+            NSApplication.shared.setActivationPolicy(.prohibited)      // no second icon in the Dock
             Task { @MainActor in let a = Answer(await Facts.gather()); if let data = try? JSONEncoder().encode(a) { print("@@DATA " + String(decoding: data, as: UTF8.self)) }; exit(0) }
             RunLoop.main.run()
         }

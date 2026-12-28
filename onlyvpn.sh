@@ -66,7 +66,11 @@ confirm() {
 
 # Asked in two ways: netstat knows every program, but says nothing at all when its input is neither a Terminal nor empty
 all_listening() { { netstat -anp tcp </dev/null 2>/dev/null | awk '$NF == "LISTEN" {n = $4; sub(/.*\./, "", n); print n}'; lsof -nP -iTCP -sTCP:LISTEN </dev/null 2>/dev/null | awk 'NR > 1 {n = $9; sub(/.*:/, "", n); print n}'; } | sort -un; }
-listening() { all_listening | grep -vxE "$PORT|${DOOR:-0}"; }
+listening() { all_listening | grep -vxE "$PORT|${DOOR:-0}$(gates)"; }
+gates() {  # |PORT of each other gate like ours, as of Claude Code in a Terminal. They lead to the same VPN and refuse the same
+  local f p w; for f in "$CONF"/gate.*.door; do [ -s "$f" ] || continue; read -r p w < "$f"
+    if ps -o command= -p "$w" 2>/dev/null | grep -q '^/usr/bin/perl -e use strict; use Socket'; then printf '|%s' "$p"; else rm -f "$f" "${f%.door}.tun"; fi; done
+}
 bad_ports() {  # bad_ports PORT...: those behind which a program of this Mac leads out past the gate, or tells who this Mac is. A port and why
   local p r i ip way u found; r="$(mktemp -d "$CONF/ports.XXXXXX")" || return
   lsof -nP -iTCP -sTCP:LISTEN 2>/dev/null | awk '$1 ~ /^(ControlCe|rapportd|sharingd|remoted)/ {n = $9; sub(/.*:/, "", n); print n, "AirPlay and the like, which tell the hardware address"}' > "$r/0"
@@ -446,9 +450,10 @@ my $door = IO::Select->new($l); while (getppid == $boss) { next unless $door->ca
   my $w = IO::Select->new($c, $v); while (my @r = $w->can_read) { for my $s (@r) { my $o = $s == $c ? $v : $c; if (sysread($s, my $b, 65536)) { all($o, $b) or exit } else { shutdown($o, 1); $w->remove($s) } } last unless $w->count } exit }'
 open_gate() {
   local f i; f="$(mktemp "$CONF/gate.XXXXXX")" || die "Could not write to $CONF"; rm -f "$f"
-  TUNFILE="$f.tun"; TUN="$(tunnel)"; [ -z "$TUN" ] || HADTUN=1; echo "$TUN" > "$TUNFILE"
-  /usr/bin/perl -e "$GATE" "$PORT" "$f" "$TUNFILE" </dev/null >/dev/null 2>&1 & GATEPID=$!; disown; trap 'kill -CONT $GATEPID 2>/dev/null; kill $GATEPID $LINKSPID 2>/dev/null; [ $LINKSMINE = 0 ] || rm -f "$HELP/links"; rm -f "$TUNFILE"' EXIT
+  DOORFILE="$f.door"; TUNFILE="$f.tun"; TUN="$(tunnel)"; [ -z "$TUN" ] || HADTUN=1; echo "$TUN" > "$TUNFILE"
+  /usr/bin/perl -e "$GATE" "$PORT" "$f" "$TUNFILE" </dev/null >/dev/null 2>&1 & GATEPID=$!; disown; trap 'kill -CONT $GATEPID 2>/dev/null; kill $GATEPID $LINKSPID 2>/dev/null; [ $LINKSMINE = 0 ] || rm -f "$HELP/links"; rm -f "$TUNFILE" "$DOORFILE"' EXIT
   for i in $(seq 50); do [ ! -s "$f" ] || break; sleep 0.1; done; DOOR="$(cat "$f" 2>/dev/null)"; rm -f "$f"; is_port "$DOOR" || die "Not started: the gate in front of your VPN app does not open."
+  DOORFILE="$f.door"; echo "$DOOR $GATEPID" > "$DOORFILE"
 }
 
 # ---------- does it hold? ----------
@@ -527,6 +532,10 @@ look() {  # the questions that take a while. What SITE sees, then a line for eac
   # Another program that came later, and leads past the VPN
   [ $FREE = 0 ] || { p="$(listening | grep -vxF "$1")"; [ -z "$p" ] || { l="$(bad_ports $p | grep -E "^($(echo $p | tr ' ' '|')) ")"; [ -z "$l" ] || echo "why Another program on port $l. Quit it, or quit $LABEL"; }; }
 }
+wake() {  # wake PID: it, all it has started, and the sudo above it, which stops itself when its program is stopped
+  local p; p="$(ps -o ppid= -p "$1" 2>/dev/null | tr -d ' ')"; case "$(ps -o comm= -p "${p:-0}" 2>/dev/null)" in *sudo) kill -CONT "$p" 2>/dev/null ;; esac
+  kill -CONT $(tree "$1") 2>/dev/null
+}
 watch_vpn() {  # watch_vpn PIDFILE: freezes the app when your VPN is gone, and while it would go out by another address than your VPN's
   local pid all r="$1.look" job='' since=0 next=0 fresh=0 misses=0 paused=0 why='' q t l known p i; known="$(listening)"
   trap '[ -z "$job" ] || kill $job 2>/dev/null; rm -f "$r" "$r.new"; exit 0' TERM; trap '' INT HUP; trap 'fresh=1' USR1      # USR1: the network has changed, look now
@@ -538,7 +547,7 @@ watch_vpn() {  # watch_vpn PIDFILE: freezes the app when your VPN is gone, and w
   }
   while sleep 1 & wait $!; kill -0 "$pid" 2>/dev/null; do
     if [ "$WHAT" = claude ] && [ -e "$CONF/stop" ]; then      # from Claude Guard: end it, also when it is frozen
-      rm -f "$CONF/stop"; say stopping ''; all="$(tree "$pid")"; echo $all > "$1.all"; kill -CONT $all 2>/dev/null; kill -TERM "$pid" 2>/dev/null
+      rm -f "$CONF/stop"; say stopping ''; all="$(tree "$pid")"; echo $all > "$1.all"; wake "$pid"; kill -TERM "$pid" 2>/dev/null
       for i in $(seq 30); do kill -0 "$pid" 2>/dev/null || break; sleep 0.2; done; kill -KILL $all 2>/dev/null; continue; fi
     if [ "$WHAT" = claude ]; then      # a second one, started without the wall
       p="$(pgrep -f "^$APP/Contents/MacOS/" | grep -vxF "$(tree "$pid")")"; [ -z "$p" ] || { kill $p 2>/dev/null; tell "Claude was also started without the wall. That one was closed" & }; fi
@@ -561,7 +570,7 @@ watch_vpn() {  # watch_vpn PIDFILE: freezes the app when your VPN is gone, and w
     elif [ -n "$t" ]; then hold "$t"
     elif [ $misses -gt 0 ] && kept freeze; then :      # asked once more before anything happens
     else next=$((SECONDS + EVERY)); known="$(listening)"
-      if [ $paused = 1 ]; then kill -CONT $GATEPID $(tree "$pid") 2>/dev/null; paused=0; why=''; tell "All is well again" & fi; say running ''; fi
+      if [ $paused = 1 ]; then kill -CONT $GATEPID 2>/dev/null; wake "$pid"; paused=0; why=''; tell "All is well again" & fi; say running ''; fi
   done
 }
 start() {  # start COMMAND...
