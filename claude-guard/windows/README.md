@@ -13,7 +13,7 @@ If Windows says that it does not know the publisher: the program is not signed. 
 1. Turn on your VPN app. Claude Guard finds its port by itself. (In the VPN app it is called HTTP port, mixed port or system proxy.)
 2. The first time, it shows the address that websites see. If that is your VPN's, press **This is my VPN**.
 3. When nothing is red, press **Start Claude**. The first time, Claude is downloaded from Anthropic, and you sign in once: Claude here does not share the sign-in of a Claude or browser you already have.
-4. Claude can use the files in your own folder. For a folder somewhere else, such as on another drive, press **Give a folder to Claude**.
+4. Claude can use the files in your own folder. For a folder somewhere else, such as on another drive, press **Give a folder to Claude**. It has to be one that you can change yourself; what only administrators may use in it stays closed.
 
 **Terminal with Claude Code** opens Claude Code in a folder you choose, behind the same wall. The first time it is fetched from Anthropic (about 330 MB). It has your PATH, your Git settings, and Node, Python and servers at `localhost`.
 
