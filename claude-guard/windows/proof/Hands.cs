@@ -149,7 +149,10 @@ static class Hands {
     static string Front() { return Reach.Front() + " " + Class(GetForegroundWindow()); }
     // by its window, not by its program: behind a wall the names of your programs may be closed
     static bool IsMenu { get { return Class(GetForegroundWindow()) == "Windows.UI.Core.CoreWindow"; } }
-    static string Class(IntPtr w) { var s = new StringBuilder(100); GetClassName(w, s, 100); return s.ToString(); }
+    /// Whether a dialog for a file has its line for the name
+    public static bool Line(IntPtr top) { bool line = false; EnumChildWindows(top, (w, x) => { if (Class(w) == "Edit" && IsWindowVisible(w)) line = true; return !line; }, IntPtr.Zero); return line; }
+    public static void Close(IntPtr w) { if (w != IntPtr.Zero) PostMessage(w, 0x10, IntPtr.Zero, IntPtr.Zero); }
+    public static string Class(IntPtr w) { var s = new StringBuilder(100); GetClassName(w, s, 100); return s.ToString(); }
     static List<KeyValuePair<IntPtr, string>> Menus() { var all = new List<KeyValuePair<IntPtr, string>>(); for (IntPtr w = IntPtr.Zero; (w = FindWindowEx(IntPtr.Zero, w, "Windows.UI.Core.CoreWindow", null)) != IntPtr.Zero; ) { var s = new StringBuilder(100); GetWindowText(w, s, 100); all.Add(new KeyValuePair<IntPtr, string>(w, "'" + s + "'")); } return all; }
     static void Send(ushort key, char c) { var b = new Input[2]; for (int i = 0; i < 2; i++) { b[i].kind = 1; b[i].key = key; b[i].scan = c; b[i].flags = (c != 0 ? 4 : 0) | i * 2; } SendInput(2, b, Marshal.SizeOf(typeof(Input))); }
     [StructLayout(LayoutKind.Explicit, Size = 40)] struct Input { [FieldOffset(0)] public int kind; [FieldOffset(8)] public ushort key; [FieldOffset(10)] public ushort scan; [FieldOffset(12)] public int flags; }

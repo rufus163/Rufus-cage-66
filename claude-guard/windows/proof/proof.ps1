@@ -46,8 +46,10 @@ Restart-Service lfsvc -ErrorAction SilentlyContinue
 if ($Option -eq 'why') {
     ssh-keygen -q -t ed25519 -N '""' -f "$h\.ssh\cgkey"; . "$here\microphone.ps1"
     $env:CG_CDB = "C:\Program Files (x86)\Windows Kits\10\Debuggers\$(if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' })\cdb.exe"; "debugger: $(Test-Path $env:CG_CDB)"
+    # the engine of the Claude app, in the version it uses
+    $cpu = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }; curl.exe -sSL -o C:\cg\electron.zip "https://github.com/electron/electron/releases/download/v45.8.2/electron-v45.8.2-win32-$cpu.zip"; Expand-Archive C:\cg\electron.zip C:\cg\electron; Copy-Item "$here\engine" C:\cg\engine -Recurse; Copy-Item "$here\hands.html" C:\cg
     C:\cg\Proof.exe why $set; if (Test-Path C:\cg\sheet.jpg) { "PICTURE why.jpg " + [Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\cg\sheet.jpg")) }
-    $env:_NT_SYMBOL_PATH = 'srv*C:\sym*https://msdl.microsoft.com/download/symbols'; Get-ChildItem C:\cg\d*.dmp | Select-Object -First 7 | ForEach-Object { "== $($_.Name)"; $t = (& $env:CG_CDB -z $_.FullName -c '~*kc 70; q' 2>&1 | Out-String) -split '(?m)(?=^\s*[.#]?\s*\d+\s+Id: )'; $t | Where-Object { $_ -match 'comdlg32|shell32!|windows_storage!|ExplorerFrame!' } | Select-Object -First 5 | ForEach-Object { $_ -split "`r?`n" | ForEach-Object { "   $_" } } }
+    $env:_NT_SYMBOL_PATH = 'srv*C:\sym*https://msdl.microsoft.com/download/symbols'; Get-ChildItem C:\cg\d*.dmp | Select-Object -First 4 | ForEach-Object { "== $($_.Name)"; $t = (& $env:CG_CDB -z $_.FullName -c '~*kc 70; q' 2>&1 | Out-String) -split '(?m)(?=^\s*[.#]?\s*\d+\s+Id: )'; $t | Where-Object { $_ -match 'comdlg32|shell32!|windows_storage!|ExplorerFrame!' } | Select-Object -First 5 | ForEach-Object { $_ -split "`r?`n" | ForEach-Object { "   $_" } } }
     exit 0
 }
 pktmon start --capture --pkt-size 256 --file-name C:\cg\x.etl --file-size 256 | Out-Null
