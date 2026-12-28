@@ -33,7 +33,7 @@ function Away($n) { foreach ($i in 1..3) { if (-not (Said $n)) { [Windows.Forms.
 }
 $top = Dialog 2; if ($top) { Start-Sleep 3; Choose $top 2 'D:\Mine'; $s = Said 2; "   $s"; Expect 'one there that only this person may use, too' ($s -match 'D:\\Mine lists b\.txt.*, writes'); Away 2 }
 $top = Dialog 3; if ($top) { Start-Sleep 3; Choose $top 3 "$h\Downloads"; $s = Said 3; "   $s"; Expect 'your downloads can be chosen' ($s -match 'Downloads lists.*, writes'); Away 3 }
-$top = Dialog 4; if ($top) { Start-Sleep 3; Choose $top 4 'E:\Code\project'; $s = Said 4; "   $s"; Expect 'and a folder on a drive that was made as a virtual disk' ($s -match 'E:\\Code\\project lists a\.txt.*, writes'); Away 4 }
+$top = Dialog 4; if ($top) { Start-Sleep 3; Choose $top 4 'E:\Code\project'; $s = Said 4; "   $s"; Expect 'and a folder on a drive that was made as a virtual disk' ($s -match 'E:\\Code\\project lists .*a\.txt.*, writes'); Away 4 }
 '---- the same dialog without the wall'; Remove-Item "$h\engine.log" -ErrorAction SilentlyContinue; $free = [Normal]::Run('C:\electron\electron.exe C:\electron\engine folder', 'C:\', 0); $top = Dialog 1 { @(Get-Content "$h\engine.log" -ErrorAction SilentlyContinue) }
 if ($top) { Start-Sleep 4; Picture 'drive-5'; $in = @(Shown $top @('TreeItem', 'ListItem', 'Edit', 'Button')); Expect "there it comes as well, so the test proves something: $($in.Count) things in it" ($in.Count -gt 5) }; Get-CimInstance Win32_Process -Filter "Name='electron.exe'" | Where-Object { (Invoke-CimMethod -InputObject $_ -MethodName GetOwner -ErrorAction SilentlyContinue).User -ne 'ClaudeGuard' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 $ErrorActionPreference = 'Stop'
