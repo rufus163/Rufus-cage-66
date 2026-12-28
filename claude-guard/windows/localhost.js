@@ -2,7 +2,10 @@
 // So Node gets the answer here, for this one name and those that end with it. All other names go the usual way.
 // Nor does Windows say there where a file really is, if it is asked in one step. Node also knows how to find out step by step, so that is what it does then.
 'use strict';
+// The time zone that Claude Guard shows, by the name that Git's programs know (see zone.sh): Node knows it by its real one
+if (process.env.TZ === 'PST8PDT') process.env.TZ = 'America/Los_Angeles';
 (function () {
+  if (process.env.CLAUDE_GUARD_LOCALHOST === 'windows') return;      // Windows answers for the name, as you switched it
   try {
     const dns = require('dns'), usual = dns.lookup, promised = dns.promises.lookup;
     const mine = (name) => typeof name === 'string' && /^(?:.+\.)?localhost\.?$/i.test(name);

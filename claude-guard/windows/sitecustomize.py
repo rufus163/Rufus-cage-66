@@ -81,7 +81,21 @@ def _claude_guard_wait():
     if "socket" in sys.modules: _claude_guard()
     else: sys.meta_path.insert(0, Finder())
 try:
-    _claude_guard_wait()
+    import os
+    if os.environ.get("CLAUDE_GUARD_LOCALHOST") != "windows": _claude_guard_wait()
+except Exception:
+    pass
+
+# The time zone that Claude Guard shows. Python knows it only by its old name, and would take the time of Greenwich, with the name of this PC's own zone
+def _claude_guard_zone():
+    import os, time
+    if os.environ.get("TZ") not in ("America/Los_Angeles", "PST8PDT"): return
+    os.environ["TZ"] = "PST8PDT"
+    import ctypes
+    ctypes.CDLL("ucrtbase")._tzset()
+    time.tzname, time.timezone, time.altzone, time.daylight = ("PST", "PDT"), 28800, 25200, 1
+try:
+    _claude_guard_zone()
 except Exception:
     pass
 

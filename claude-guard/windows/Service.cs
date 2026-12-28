@@ -82,6 +82,7 @@ class Service : ServiceBase {
     void Turn(string id, bool open) {
         Options.Set(id, open); Say("switch " + id + (open ? " open" : " closed")); if (id == "screen") lock (one) state.Rows = state.Rows.Select(r => r.Title == Found.Screen(true).Title ? Found.Screen(open) : r).ToList();
         if (id == "pause") { gate.Doubt(); if (state.Running) Task.Run(() => gate.Look()); else Check(null, true); return; }
+        if (id == "zone" || id == "region") { if (!state.Running) { lock (one) if (wall != null) { wall.Dispose(); wall = null; } Check(null, true); } return; }
         if (id == "localhost") lock (one) if (wall != null) wall.Localhost(open); if (id == "microphone") { lock (one) if (wall != null) { Rights(); wall.Microphone(open); } if (!state.Running) Check(null, true); } if (id != "keys") return; lock (one) state.Rows = state.Rows.Where(r => !r.Title.StartsWith(Found.Secrets)).ToList(); Wall w = wall; if (state.Running) Task.Run(() => { try { Files(w); } catch (Exception e) { Say("" + e); } }); else Check(null, true);
     }
     readonly object files = new object();
@@ -121,7 +122,7 @@ class Service : ServiceBase {
         if (how == Why.Real && !state.Running) { int first = port; foreach (int p in Vpn.Siblings(first)) { At(p); if ((how = gate.Look(true)) != Why.Real) break; } if (how == Why.Real && port != first) { At(first); how = gate.Look(true); } if (port != first) { Kept.Text("port", "" + port); Say("another port of the VPN app"); } }
         rows.AddRange(Yours(how)); rows.AddRange(Abroad(how));
         rows.AddRange(Other());
-        Phase("Putting up the wall"); Wall w; lock (one) { if (wall != null && wall.Session != session && !state.Running) { wall.Dispose(); wall = null; } if (wall == null) { wall = new Wall(session, () => port, gate.Open, gate.Sure, h => Places.Refuse(h, homes) ?? (Exceptions.Has(Exceptions.Now(port, home), h) ? "your VPN app sends this website around the VPN, by a rule in its settings" : null) ?? names.Refuse(h, Aside, homes)); wall.Passage.Wrong = e => Say("passage: " + e); Taste.Copy(userSid, wall.Sid.Value); } else wall.Again(); w = wall; Say(w.Said.ToString()); w.Said.Clear(); }
+        Phase("Putting up the wall"); Wall w; lock (one) { if (wall != null && wall.Session != session && !state.Running) { wall.Dispose(); wall = null; } if (wall == null) { wall = new Wall(session, () => port, gate.Open, gate.Sure, h => Places.Refuse(h, homes) ?? (Exceptions.Has(Exceptions.Now(port, home), h) ? "your VPN app sends this website around the VPN, by a rule in its settings" : null) ?? names.Refuse(h, Aside, homes)); wall.Passage.Wrong = e => Say("passage: " + e); } else wall.Again(); w = wall; if (!state.Running) Taste.Copy(userSid, w.Sid.Value, !Options.Region); Say(w.Said.ToString()); w.Said.Clear(); }
         Phase("Opening your files to Claude"); Files(w); if (over) return;
         Phase("Trying every way around the wall"); rows.AddRange(Tries(w));
         if (how == Why.Open) { int by = Aside; string latest = null, from; try { latest = Claude.Latest(by, out from); } catch (Exception e) { Say("latest: " + e.Message); } state.Latest = latest ?? ""; string have = Claude.Version_; if (have == null || latest != null && latest != have && !state.Running) try { Claude.Fetch(by, (s, n) => Phase(s, n)); if (!state.Running) Claude.Tidy(); } catch (Exception e) { Say("fetch: " + e); if (have == null) rows.Add(Bad(Found.App, "The Claude app", "Could not be downloaded", e.Message, "Check again. It is fetched from Anthropic, through your VPN.")); } }
@@ -273,14 +274,16 @@ class Names {
     public static string Judge(string json, List<byte[]> homes) { foreach (Match m in Regex.Matches(json, "\"data\"\\s*:\\s*\"([^\"]+)\"")) { System.Net.IPAddress a; if (System.Net.IPAddress.TryParse(m.Groups[1].Value, out a) && (m.Groups[1].Value.Contains(":") || m.Groups[1].Value.Count(c => c == '.') == 3)) { string no = Places.Refuse(a, homes); if (no != null) return no; } } return null; }
 }
 
-/// Your language, region, keyboards and light or dark, as Claude's account starts with those of a new PC. Nothing is disguised
+/// Your language, region, keyboards and light or dark, as Claude's account starts with those of a new PC. What Claude is shown as its region comes after that (see Shown)
 static class Taste {
     static readonly string[] Keys = { @"Control Panel\International", @"Keyboard Layout", @"Software\Microsoft\CTF", @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", @"Software\Microsoft\InputMethod\Settings", @"Control Panel\Accessibility" };
-    public static void Copy(string from, string to) {
-        foreach (string k in Keys) try { using (var a = Registry.Users.OpenSubKey(from + "\\" + k)) if (a != null) using (var b = Registry.Users.CreateSubKey(to + "\\" + k)) All(a, b); } catch (Exception) { }
+    public static void Copy(string from, string to, bool region) {
+        // what was there from the last time goes first: a language that you no longer have, or your region from before the switch
+        foreach (string k in Keys) try { using (var a = Registry.Users.OpenSubKey(from + "\\" + k)) if (a != null) { if (Array.IndexOf(Keys, k) < 3) Registry.Users.DeleteSubKeyTree(to + "\\" + k, false); using (var b = Registry.Users.CreateSubKey(to + "\\" + k)) All(a, b); } } catch (Exception) { }
         try { using (var a = Registry.Users.OpenSubKey(from + @"\Control Panel\Desktop")) using (var b = Registry.Users.CreateSubKey(to + @"\Control Panel\Desktop")) foreach (string v in new[] { "PreferredUILanguages", "LogPixels", "Win8DpiScaling", "FontSmoothing", "FontSmoothingType", "FontSmoothingGamma", "FontSmoothingOrientation" }) { object o = a.GetValue(v); if (o != null) b.SetValue(v, o, a.GetValueKind(v)); } } catch (Exception) { }
+        if (region) Shown.Region(to);
     }
-    static readonly Regex Never = new Regex(@"^(PATH|TEMP|TMP|OneDrive.*|HTTPS?_PROXY|ALL_PROXY|NO_PROXY|NODE_OPTIONS|PYTHONPATH|GIT_CONFIG_.*|USERPROFILE|APPDATA|LOCALAPPDATA|HOME|HOMEPATH|HOMEDRIVE|USERNAME|USERDOMAIN|COMPUTERNAME|BROWSER)$", RegexOptions.IgnoreCase), Secret = new Regex("KEY|TOKEN|SECRET|PASS|CREDENTIAL|AUTH", RegexOptions.IgnoreCase);
+    static readonly Regex Never = new Regex(@"^(PATH|TEMP|TMP|OneDrive.*|HTTPS?_PROXY|ALL_PROXY|NO_PROXY|NODE_OPTIONS|PYTHONPATH|BASH_ENV|TZ|GIT_CONFIG_.*|USERPROFILE|APPDATA|LOCALAPPDATA|HOME|HOMEPATH|HOMEDRIVE|USERNAME|USERDOMAIN|COMPUTERNAME|BROWSER)$", RegexOptions.IgnoreCase), Secret = new Regex("KEY|TOKEN|SECRET|PASS|CREDENTIAL|AUTH", RegexOptions.IgnoreCase);
     static Dictionary<string, string> Own(string sid) { var all = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); using (var k = Registry.Users.OpenSubKey(sid + @"\Environment")) if (k != null) foreach (string v in k.GetValueNames()) { string s = k.GetValue(v, null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string; if (s != null) all[v] = s; } return all; }
     /// `%NAME%` in there means your own folders and variables, not those of Claude's account
     static string Full(string s, string home, Dictionary<string, string> own) {
@@ -290,7 +293,7 @@ static class Taste {
     public static Dictionary<string, string> Variables(string sid, string home, bool keys) { var own = Own(sid); return own.Where(v => !Never.IsMatch(v.Key) && (keys || !Secret.IsMatch(v.Key))).ToDictionary(v => v.Key, v => Full(v.Value, home, own)); }
     /// Where your own programs are, so that a terminal finds them. Not the stand-ins for Store apps: they start only for you
     public static string Paths(string sid, string home) { var own = Own(sid); string p; return own.TryGetValue("Path", out p) ? string.Join(";", Full(p, home, own).Split(';').Where(x => x.Trim() != "" && !x.TrimEnd('\\').EndsWith(@"\Microsoft\WindowsApps", StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase)) : ""; }
-    static void All(RegistryKey a, RegistryKey b) { foreach (string v in a.GetValueNames()) b.SetValue(v, a.GetValue(v, null, RegistryValueOptions.DoNotExpandEnvironmentNames), a.GetValueKind(v)); foreach (string k in a.GetSubKeyNames()) using (var c = a.OpenSubKey(k)) using (var d = b.CreateSubKey(k)) if (c != null && d != null) All(c, d); }
+    public static void All(RegistryKey a, RegistryKey b) { foreach (string v in a.GetValueNames()) b.SetValue(v, a.GetValue(v, null, RegistryValueOptions.DoNotExpandEnvironmentNames), a.GetValueKind(v)); foreach (string k in a.GetSubKeyNames()) using (var c = a.OpenSubKey(k)) using (var d = b.CreateSubKey(k)) if (c != null && d != null) All(c, d); }
 }
 
 /// What Claude makes belongs to its own account. Git then refuses to let you work in a project that Claude made or fetched, so such a project is made yours
