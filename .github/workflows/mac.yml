@@ -3,7 +3,7 @@ name: Mac
 on:
   workflow_dispatch: { inputs: { only: { description: 'claude-check: test only that', required: false, default: '' } } }
   push: { branches: [ 'claude/mac-test' ] }
-concurrency: { group: 'mac-${{ github.ref }}', cancel-in-progress: true }
+concurrency: { group: 'mac-${{ github.ref }}-${{ inputs.only }}', cancel-in-progress: true }
 permissions: { contents: read }
 
 jobs:
@@ -46,8 +46,9 @@ jobs:
     timeout-minutes: 6
     steps:
       - uses: actions/checkout@v5
+      - run: (HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet --cask claude > /tmp/claude.log 2>&1; xattr -dr com.apple.quarantine /Applications/Claude.app; touch /tmp/claude.done) &
       - run: |
-          en=$(route -n get default | awk '/interface:/{print $2}'); sudo ifconfig $en inet6 2001:db8:77:88::1234 prefixlen 64 alias; sudo route -n add -inet6 default fe80::a2b3:c4ff:fed5:e6f7%$en; mkdir -p /Applications/Claude.app ~/Library/Logs ~/.config/onlyvpn; echo 1082 > ~/.config/onlyvpn/port
+          en=$(route -n get default | awk '/interface:/{print $2}'); sudo ifconfig $en inet6 2001:db8:77:88::1234 prefixlen 64 alias; sudo route -n add -inet6 default fe80::a2b3:c4ff:fed5:e6f7%$en; mkdir -p ~/Library/Logs ~/.config/onlyvpn; echo 1082 > ~/.config/onlyvpn/port
           (python3 claude-guard/test/proxy.py 1082 /tmp/hosts &) ; sleep 1; curl -s --noproxy '' -x http://127.0.0.1:1082 https://claude.ai/cdn-cgi/trace | sed -n 's/^ip=//p' > ~/.config/onlyvpn/addresses
           mkdir -p "/Applications/Claude Check.app/Contents/MacOS"; printf '#!/bin/sh\n' > "/Applications/Claude Check.app/Contents/MacOS/ClaudeCheck"; chmod +x "/Applications/Claude Check.app/Contents/MacOS/ClaudeCheck"; defaults write "/Applications/Claude Check.app/Contents/Info" CFBundleExecutable ClaudeCheck
           sed -i '' 's/check claude >/check claudecheck >/' claude-guard/test/lab.sh; bash claude-guard/test/lab.sh

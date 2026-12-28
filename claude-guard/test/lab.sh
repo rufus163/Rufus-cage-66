@@ -23,12 +23,13 @@ let c = URLSessionConfiguration.ephemeral; c.connectionProxyDictionary = ["HTTPS
 let done = DispatchSemaphore(value: 0); URLSession(configuration: c).dataTask(with: URL(string: "https://claude.ai/cdn-cgi/trace")!) { d, _, e in print("  URLSession through the port:", d.map { "\($0.count) bytes" } ?? "\(e!.localizedDescription)"); done.signal() }.resume(); _ = done.wait(timeout: .now() + 8)
 S
 xcrun swiftc -swift-version 5 /tmp/p.swift -o /tmp/p 2>&1 | grep error
-N='(deny syscall-unix (syscall-number SYS_necp_open) (syscall-number SYS_necp_client_action))'; O='(when (defined? (quote necp-client-open)) (deny necp-client-open))'
-M='(deny mach-lookup (global-name "com.apple.nehelper") (global-name-prefix "com.apple.networkd") (global-name-prefix "com.apple.symptomsd") (global-name "com.apple.usymptomsd") (global-name-prefix "com.apple.nesession"))'
 try() { printf '%s' "$2" > /tmp/x.sb; echo "--- $1"; box /tmp/x.sb /tmp/n 2>&1 | sed 's/^/  /'; box /tmp/x.sb /tmp/p 2>&1 | cut -c1-300; }
+say "Apple's own"; grep -rh -B3 -A6 'system-necp-client-action' /System/Library/Sandbox/Profiles /usr/share/sandbox 2>/dev/null | head -40
 say "network paths"
-try "no wall" "$D"; try "the wall" "$W"; try "wall + op" "$W$O"; try "wall + calls" "$W$N"; try "wall + calls + op + services" "$W$N$O$M"; try "wall + calls + op + no mach" "$W$N$O(deny mach-lookup)"; try "wall + calls + sysctl" "$W$N$O$M(deny sysctl-read (sysctl-name-prefix \"net.\"))"
-try "wall + all system sockets" "$W$N$O$M(deny system-socket)"; try "wall + open syscalls by number" "$W(deny syscall-unix (syscall-number 501 502))"
-say "what it calls"; printf '%s' "$W" > /tmp/x.sb
-sudo dtruss /tmp/p 2>&1 | grep -E 'necp|sysctl|socket\(|ioctl|0x1F5|0x1F6|connect' | head -30
-say "refused"; sleep 2; log show --last 60s --style compact --predicate 'eventMessage CONTAINS "deny" AND process == "kernel"' 2>/dev/null | grep -oE '(^| )[pn]\([0-9]+\) deny.*' | sed -E 's/\([0-9]+\)//g' | sort | uniq -c | sort -rn | head -20
+try "no wall" "$D"; try "wall + all actions" "$W(deny system-necp-client-action)"; try "wall + copy result" "$W(deny system-necp-client-action (necp-client-action NECP_CLIENT_ACTION_COPY_RESULT))"
+try "wall + add" "$W(deny system-necp-client-action (necp-client-action NECP_CLIENT_ACTION_ADD))"; try "wall + op + actions" "$W(deny necp-client-open)(deny system-necp-client-action)"
+try "wall + syscalls, all denied then allowed" "$W(deny syscall-unix)(allow syscall-unix (require-not (require-any (syscall-number SYS_necp_open) (syscall-number SYS_necp_client_action))))"
+say "the Claude app"; for i in $(seq 40); do [ -e /tmp/claude.done ] && break; sleep 1; done
+app() { : > /tmp/hosts; printf '%s' "$2" > /tmp/y.sb; box /tmp/y.sb /Applications/Claude.app/Contents/MacOS/Claude --no-sandbox --proxy-server=http://127.0.0.1:1082 --force-webrtc-ip-handling-policy=disable_non_proxied_udp > /tmp/app.log 2>&1 & local a=$!; sleep 14; printf '%-28s %s, windows: %s, asked for: %s\n' "$1" "$(kill -0 $a 2>/dev/null && echo runs || echo ENDED)" "$(pgrep -f 'Claude Helper \(Renderer\)' | wc -l | tr -d ' ')" "$(sort -u /tmp/hosts | tr '\n' ' ' | cut -c1-200)"; kill $a; wait $a 2>/dev/null; sleep 1; }
+app "wall" "$W"; app "wall + all actions" "$W(deny system-necp-client-action)"
+say "refused"; log show --last 60s --style compact --predicate 'eventMessage CONTAINS "deny" AND process == "kernel"' 2>/dev/null | grep -oE '(^| )(p|n|Claude[^ ]*)\([0-9]+\) deny.*necp.*' | sed -E 's/\([0-9]+\)//g' | sort | uniq -c | sort -rn | head -12

@@ -92,7 +92,13 @@ func realCard() async -> NWInterface? {
 /// The addresses of the router, which Apple's network functions tell every app. The wall cannot keep them back
 func routerAddresses() -> [String] {
     let path = NWPathMonitor(); path.start(queue: DispatchQueue(label: "gateways")); usleep(300_000); defer { path.cancel() }
-    return unique(path.currentPath.gateways.compactMap { if case .hostPort(let host, _) = $0 { return "\(host)" } else { return nil } })
+    return unique(path.currentPath.gateways.compactMap {
+        guard case .hostPort(let host, _) = $0 else { return nil }
+        switch host {      // from the bytes: as text it can be just "?" behind the wall, though the bytes tell it all
+        case .ipv4(let a): return a.rawValue.map(String.init).joined(separator: ".")
+        case .ipv6(let a): var b = [UInt8](a.rawValue), text = [CChar](repeating: 0, count: 64); return inet_ntop(AF_INET6, &b, &text, 64) == nil ? nil : String(cString: text)
+        default: return "\(host)" }
+    })
 }
 /// One web page. With a card, over that card only: any app may ask for this, and many VPN apps let it through
 func fetch(_ host: String, name: String, path: String, over card: NWInterface?) async -> String? {
