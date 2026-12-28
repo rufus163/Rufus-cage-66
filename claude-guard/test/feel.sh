@@ -18,12 +18,12 @@ codesign --force --deep --sign - $T 2>&1 | tail -1; /System/Library/Frameworks/C
 [ -d /Volumes/Extern ] || { hdiutil create -quiet -size 60m -fs APFS -volname Extern /tmp/extern.dmg && hdiutil attach -quiet /tmp/extern.dmg; }; mkdir -p /Volumes/Extern/work
 # What a person allows once, when macOS asks. It counts for the app, however it was started
 now=$(date +%s); for db in "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "/Library/Application Support/com.apple.TCC/TCC.db"; do for s in SystemPolicyDocumentsFolder SystemPolicyDesktopFolder SystemPolicyDownloadsFolder SystemPolicyRemovableVolumes SystemPolicyAppData Microphone Camera ScreenCapture FileProviderDomain Ubiquity; do
-  sudo sqlite3 "$db" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags, last_modified) VALUES ('kTCCService$s', 'local.claudeguard.feel', 0, 2, 3, 1, 'UNUSED', 0, $now);" 2>&1 | head -1; done; done | sort | uniq -c
+  $([ "${db#/Lib}" = "$db" ] || echo sudo) sqlite3 "$db" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags, last_modified) VALUES ('kTCCService$s', 'local.claudeguard.feel', 0, 2, 3, 1, 'UNUSED', 0, $now);" 2>&1 | head -1; done; done | sort | uniq -c
 
 # What a person does outside of the app, when it asks for that
 person() {
   local out="$1" last=0 id what rest a
-  while [ ! -e "$out.over" ]; do read -r id what rest < "$out.ask" 2>/dev/null || { sleep 0.1; continue; }; [ "${id:-0}" != "$last" ] || { sleep 0.1; continue; }; last="$id"; a=done
+  while [ ! -e "$out.over" ]; do [ -s "$out.ask" ] && read -r id what rest < "$out.ask" || { sleep 0.1; continue; }; [ "${id:-0}" != "$last" ] || { sleep 0.1; continue; }; last="$id"; a=done
     case "$what" in
       folder) osascript -e 'tell application "System Events" to keystroke "g" using {command down, shift down}' 2>&1; sleep 1.2; osascript -e "tell application \"System Events\" to keystroke \"$rest\"" 2>&1; sleep 1; shot "${out##*.}folder"; osascript -e 'tell application "System Events" to key code 36' 2>&1; sleep 1.2; osascript -e 'tell application "System Events" to key code 36' 2>&1 ;;
       return) osascript -e 'tell application "System Events" to key code 36' 2>&1 ;;
@@ -44,8 +44,12 @@ person() {
 }
 clean() { osascript -e 'tell application "TextEdit" to quit saving no' > /dev/null 2>&1; pkill -x Safari; pkill -x 'Google Chrome'; osascript -e 'tell application "Finder" to empty trash' > /dev/null 2>&1; pkill -f UserNotificationCenter; }
 go() { rm -f /tmp/feel.$1*; person /tmp/feel.$1 & local me=$! i; shift; "$@" > /tmp/feel.said 2>&1 & for i in $(seq 900); do grep -q '"step":"end"' $out 2>/dev/null && break; sleep 0.5; done; sleep 2; touch $out.over; wait $me; }
-clean; echo "=== opened the normal way"; out=/tmp/feel.without; ( for i in $(seq 100); do sleep 1; [ ! -e $out.over ] || exit; [ -s $out ] || [ $i != 40 ] || shot stuck; done ) & go without open -n -W -a $T --args --out=$out; pkill -f "^$T/Contents/MacOS/"
-clean; sleep 2; echo "=== behind the wall, in Claude's place"; as Feel; bash /tmp/confirm; out=/tmp/feel.with; go with bash /tmp/as.sh claude --out=$out; cat /tmp/feel.said; tail -5 ~/Library/Logs/onlyvpn.log | cut -c1-300
+clean; echo "=== opened the normal way"; out=/tmp/feel.plain; ( for i in $(seq 100); do sleep 1; [ ! -e $out.over ] || exit; [ -s $out ] || [ $i != 40 ] || shot stuck; done ) & go plain open -n -W -a $T --args --out=$out; pkill -f "^$T/Contents/MacOS/"
+clean; sleep 2; echo "=== behind the wall, in Claude's place"; as Feel; bash /tmp/confirm; out=/tmp/feel.wall; go wall bash /tmp/as.sh claude --out=$out; cat /tmp/feel.said; tail -5 ~/Library/Logs/onlyvpn.log | cut -c1-300
+echo "--- how long opening takes, twice each"; opening() { rm -f /tmp/feel.o; "$@" > /dev/null 2>&1 & for i in $(seq 120); do grep -q '"end"' /tmp/feel.o 2>/dev/null && break; sleep 0.5; done; head -1 /tmp/feel.o; wait; sleep 1; }
+for i in 1 2; do echo "plain $(opening open -n -W -a $T --args --out=/tmp/feel.o --only=)"; echo "wall  $(opening bash /tmp/as.sh claude --out=/tmp/feel.o --only=)"; done
+echo "--- starting with the Mac: which part of macOS it goes through"; launchctl print system 2>/dev/null | grep -oE 'com\.apple\.[A-Za-z.]*(smd|backgroundtask|servicemanagement)[A-Za-z.]*' | sort -u | paste -sd' ' -; launchctl print "gui/$(id -u)" 2>/dev/null | grep -oE 'com\.apple\.[A-Za-z.]*(smd|backgroundtask|sharedfilelist|loginitem)[A-Za-z.]*' | sort -u | paste -sd' ' -
+for n in com.apple.xpc.smd com.apple.backgroundtaskmanagement com.apple.coreservices.sharedfilelistd none; do NAME=$n perl -pe 'if (/xpc\.smd"\) \(global-name-prefix/) { $_ = "(deny mach-lookup (global-name-prefix \"$ENV{NAME}\"))\n" }' /tmp/as.sh > /tmp/as1.sh; opening bash /tmp/as1.sh claude --out=/tmp/feel.o --only='start with the Mac' > /dev/null; echo "closing only $n: $(sed -n 2p /tmp/feel.o)"; done
 python3 - <<'P'
 import json, sys
 def read(p):
@@ -54,7 +58,7 @@ def read(p):
         for l in open(p): d = json.loads(l); r[d['step']] = d
     except OSError: pass
     return r
-a, b = read('/tmp/feel.without'), read('/tmp/feel.with'); known = {'start with the Mac (has to stay off)', 'another device at home (has to stay closed)', 'thinks that it is online'}; bad = 0
+a, b = read('/tmp/feel.plain'), read('/tmp/feel.wall')
 print('=== side by side')
 for s in list(a) + [x for x in b if x not in a]:
     if s == 'end': continue
@@ -62,7 +66,7 @@ for s in list(a) + [x for x in b if x not in a]:
     print('%s %-44s %s  %s' % ('same  ' if same else 'DIFFERS', s, t, (y.get('said') or '-')[:110] if same else 'without: %s | with: %s' % ((x.get('said') or '-')[:110], (y.get('said') or '-')[:150])))
 print('%d steps, %d the same' % (len(a), sum(a[s].get('said') == b.get(s, {}).get('said') for s in a)))
 P
-grep -q '"step":"end"' /tmp/feel.with && yes "went through all of it behind the wall" || no "it did not get to the end behind the wall"
+grep -q '"step":"end"' /tmp/feel.wall && yes "went through all of it behind the wall" || no "it did not get to the end behind the wall"; for x in 'start with the Mac (has to stay off)","said":"off"' 'another device at home (has to stay closed)","said":"not reached"'; do grep -qF "$x" /tmp/feel.wall && yes "${x%%\"*}" || no "${x%%\"*}"; done
 echo "--- refused to it"; log show --last 240s --style compact --predicate 'eventMessage CONTAINS "deny" AND process == "kernel"' 2>/dev/null | grep -oE '(Electron|Feel)[^)]*\([0-9]+\) deny.*' | sed -E 's/\([0-9]+\)//g' | sort | uniq -c | sort -rn | head -40 | cut -c1-190
 
 echo "=== the way of Apple's functions, which Claude's quick dictation takes"

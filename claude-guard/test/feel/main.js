@@ -1,8 +1,8 @@
 // A small app of the same kind as Claude (Electron), which does what a person does in Claude all day and writes down whether it works
-// and how long it takes. feel.sh runs it twice: opened the normal way, and by the engine in Claude's place. Electron --out=FILE
+// and how long it takes. feel.sh runs it twice: opened the normal way, and by the engine in Claude's place. Electron --out=FILE [--only=WORDS]
 const { app, BrowserWindow, Menu, Notification, Tray, clipboard, desktopCapturer, dialog, globalShortcut, nativeImage, nativeTheme, net, powerMonitor, powerSaveBlocker, safeStorage, screen, shell, systemPreferences, utilityProcess } = require('electron');
 const began = process.getCreationTime() ?? Date.now(), fs = require('fs'), path = require('path'), os = require('os'), { spawn, spawnSync } = require('child_process');
-const out = (process.argv.find((a) => a.startsWith('--out=')) ?? '--out=/tmp/feel.out').slice(6), home = os.homedir(), extern = '/Volumes/Extern';
+const out = (process.argv.find((a) => a.startsWith('--out=')) ?? '--out=/tmp/feel.out').slice(6), only = process.argv.find((a) => a.startsWith('--only='))?.slice(7), home = os.homedir(), extern = '/Volumes/Extern';
 const urls = [], wakes = []; app.on('open-url', (e, u) => { e.preventDefault(); urls.push(u) }); app.on('activate', () => wakes.push(1)); app.on('window-all-closed', () => {});
 const say = (o) => fs.appendFileSync(out, JSON.stringify(o) + '\n'), nap = (ms) => new Promise((r) => setTimeout(r, ms));
 // The part of a person outside: feel.sh reads what it should do, and answers
@@ -29,7 +29,7 @@ const steps = [
   ['50 commands', () => { const t = Date.now(); for (let i = 0; i < 50; i++) spawnSync('/usr/bin/true'); return ['done', Date.now() - t] }],
   ['Git in a project of 3000 files', () => { const d = '/tmp/feel-git'; sh(`rm -rf ${d}; mkdir ${d}; cd ${d}; for i in $(seq 3000); do echo $i > f$i; done; git init -q; git add .; git -c user.name=x -c user.email=x@example.com commit -qm x`); const t = Date.now(); let s = ''; for (let i = 0; i < 5; i++) s = run('git', ['status', '--short'], { cwd: d }); return [s === 'code 0' ? 'clean' : s, Date.now() - t] }],
   ['a command in the shell of the Terminal', () => run('/bin/zsh', ['-lic', 'echo fine; command -v git >/dev/null && echo git']).replace(/\s+/g, ' ')],
-  ['a Terminal inside', () => run('/usr/bin/script', ['-q', '/dev/null', '/bin/echo', 'terminal works']).replace(/\^D|[\b\r]/g, '').trim()],
+  ['a Terminal inside', () => run('/usr/bin/python3', ['-c', 'import pty; pty.spawn(["/bin/sh", "-c", "tty > /dev/null && echo terminal works"])']).replace(/\^D|[\b\r]/g, '').trim()],
   ['choosing a folder', async () => { const p = dialog.showOpenDialog(win, { properties: ['openDirectory'] }); await nap(1500); const a = await please(`folder ${extern}/work`); const r = await Promise.race([p, nap(9000).then(() => null)]); return r ? (r.canceled ? 'cancelled' : r.filePaths.join()) : `still open (${a})` }],
   ['saving a file', async () => { const p = dialog.showSaveDialog(win, { defaultPath: path.join(home, 'Documents', 'saved.txt') }); await nap(1500); await please('return'); const r = await Promise.race([p, nap(9000).then(() => null)]); return r ? (r.canceled ? 'cancelled' : r.filePath.replace(home, '~')) : 'still open' }],
   ['open a website in the browser', async () => { await shell.openExternal('https://example.com/'); return 'handed over, ' + await please('browser') }],
@@ -47,7 +47,7 @@ const steps = [
   ['keeps the Mac awake', async () => { const i = powerSaveBlocker.start('prevent-app-suspension'), j = powerSaveBlocker.start('prevent-display-sleep'); await nap(300); const a = await please('awake'); powerSaveBlocker.stop(i); powerSaveBlocker.stop(j); return a }],
   ['a command that keeps it awake', async () => { const c = spawn('/usr/bin/caffeinate', ['-dims', '-t', '12']); await nap(600); const a = await please('caffeinate'); c.kill(); return a }],
   ['shortcut from anywhere', async () => { let hit = 0; const ok = globalShortcut.register('Command+Alt+Shift+K', () => hit++); await please('shortcut'); await until(() => hit, 3000); globalShortcut.unregisterAll(); return `${ok ? 'accepted' : 'refused'}, ${hit ? 'heard' : 'not heard'}` }],
-  ['copy and paste', async () => { clipboard.writeText('copied'); const a = clipboard.readText(), outside = await please('paste'); clipboard.writeImage(nativeImage.createFromDataURL('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==')); return `${a}, outside ${outside}, picture ${!clipboard.readImage().isEmpty()}` }],
+  ['copy and paste', async () => { clipboard.writeText('copied'); const a = clipboard.readText(), outside = await please('paste'); const p = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='; const seen = await page(`async () => { await navigator.clipboard.write([new ClipboardItem({ 'image/png': (await fetch('${p}')).blob() })]); return (await navigator.clipboard.read())[0].types.join() }`); return `${a}, outside ${outside}, picture ${seen}` }],
   ['a picture of the screen', async () => { const s = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 400, height: 300 } }); return `${systemPreferences.getMediaAccessStatus('screen')}, screens ${s.filter((x) => x.id.startsWith('screen')).length}, windows ${s.some((x) => x.id.startsWith('window')) ? 'yes' : 'none'}, picture ${s.length > 0 && !s[0].thumbnail.isEmpty()}` }],
   ['microphone', async () => `${await Promise.race([systemPreferences.askForMediaAccess('microphone'), nap(5000).then(() => 'macOS asks')])}, ${systemPreferences.getMediaAccessStatus('microphone')}, ${await page(`async () => { const s = await Promise.race([navigator.mediaDevices.getUserMedia({ audio: true }), new Promise((r) => setTimeout(() => r(null), 5000))]); if (!s) return 'waits'; const l = s.getAudioTracks()[0].label; s.getTracks().forEach((t) => t.stop()); return 'hears: ' + l }`)}`],
   ['camera', async () => page(`async () => { const s = await Promise.race([navigator.mediaDevices.getUserMedia({ video: true }), new Promise((r) => setTimeout(() => r(null), 4000))]); return s ? 'sees' : 'waits' }`)],
@@ -68,9 +68,10 @@ const steps = [
   ['another device at home (has to stay closed)', () => sh('curl -s -m 3 --noproxy "*" -o /dev/null -w "%{http_code}" http://$(route -n get default 2>/dev/null | awk \'/gateway/{print $2}\' | grep . || echo 192.168.64.1)/; echo " $?"').endsWith(' 0') ? 'reached' : 'not reached'],
 ];
 app.whenReady().then(async () => {
+  const ready = Math.round(Date.now() - began);
   Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]));
   win = new BrowserWindow({ width: 900, height: 600, show: false, title: 'Feel' }); const shown = new Promise((r) => win.once('ready-to-show', () => { win.show(); r() }));
-  await win.loadFile(path.join(__dirname, 'index.html')); await shown; say({ step: 'opens its window', said: 'yes', ms: Math.round(Date.now() - began) }); await nap(1500);
-  for (const [step, does] of steps) { const t = Date.now(); let said, ms; try { const r = await Promise.race([Promise.resolve().then(does), nap(30000).then(() => 'no answer in 30 seconds')]); [said, ms] = Array.isArray(r) ? r : [r] } catch (e) { said = 'no: ' + String(e.message ?? e).slice(0, 160) } say({ step, said: String(said), ms, took: Date.now() - t }) }
+  await win.loadFile(path.join(__dirname, 'index.html')); await shown; say({ step: 'opens its window', said: 'yes', ms: Math.round(Date.now() - began), ready }); await nap(1500);
+  for (const [step, does] of steps) { if (only !== undefined && !(only && step.includes(only))) continue; const t = Date.now(); let said, ms; try { const r = await Promise.race([Promise.resolve().then(does), nap(30000).then(() => 'no answer in 30 seconds')]); [said, ms] = Array.isArray(r) ? r : [r] } catch (e) { said = 'no: ' + String(e.message ?? e).slice(0, 160) } say({ step, said: String(said), ms, took: Date.now() - t }) }
   say({ step: 'end' }); app.exit(0);
 });
