@@ -28,10 +28,11 @@ static class Kept {
     [DllImport("crypt32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CryptUnprotectData(ref Blob a, IntPtr name, IntPtr b, IntPtr c, IntPtr d, int flags, out Blob made);
 }
 
-/// What you can switch, and how each begins
+/// What you can switch, and how each begins. What could get your account banned is protected first (part A). Then come Claude's features: a protection that would cost one
+/// is off until you switch it on (part B). What costs no feature is always on
 static class Options {
     static bool Is(string name, string other) { return Path.DirectorySeparatorChar == '\\' && Kept.Text(name) == other; }
-    public static bool Keys { get { return !Is("keys", "closed"); } } public static bool Screen { get { return !Is("screen", "closed"); } } public static bool Localhost { get { return Is("localhost", "open"); } } public static bool Microphone { get { return Is("microphone", "open"); } }
+    public static bool Keys { get { return !Is("keys", "closed"); } } public static bool Screen { get { return !Is("screen", "closed"); } } public static bool Localhost { get { return !Is("localhost", "closed"); } } public static bool Microphone { get { return !Is("microphone", "closed"); } }
     /// Whether Claude goes on with an address of your VPN's that you have not confirmed
     public static bool Unpaused { get { return Is("pause", "open"); } }
     /// Whether Claude sees this PC's own time zone and region, and not those of your home
@@ -43,16 +44,16 @@ static class Options {
             new Switch { Id = "pause", Part = "A", Open = Unpaused, Title = "Pause Claude when my VPN's address changes", Text = "Claude is only let out with addresses that you confirmed as your VPN's. With any other it is paused, until you say that it is your VPN's.", Off = "Claude goes on with whatever address your VPN app gives it, also one in another country. With your real address it is still stopped." },
             new Switch { Id = "zone", Part = "A", Open = Zone, Title = "Always show Los Angeles time", Text = "Claude, its pages and Claude Code see the time zone America/Los_Angeles, wherever you are. The time zone and the clock of this PC stay as they are.", Off = "Claude sees the time zone of this PC, and so roughly where you are." },
             new Switch { Id = "region", Part = "A", Open = Region, Title = "Always show the United States as region", Text = "Your languages and their order stay the same. Only their region is another one for Claude: English (Singapore) becomes English (United States).", Off = "Claude sees the region that is set on this PC, and dates and numbers as they are written there." },
+            new Switch { Id = "location", Part = "A", Title = "Where I am, and my Wi-Fi", Text = "Claude can ask neither Windows' location service nor the Wi-Fi card, which shows the networks around you. Both could tell another place than Los Angeles.", Lock = "Always on" },
             new Switch { Id = "keys", Open = Keys, Title = "Hide my keys, logins and history", Text = "SSH keys, saved logins in files, and the history of your browsers and terminal. Your other files stay open to Claude either way.", Off = "Claude can use them for you, for example for Git. What it reads can end up with Anthropic, and there can be passwords in it, or traces of your real address." },
-            new Switch { Id = "microphone", Open = Microphone, Title = "Keep my microphone from Claude", Text = "Claude and the programs it starts cannot listen.", Off = "For speaking with Claude. Claude and the programs it starts can listen, and what they hear can end up with Anthropic. It counts from the next start of Claude, and Windows' own microphone setting has to be on as well." },
-            new Switch { Id = "screen", Open = Screen, Title = "Keep my screen from Claude", Text = "The Claude app cannot take a picture of your screen. But then Windows' own dialogs in Claude, such as choosing a file or a folder, stay black, and the terminal with Claude Code cannot be opened.", Off = "Claude needs this for choosing files and folders, and for the terminal. The Claude app could also take a picture of your screen, with whatever is on it. Programs that it starts could not." },
-            new Switch { Id = "localhost", Open = Localhost, Title = "Hide my name servers and my network's name", Text = "Node, Python and browsers still know the name \"localhost\", and 127.0.0.1 always works.", Off = "Every program knows the name \"localhost\". But programs can then also read the addresses of your name servers, which is often your router's, and the name of your network." },
-            new Switch { Id = "location", Title = "Where I am, and my Wi-Fi", Text = "Claude can ask neither Windows' location service nor the Wi-Fi card, which shows the networks around you.", Lock = "Always on" },
+            new Switch { Id = "microphone", Open = Microphone, Title = "Keep my microphone from Claude", Text = "Claude and the programs it starts cannot listen.", Off = "Speaking with Claude works. Claude and the programs it starts can listen, and what they hear can end up with Anthropic. Windows' own microphone setting has to be on as well. A change counts from the next start of Claude." },
+            new Switch { Id = "screen", Open = Screen, Title = "Keep my screen from Claude", Text = "Claude cannot take a picture of your screen. But then Windows' own dialogs in Claude, such as choosing a file or a folder, stay black, and the terminal with Claude Code cannot be opened.", Off = "Screenshots, choosing files and folders, and the terminal work. Claude and the programs it starts could take a picture of your screen, with whatever is on it." },
+            new Switch { Id = "localhost", Open = Localhost, Title = "Hide my name servers and my network's name", Text = "Node, Python and browsers still know the name \"localhost\", other programs do not. 127.0.0.1 always works.", Off = "Local servers work in every program, by the name \"localhost\". Programs could look up the addresses of your name servers, which is often your router's, and the name of your network." },
             new Switch { Id = "account", Title = "Passwords that Windows keeps, and my other programs", Text = "Claude runs in a Windows account of its own. It cannot read what Windows keeps for you in its Credential Manager, look into your running programs, type into them, or make something start with Windows.", Lock = "Always on" },
             new Switch { Id = "vpnfiles", Title = "My VPN app's own files", Text = "Your servers and their passwords are in there, and lists of connections, some with your real address.", Lock = "Always on" } };
     }
     /// `begins`: whether it is open as long as you say nothing
-    public static void Set(string name, bool open) { bool begins = name == "keys" || name == "screen"; Kept.Text(name, open == begins ? null : open ? "open" : "closed"); }
+    public static void Set(string name, bool open) { bool begins = name == "keys" || name == "screen" || name == "microphone" || name == "localhost"; Kept.Text(name, open == begins ? null : open ? "open" : "closed"); }
 }
 
 class Wall : IDisposable {
@@ -118,10 +119,9 @@ class Wall : IDisposable {
     public void Links(string exe) { using (var k = Registry.Users.CreateSubKey(Sid.Value + @"_Classes\claude")) { k.SetValue("", "URL:Claude"); k.SetValue("URL Protocol", ""); using (var c = k.CreateSubKey(@"shell\open\command")) c.SetValue("", "\"" + exe + "\" " + Flags + " \"%1\""); }
     }
     /// A terminal of Windows with Claude Code in it. When Claude Code ends, the terminal stays. (Started this way it is Windows' own old one: the newer one starts only for you.)
-    /// Windows draws its window only if that may see the screen. Claude Code, and all that it starts, may not: it waits until that right is gone again.
     /// The few lines are in a file, as that terminal takes a command apart wherever there is a space in a path
     public static string Terminal { get {
-        string s = Environment.SystemDirectory + "\\", file = Path.Combine(Code.Folder, "claude-here.cmd"); File.WriteAllText(file, "@echo off\r\ntitle Claude Code, behind your VPN\r\nstart \"\" /wait \"%~dp0..\\Claude Guard.exe\" --blind\r\nif errorlevel 1 (echo Claude Code was not started: it could have seen your screen. Close this window and try again.& exit /b 1)\r\n\"%~dp0claude.exe\"\r\n"); return "\"" + s + "conhost.exe\" \"" + s + "cmd.exe\" /d /k claude-here";
+        string s = Environment.SystemDirectory + "\\", file = Path.Combine(Code.Folder, "claude-here.cmd"); File.WriteAllText(file, "@echo off\r\ntitle Claude Code, behind your VPN\r\n\"%~dp0claude.exe\"\r\n"); return "\"" + s + "conhost.exe\" \"" + s + "cmd.exe\" /d /k claude-here";
     } }
     public const string Flags = "--proxy-server=http://127.0.0.1:7171 --force-webrtc-ip-handling-policy=disable_non_proxied_udp";
 
@@ -129,9 +129,9 @@ class Wall : IDisposable {
     public Started Start(string line, string folder, SafeHandle output, bool window, out SafeFileHandle job, Dictionary<string, string> more = null) {
         lock (one) { var j = Win.Job(); try { Network.Join(j, network); var v = new Dictionary<string, string>(Variables, StringComparer.OrdinalIgnoreCase); if (more != null) foreach (var p in more) v[p.Key] = p.Value; var made = Win.Start(Options.Microphone ? hears : token, line, folder, v, new SafeHandle[] { j }, output, null, window); job = j; return made; } catch { j.Dispose(); throw; } }
     }
-    /// What Claude itself needs for Windows' dialogs, while it starts: how they look, and to see the screen (see Desktop.See). Then taken away again
-    public void Ready(bool sees) { Desktop.Theme(Session, Sid, true); if (sees) There(Session, Sid, "see"); }
-    public void Steady() { There(Session, Sid, "on"); }
+    /// What Claude needs for Windows' dialogs: how they look, and to see the screen (see Desktop.See), unless you keep it from Claude
+    public void Ready(bool sees) { Theme(); There(Session, Sid, sees ? "see" : "on"); }
+    public void Theme() { Desktop.Theme(Session, Sid, true); }
     /// To be called again and again: Windows forgets a part of it when a service starts anew or a network card comes. Returns whether it had to do something
     public bool Again() { if (!doors.Changed) return false; doors.Again(true); return true; }
     /// Again only what services open to everybody when they start
@@ -152,6 +152,7 @@ class Wall : IDisposable {
         var you = new SecurityIdentifier(userSid); string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows); var apart = new[] { windows, Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), Environment.GetEnvironmentVariable("ProgramW6432"), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), Path.Combine(Path.GetPathRoot(windows), "Users"), yours, Home }.Where(d => !string.IsNullOrEmpty(d)).ToList();
         foreach (string drive in Drives(true).Where(Due)) foreach (string f in Looked(drive, () => Opening.Lonely(drive, you, Sid, p => apart.Any(d => Inside(p, d) || Inside(d, p)))).Where(f => Shared.Wrong(f, yours) == null)) { if (stop()) return; say("a folder that is yours alone is opened to Claude, on " + drive); Kept.List("given", Kept.List("given").Concat(new[] { f })); Opening.Allow(f, Sid, Opening.Use, (n, bad) => far(n), stop, you); Pass(f, Sid); }
         Kept.List("copied", Copies.Copy(entered, yours, Home, Options.Keys, Kept.List("copied"))); Yours_(userSid, yours);
+        SafeFileHandle yourself; if (Service.WTSQueryUserToken(Session, out yourself)) using (yourself) Kept.List("logins", Logins.Copy(yourself, entered, Options.Keys, Kept.List("logins")));
     }
     /// When each drive was looked through, and how long that took. A folder that you make later is found at the next check;
     /// a drive that takes long is not looked through again before ten minutes are over
@@ -185,8 +186,13 @@ class Wall : IDisposable {
     string Path_ { get { return path ?? (path = Variables.ContainsKey("PATH") ? Variables["PATH"] : ""); } } string path;
     /// Git's own settings for these programs, in variables so that no file is changed: your folders belong to you and not to Claude's account, which Git would refuse to work in
     void Git(string yours) {
-        var all = new List<string[]> { new[] { "http.schannelCheckRevoke", "false" }, new[] { "safe.directory", "*" } }; if (File.Exists(yours)) all.Add(new[] { "include.path", yours.Replace('\\', '/') });
+        var all = new List<string[]> { new[] { "http.schannelCheckRevoke", "false" }, new[] { "safe.directory", "*" } }; if (File.Exists(yours)) { all.Add(new[] { "include.path", yours.Replace('\\', '/') }); foreach (string key in Proxies(File.ReadAllText(yours))) all.Add(new[] { key, "http://127.0.0.1:" + Door }); }
         Variables["GIT_CONFIG_COUNT"] = "" + all.Count; for (int i = 0; i < all.Count; i++) { Variables["GIT_CONFIG_KEY_" + i] = all[i][0]; Variables["GIT_CONFIG_VALUE_" + i] = all[i][1]; }
+    }
+    /// A way by a port of this PC, as one sets it in Git for a VPN app, leads nowhere behind the wall: the names of those settings, so that they can lead through the passage
+    public static List<string> Proxies(string settings) {
+        var all = new List<string>(); string part = ""; foreach (string l in settings.Split('\n')) { var m = Regex.Match(l, @"^\s*\[(https?)(?:\s+""([^""]+)"")?\s*\]", RegexOptions.IgnoreCase); if (m.Success) part = m.Groups[1].Value.ToLowerInvariant() + (m.Groups[2].Success ? "." + m.Groups[2].Value : ""); else if (Regex.IsMatch(l, @"^\s*\[")) part = "";
+            if (part != "" && Regex.IsMatch(l, @"^[^#;]*\bproxy\s*=.*(127\.0\.0\.1|localhost)", RegexOptions.IgnoreCase)) all.Add(part + ".proxy"); } return all.Distinct().ToList();
     }
     /// What version 1.0 did is taken back once: it closed the folders next to Windows' own, and marked those that you gave to Claude
     static void First(SecurityIdentifier sid, Action<string> say) {

@@ -23,17 +23,14 @@ static class Desktop {
         int n = 0; foreach (string f in new[] { @"\Sessions\" + session + @"\Windows", @"\Windows" }) foreach (var o in Win.Objects(f)) if (o.Value == "Section" && o.Key.StartsWith("Theme")) using (var h = Win.Section(f + "\\" + o.Key)) { var was = h == null ? null : Win.Security(h); var b = was == null ? null : Win.Allow(was, sid, on ? 0x20005 : 0); if (b != null && Win.Security(h, b)) n++; }
         return n;
     }
-    /// With `less`: without what is needed to photograph the screen (0x200) or follow keys (8, 10 and 20 of the desktop)
-    public static void Open(SecurityIdentifier sid, bool less) { Open(sid, less ? 0x2016F : 0xF037F, less ? 0x200C7 : 0xF01FF); }
-    /// The same, and it may see the screen: Windows draws its own dialogs, for choosing a file, black in programs that may not. A program keeps
-    /// this if it had it when it started. So Claude itself gets it, and what it starts later does not
-    public static void See(SecurityIdentifier sid) { Open(sid, 0x2036F, 0x200C7); }
+    /// With `less`: without what is needed to photograph the screen (0x200) or follow keys (8, 10 and 20 of the desktop). A program gets a keyboard shortcut only with 0x10 of the screen
+    public static void Open(SecurityIdentifier sid, bool less) { Open(sid, less ? 0x2017F : 0xF037F, less ? 0x200C7 : 0xF01FF); }
+    /// The same, and it may see the screen: Windows draws its own dialogs, for choosing a file, black in programs that may not
+    public static void See(SecurityIdentifier sid) { Open(sid, 0x2037F, 0x200C7); }
     public static void Open(SecurityIdentifier sid, int onStation, int onDesktop) {
         IntPtr station = OpenWindowStation("winsta0", false, 0x60000), was = GetProcessWindowStation(); Win.Check(station != IntPtr.Zero, "screen"); SetProcessWindowStation(station);
         try { Allow(station, sid, onStation); IntPtr d = OpenDesktop("default", 0, false, 0x60000 | 0x81); Win.Check(d != IntPtr.Zero, "desktop"); try { Allow(d, sid, onDesktop); } finally { CloseDesktop(d); } } finally { SetProcessWindowStation(was); CloseWindowStation(station); }
     }
-    /// Asked by a program behind the wall: waits until programs that start now can no longer see the screen
-    public static bool Blind(int patience) { for (var clock = System.Diagnostics.Stopwatch.StartNew(); clock.ElapsedMilliseconds < patience; System.Threading.Thread.Sleep(40)) { IntPtr s = OpenWindowStation("winsta0", false, 0x200); if (s == IntPtr.Zero) return true; CloseWindowStation(s); } return false; }
     public static void Close(SecurityIdentifier sid) { Open(sid, 0, 0); }
     static void Allow(IntPtr h, SecurityIdentifier sid, int access) {
         int what = 4, n; GetUserObjectSecurity(h, ref what, null, 0, out n); var b = new byte[n]; Win.Check(GetUserObjectSecurity(h, ref what, b, n, out n), "permissions of the screen"); var sd = new RawSecurityDescriptor(b, 0); var acl = sd.DiscretionaryAcl; if (acl == null) return;

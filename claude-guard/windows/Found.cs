@@ -65,7 +65,7 @@ static class Found {
     const string Gap = "The protection has a gap here, so Claude is not started. Restart Windows and check again. If it stays red, copy the report and tell whoever gave you Claude Guard: it has no addresses or names in it.";
 
     /// `read`: what the ways to read got; `own`: what they must not get. Red for an address or your router, green for the rest
-    public static List<Row> Reading(List<Tried> read, List<KeyValuePair<string, string>> own) {
+    public static List<Row> Reading(List<Tried> read, List<KeyValuePair<string, string>> own, bool names = false) {
         var all = new List<Row>(); var told = read.ToDictionary(t => t, t => Told(t.Got, own)); int n = read.Count(t => t.Got != "" && !t.Got.StartsWith("(no answer)"));      // one that did not end in time shows nothing
         Action<string, string, string> one = (kind, title, what) => {
             bool have = own.Any(o => o.Key == kind); var by = told.Where(t => t.Value.Contains(kind)).Select(t => t.Key.Name).ToList(); if (!have) { all.Add(Line(Net, 2, title, "This PC has none now", what)); return; }
@@ -73,6 +73,8 @@ static class Found {
         };
         one("IPv6", "Your IPv6 address", "It leads to your home, and its first half stays the same for a long time. IPv6 stays on for you and your other apps; only Claude cannot see it.");
         one("IPv4", "Your IPv4 address", "The one of this PC at home, and the one your provider gave you."); one("router", "Your router", "Its address, and the name servers it gives this PC.");
+        // every program knows the name "localhost" only if the setting is open that has the name servers in it
+        var router = all.Last(); if (names && router.Level == 0 && router.Value == "Claude can read it") { router.Level = 1; router.Chosen = true; router.Title = "The address of your router"; router.Value = "Can be looked up, so that local servers work in every program"; router.Why = "It is the address inside your home, such as 192.168.0.1, and not the one that websites see. The Claude app does not read it by itself. A program could look it up in Windows' settings."; router.Fix = "To close it, switch on \"Hide my name servers and my network's name\" on the first page. Then only Node, Python and browsers know the name \"localhost\"."; router.Short = "can be looked up, as you chose"; }
         var where = read.Where(t => Regex.IsMatch(t.Name, "location|Wi-Fi|wlan")).ToList(); var gave = where.Where(t => t.Got.Contains("FOUND location") || Regex.IsMatch(t.Got, @"(?m)^\s*B?SSID\s*:\s*\S")).Select(t => t.Name).ToList(); const string far = "Windows works out where you are from the Wi-Fi networks around you, and the name of a Wi-Fi alone can show where somebody lives.";
         if (where.Count > 0) all.Add(gave.Count > 0 ? Line(Net, 0, Where, "Claude can find it out", far + " It got through by: " + string.Join(", ", gave) + ".", Gap, "can be found out by: " + string.Join(", ", gave)) : Line(Net, 2, Where, "Closed: " + where.Count + (where.Count == 1 ? " way was tried" : " ways were tried"), far, "", "closed, " + where.Count + " tried"));
         return all;
@@ -81,7 +83,8 @@ static class Found {
     public static List<Row> Private(List<Tried> tried, HashSet<string> there, bool keys) {
         var all = new List<Row>(); if (tried.Count < 10) { all.Add(Line(Files, 0, "Your private files", "Could not be tried", "Whether Claude can open them is not known.", Gap)); return all; } Func<Tried, bool> opened = t => t.Got.StartsWith("OPENED");
         foreach (var g in Groups) { var part = tried.Where(t => g.Value.Any(x => t.Name.StartsWith(x))).ToList(); if (part.Count == 0) continue; var open = part.Where(opened).Select(t => t.Name).ToList(); bool any = part.Any(t => there.Contains(t.Name)), secret = Secret.Contains(g.Key); if (secret && keys) continue;
-            if (open.Count > 0) all.Add(Line(Files, 0, g.Key, "Claude can open them", "Opened: " + string.Join(", ", open) + ".", Gap, "can be opened: " + string.Join(", ", open))); else all.Add(Line(Files, 2, g.Key, any || !secret ? "Closed to Claude" : "Closed to Claude (none found here)", About[g.Key], "", "closed")); }
+            // red is what leads out past the wall or to your real address. Anything else is private and no reason to keep Claude from you: that is only said
+            bool grave = g.Key == "Your other programs" || g.Key == "Your VPN app's own files"; if (open.Count > 0) all.Add(Line(Files, grave ? 0 : 1, g.Key, "Claude can open them", "Opened: " + string.Join(", ", open) + ".", grave ? Gap : "Claude can be opened. To have it closed, restart Windows and check again.", "can be opened: " + string.Join(", ", open))); else all.Add(Line(Files, 2, g.Key, any || !secret ? "Closed to Claude" : "Closed to Claude (none found here)", About[g.Key], "", "closed")); }
         if (keys) all.Add(Line(Files, 1, Secrets, "Open to Claude, as you chose", "SSH keys, saved logins in files, and the history of your browsers and terminal. Claude can use them for you, and what it reads can end up with Anthropic. There can be passwords in them, or traces of your real address. Passwords that your browsers keep are encrypted for your own account: Claude can copy such a file, but not read it.", "To close them, switch on \"Hide my keys, logins and history\" on the first page.", "open, as you chose")); if (keys) all[all.Count - 1].Chosen = true;
         all.Add(Line(Files, 2, "Your documents and other files", "Open to Claude, as to any program of yours", "Claude can read and change what is in your own folder and on your other drives. What programs keep in the background (AppData, and folders that begin with a dot) it can only read, so that nothing can be planted there that starts without protection.", "", "open")); return all;
     }
@@ -142,8 +145,8 @@ static class Found {
     /// The report to copy: no addresses, names, folders or serial numbers
     /// Whether the Claude app may see the screen
     public static Row Screen(bool open) {
-        var r = new Row { Group = Seen, Level = open ? 1 : 2, Title = "Pictures of your screen", Value = open ? "The Claude app could take one, programs that it starts could not" : "Closed to Claude", Short = open ? "the Claude app could take one" : "closed",
-            Why = open ? "Windows gives this together with what Claude needs for Windows' own dialogs, such as choosing a file or a folder. So Claude could see an address or a password while it is on your screen." : "Because of that, Windows' own dialogs in Claude, such as choosing a file or a folder, are black.",
+        var r = new Row { Group = Seen, Level = open ? 1 : 2, Title = "Pictures of your screen", Value = open ? "Claude can take one" : "Closed to Claude", Short = open ? "can be taken" : "closed",
+            Why = open ? "Claude needs this for screenshots, and Windows for its own dialogs in Claude, such as choosing a file or a folder. So Claude could see an address or a password while it is on your screen." : "Because of that, Windows' own dialogs in Claude, such as choosing a file or a folder, are black.",
             Fix = open ? "Keep such things off the screen while Claude is open. Or switch on \"Keep my screen from Claude\" on the first page." : "", Chosen = open }; return r;
     }
     // ---------- what the check comes to ----------

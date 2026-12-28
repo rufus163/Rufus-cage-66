@@ -35,6 +35,17 @@ static class Links {
         string browser = Browser(); if (browser == null) return false;
         Process.Start(new ProcessStartInfo(browser, (Path.GetFileName(browser).ToLowerInvariant() == "firefox.exe" ? "" : "--no-first-run " + Wall.Flags + " ") + "\"" + link + "\"") { UseShellExecute = false }).Dispose(); return true;
     }
+    /// For ssh, which knows nothing of the way through the VPN: what it says goes to that server over the passage, and the answers come back (see Copies.Ssh)
+    public static int Through(string host, string port) {
+        try { using (var c = new System.Net.Sockets.TcpClient("127.0.0.1", Wall.Door)) {
+            var net = c.GetStream(); c.NoDelay = true; var ask = Encoding.ASCII.GetBytes("CONNECT " + (host.Contains(":") ? "[" + host + "]" : host) + ":" + port + " HTTP/1.1\r\nHost: " + host + ":" + port + "\r\n\r\n"); net.Write(ask, 0, ask.Length);
+            var head = new StringBuilder(); while (!head.ToString().EndsWith("\r\n\r\n")) { int b = net.ReadByte(); if (b < 0 || head.Length > 9000) break; head.Append((char)b); }
+            if (!Regex.IsMatch(head.ToString(), @"^HTTP/1\.\d 200")) { using (var e = Console.OpenStandardError()) { var why = Encoding.UTF8.GetBytes("Claude Guard: no way to " + host + " through your VPN (" + head.ToString().Split('\r')[0] + ")\n"); e.Write(why, 0, why.Length); } return 1; }
+            using (var i = Console.OpenStandardInput()) using (var o = Console.OpenStandardOutput()) {
+                new Thread(() => { try { Pour(i, net); c.Client.Shutdown(System.Net.Sockets.SocketShutdown.Send); } catch (Exception) { } }) { IsBackground = true }.Start(); Pour(net, o); }
+        } return 0; } catch (IOException) { return 1; } catch (System.Net.Sockets.SocketException) { return 1; }
+    }
+    static void Pour(Stream a, Stream b) { var room = new byte[65536]; for (int n; (n = a.Read(room, 0, room.Length)) > 0; ) { b.Write(room, 0, n); b.Flush(); } }
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr above, IntPtr after, string kind, string title);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr w);
     [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr w, out int id);

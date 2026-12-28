@@ -111,7 +111,7 @@ class Doors {
     // Claude's programs may talk to these, which start programs, draw windows and letters, play sound and keep secrets. To no other. (Dhcp: programs
     // get no list of network cards without it, not even an empty one, and some then stop. It says nothing about cards in another network)
     static readonly HashSet<string> Basic = new HashSet<string>(("DcomLaunch RpcSs RpcEptMapper LSM Dhcp BrokerInfrastructure SystemEventsBroker PlugPlay Power ProfSvc UserManager Themes FontCache FontCache3.0.0.0 AudioSrv AudioEndpointBuilder SamSs KeyIso VaultSvc EFS Netlogon CryptSvc " +
-        "TextInputManagementService TabletInputService StateRepository CoreMessagingRegistrar gpsvc WinDefend DeviceInstall").Split(' '), StringComparer.OrdinalIgnoreCase);
+        "TextInputManagementService TabletInputService StateRepository CoreMessagingRegistrar gpsvc WinDefend DeviceInstall WpnUserService WpnService").Split(' '), StringComparer.OrdinalIgnoreCase);
     static readonly string[] Pipes = { "atsvc", "wkssvc", "srvsvc", "spoolss", "eventlog", "trkwks", "tapsrv", "SessEnvPublicRpc", "W32TIME_ALT", "winreg", "ROUTER", "browser", "epmapper", "docker_engine", "docker_engine_linux", "docker_engine_windows", "dockerDesktopEngine", "openssh-ssh-agent", "cowork-vm-service", "cowork-vm-service-cli" };
     int[] last = { };
     /// Whether a service started or ended since the last time

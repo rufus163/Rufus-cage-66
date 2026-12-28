@@ -23,8 +23,6 @@ class State {
     /// Something that the window says besides: a warning, and how far the download of Claude Code is. `Opened`: "claude", "terminal"
     public string Warn = "", Code = "", Home = ""; public List<string> Opened = new List<string>(); public List<Switch> Switches = new List<Switch>();
     public List<Row> Rows = new List<Row>(); public List<string> Confirmed = new List<string>(), Folders = new List<string>(), New = new List<string>(), Drives = new List<string>();
-    /// The Claude app ended and started itself anew. It may see the screen only if Claude Guard started it, so Windows' own dialogs stay empty in it
-    public bool Restarted;
     /// Another Claude, without protection, was opened while the one in here is open
     public bool Loose;
 }
