@@ -136,11 +136,15 @@ class Wall : IDisposable {
         var given = Kept.List("folders"); foreach (string f in Known(userSid, yours).Concat(given).Where(f => !Inside(f, yours) && Directory.Exists(f))) if (Opening.Has(f, Sid, false) != Opening.Use) { Kept.List("given", Kept.List("given").Concat(new[] { f })); Opening.Allow(f, Sid, Opening.Use, (n, bad) => far(n), stop, given.Contains(f) ? new SecurityIdentifier(userSid) : null); if (given.Contains(f)) Pass(f, Sid); }
         // and folders on your drives that their permissions keep for you alone: Claude's account gets its line there as well, as if you had given them
         var you = new SecurityIdentifier(userSid); string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows); var apart = new[] { windows, Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), Environment.GetEnvironmentVariable("ProgramW6432"), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), Path.Combine(Path.GetPathRoot(windows), "Users"), yours, Home }.Where(d => !string.IsNullOrEmpty(d)).ToList();
-        foreach (string drive in Drives(true).Where(d => looked.Add(d))) foreach (string f in Opening.Lonely(drive, you, Sid, p => apart.Any(d => Inside(p, d) || Inside(d, p))).Where(f => Shared.Wrong(f, yours) == null)) { if (stop()) return; say("a folder that is yours alone is opened to Claude, on " + drive); Kept.List("given", Kept.List("given").Concat(new[] { f })); Opening.Allow(f, Sid, Opening.Use, (n, bad) => far(n), stop, you); Pass(f, Sid); }
+        foreach (string drive in Drives(true).Where(Due)) foreach (string f in Looked(drive, () => Opening.Lonely(drive, you, Sid, p => apart.Any(d => Inside(p, d) || Inside(d, p)))).Where(f => Shared.Wrong(f, yours) == null)) { if (stop()) return; say("a folder that is yours alone is opened to Claude, on " + drive); Kept.List("given", Kept.List("given").Concat(new[] { f })); Opening.Allow(f, Sid, Opening.Use, (n, bad) => far(n), stop, you); Pass(f, Sid); }
         Kept.List("copied", Copies.Copy(entered, yours, Home, Options.Keys, Kept.List("copied"))); Yours_(userSid, yours);
     }
-    /// Drives that were looked through since Claude Guard was opened: once is enough, as it takes a moment
-    static readonly HashSet<string> looked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    /// When each drive was looked through, and how long that took. A folder that you make later is found at the next check;
+    /// a drive that takes long is not looked through again before ten minutes are over
+    static readonly Dictionary<string, long[]> looked = new Dictionary<string, long[]>(StringComparer.OrdinalIgnoreCase);
+    static readonly System.Diagnostics.Stopwatch since = System.Diagnostics.Stopwatch.StartNew();
+    static bool Due(string drive) { long[] l; lock (looked) return !looked.TryGetValue(drive, out l) || l[1] < 1500 || since.ElapsedMilliseconds - l[0] > 600000; }
+    static List<string> Looked(string drive, Func<List<string>> look) { var clock = System.Diagnostics.Stopwatch.StartNew(); var found = look(); lock (looked) looked[drive] = new[] { since.ElapsedMilliseconds, clock.ElapsedMilliseconds }; return found; }
     /// The drives of this PC that Claude can use: those with a letter, built in or plugged in. `rights`: only those that have permissions for each folder
     public static List<string> Drives(bool rights) {
         var all = new List<string>(); foreach (var d in DriveInfo.GetDrives()) try { if ((d.DriveType == DriveType.Fixed || d.DriveType == DriveType.Removable) && d.IsReady && (!rights || d.DriveFormat == "NTFS" || d.DriveFormat == "ReFS")) all.Add(d.Name.TrimEnd('\\')); } catch (IOException) { } catch (UnauthorizedAccessException) { } return all;
