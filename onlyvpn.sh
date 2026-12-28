@@ -218,8 +218,8 @@ profile() {
 EOF
   # Nothing behind the wall may stop what watches over it from outside, or change it
   [ $FREE = 0 ] || echo '(deny signal) (allow signal (target self)) (allow signal (target same-sandbox))'
-  # Two files that do not exist. That these are refused tells which programs are behind this wall, and behind which start of it
-  [ $FREE = 0 ] || echo "(deny file-read-data (literal \"/private/var/empty/claude-wall\") (literal \"/private/var/empty/claude-wall-$$\"))"
+  # Two services that do not exist. That these are refused tells which programs are behind this wall, and behind which start of it
+  [ $FREE = 0 ] || echo "(deny mach-lookup (global-name \"local.claudeguard.wall\") (global-name \"local.claudeguard.wall-$$\"))"
   [ -z "${ONLYVPN_GUARD:-}" ] || echo "(deny file-write* (subpath \"${ONLYVPN_GUARD%/Contents/MacOS/*}\"))"
   if ! on vpn; then cat <<'EOF'
 
@@ -409,7 +409,7 @@ pf_holds() {  # the rule is there, in force and part of what the firewall looks 
 servers_ready() {
   local a; if on vpn; then OPENED="$OPENED servers"; return; fi      # then macOS lets any server answer anybody, as for other apps
   if guarded; then OPENED="$OPENED servers"; GROUPED=1; return; fi
-  if [ $ONLY = 0 ] && [ -t 0 ] && [ ! -e "$CONF/no-servers" ]; then
+  if [ $ONLY = 0 ] && [ -t 0 ] && [ -z "${ONLYVPN_GUARD:-}" ] && [ ! -e "$CONF/no-servers" ]; then      # Claude Guard has a button for it
     echo "For Claude to start servers on this Mac that your network cannot reach, macOS's own firewall has to turn away what comes from outside for Claude, and only for Claude. That takes the password of this Mac once."
     read -r -p "Set it up? [Y/n] " a
     case "$a" in n|N|no|No) touch "$CONF/no-servers" ;; *) sudo /bin/bash "$ME" guard-setup "$ME_USER" && guarded && { OPENED="$OPENED servers"; GROUPED=1; return; }; note "That did not work" ;; esac
@@ -435,7 +435,7 @@ Match exec "test -n \"$ONLYVPN_PORT\"" !host localhost,127.0.0.1,::1
   ProxyCommand /usr/bin/nc -X connect -x 127.0.0.1:"$ONLYVPN_PORT" %h %p'
 ssh_ready() {
   local a; grep -q '^# onlyvpn: ' "$HOME/.ssh/config" 2>/dev/null && return
-  [ -t 0 ] || { note "SSH does not go through your VPN yet. Start this once in Terminal to set it up"; return; }
+  [ -t 0 ] && [ -z "${ONLYVPN_GUARD:-}" ] || { note "SSH does not go through your VPN yet. Start this once in Terminal to set it up"; return; }
   read -r -p "For SSH to go through your VPN app, three lines are added to the end of ~/.ssh/config. They do nothing for other programs. Add them? [Y/n] " a
   case "$a" in n|N|no|No) note "SSH does not work behind the wall then" ;; *) ssh_lines ;; esac
 }

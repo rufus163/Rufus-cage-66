@@ -24,6 +24,7 @@ all; drive --for=70; sleep 1
 [ "$(n 'behind app')" -ge 5 ] && yes "Claude's app is listed" || no "Claude's app is not listed"; [ "$(n 'behind code')" -ge 1 ] && yes "Claude Code behind the wall is listed" || { no "Claude Code behind the wall is not listed"; tail -5 /tmp/cc1; }
 [ "$(n 'outside code')" -ge 2 ] && yes "Claude Code without the wall is listed" || no "Claude Code without the wall is not listed"; [ "$(n 'behind other /private/tmp/bg/server')" = 2 ] && yes "what was started behind the wall and cut loose is listed" || no "what was cut loose is not listed: $(n server)"
 "$G" --running | grep -E 'other/mine|Calculator|/bin/sleep' && no "something is listed that is not Claude's"
+for p in $(pgrep -f bg/server | head -1) $(mains | head -1) $(pgrep -f other/mine | head -1) $(pgrep -x Calculator); do echo "asked about $(ps -o comm= -p $p | tail -c 40): $("$G" --asks $p)"; done
 i=0; for w in $C/gate.*.watch; do i=$((i + 1)); done; echo "$i watches run"; for i in $(seq 200); do grep -q stopping /tmp/d && break; sleep 0.5; done; t="$(now)"; ended; tail -2 /tmp/d; echo "stopped after $(since "$t") seconds"
 grep -q 'off, Claude is closed, left: nothing' /tmp/d && yes "Claude Guard says that nothing is left" || no "Claude Guard says that something is left"
 for wait in 0 15; do sleep $wait; x="$("$G" --running)$(pgrep -fl 'bg/claude|bg/server|/bin/sleep 991|Claude\.app|claude-code')"; [ -z "$x" ] && yes "nothing of Claude runs, $wait seconds later" || no "still running: $x"; done
@@ -32,7 +33,7 @@ sleep 3; x="$(pgrep -fl 'onlyvpn.sh|sandbox-exec|ClaudeGuard' ; pgrep -fl 'perl.
 launchctl list | grep com.anthropic && no "macOS would start something of it again"; launchctl remove com.example.other; pkill -KILL -f other/mine; pkill -x Calculator
 
 echo "--- quit in Claude itself, with something in the background"
-drive --for=60; m="$(mains | head -1)"; kill -TERM $m; ended; tail -1 /tmp/d; x="$("$G" --running)"; [ -z "$x" ] && yes "nothing is left" || no "left: $x"
+drive --for=60; sleep 16; osascript -e 'quit app "Claude"' 2>&1 | head -2; ended; tail -1 /tmp/d; x="$("$G" --running)"; [ -z "$x" ] && yes "nothing is left" || no "left: $x"
 
 echo "--- the Mac sleeps for 14 seconds, and afterwards Claude's servers see another address"
 cp $C/addresses /tmp/addresses; drive --for=75 --nap=18,14; for i in $(seq 100); do grep -q WillSleep /tmp/d && break; sleep 0.2; done; sleep 0.3; echo "$(tr '\t' ' ' < $C/state)"

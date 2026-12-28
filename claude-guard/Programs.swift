@@ -24,12 +24,14 @@ func words(of pid: Int32) -> [String] {
     while found.count < count, at < size { let end = room[at..<size].firstIndex(of: 0) ?? size; found.append(String(decoding: room[at..<end], as: UTF8.self)); at = end + 1 }
     return found
 }
-/// Whether macOS holds it behind the wall for Claude, and behind the one of that start. The wall refuses a file by this name, and
+/// Whether macOS holds it behind the wall for Claude, and behind the one of that start. The wall refuses a service by this name, and
 /// any other wall, as around apps from the App Store, would refuse the second one too. None of them exists
 func isBehind(_ pid: Int32, start: Int32? = nil) -> Bool {
-    let place = "/private/var/empty/claude-wall"
-    return refuses(pid, "file-read-data", 1, place + (start.map { "-\($0)" } ?? "")) == true && refuses(pid, "file-read-data", 1, place + ".open") == false
+    let name = "local.claudeguard.wall", global: Int32 = 2      // how macOS numbers names of this kind
+    return refuses(pid, "mach-lookup", global, name + (start.map { "-\($0)" } ?? "")) == true && refuses(pid, "mach-lookup", global, name + ".open") == false
 }
+/// What puts Claude or Claude Code behind the wall, and may still be busy with that
+func isEngine(_ p: Program) -> Bool { guard p.name == "bash" else { return false }; let w = words(of: p.pid); return w.count > 2 && w[1].hasSuffix("onlyvpn.sh") && ["claude", "code", "run"].contains(w[2]) }
 func isApp(_ p: Program) -> Bool { p.path.contains("/Claude.app/Contents/") || p.path.contains("/Library/Application Support/Claude/") || p.path.contains("/Library/Caches/com.anthropic.") }
 /// Claude Code is one file named claude or after its version, or, in older ones, a script that Node or Bun runs
 func isCode(_ p: Program) -> Bool {
@@ -44,7 +46,7 @@ func claudes(_ which: Which, in all: [Program] = programs()) -> [Program] {
     switch which {
     case .start(let n): return all.filter { isBehind($0.pid, start: n) && $0.pid != getpid() }
     case .app: ids = Set(all.filter(isApp).map(\.pid))
-    case .all: ids = Set(all.filter { isApp($0) || isCode($0) || isBehind($0.pid) }.map(\.pid))
+    case .all: ids = Set(all.filter { isApp($0) || isCode($0) || isBehind($0.pid) || isEngine($0) }.map(\.pid))
     }
     while true { let more = all.filter { ids.contains($0.parent) && !ids.contains($0.pid) }; if more.isEmpty { break }; ids.formUnion(more.map(\.pid)) }
     // Not this one and what it was started by
@@ -57,6 +59,13 @@ func claudes(_ which: Which, in all: [Program] = programs()) -> [Program] {
     // What macOS would start again by itself, such as a waiting update
     if case .start = which {} else {
         for line in run("/bin/launchctl", "list").split(separator: "\n") { if let job = line.split(whereSeparator: \.isWhitespace).last, job.hasPrefix("com.anthropic.") { _ = run("/bin/launchctl", "bootout", "gui/\(getuid())/\(job)") } }
+    }
+    defer {      // the notes of one that could not clean up any more
+        let folder = home + "/.config/onlyvpn", notes = (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []
+        for door in notes where door.hasPrefix("gate.") && door.hasSuffix(".door") {
+            guard let gate = text(folder + "/" + door)?.split(whereSeparator: \.isWhitespace).last.flatMap({ Int32($0) }), kill(gate, 0) != 0 else { continue }
+            for note in notes where note.hasPrefix(door.dropLast(4)) { unlink(folder + "/" + note) }
+        }
     }
     var known: [Program] = []
     func left() -> [Program] { let all = programs(); let now = claudes(which, in: all); known += now.filter { !known.contains($0) }; return all.filter { a in known.contains { $0.pid == a.pid && $0.began == a.began } } }

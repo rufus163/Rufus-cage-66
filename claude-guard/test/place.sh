@@ -32,13 +32,15 @@ for v in "the region readable" full; do
   grep -E "$AWAY" /tmp/p1 && no "something still tells the place" || yes "nothing behind the wall tells the place"; grep -q 'SAYS.*America/Los_Angeles.*"country":"US"' /tmp/p1 && yes "an app like Claude sees Los Angeles and US" || no "an app like Claude does not see Los Angeles and US"
 done
 echo "=== the check"; "$G" --drive > /tmp/d 2>&1; grep -E 'zone|region|verdict' /tmp/d; grep -q 'verdict: safe' /tmp/d && yes "safe" || no "not safe"
-echo "=== Claude itself, asked through its debugging port"; cp "$W" /tmp/v.sh; (ONLYVPN_GUARD="$G" bash /tmp/v.sh claude --remote-debugging-port=9444 --remote-allow-origins='*' > /tmp/c 2>&1 &)
-for i in $(seq 90); do curl -s -m 2 http://127.0.0.1:9444/json > /tmp/pages && grep -q webSocket /tmp/pages && break; sleep 1; done; sleep 6; curl -s -m 3 http://127.0.0.1:9444/json | grep -E '"(url|type)"' | head
-cat > /tmp/ask.js <<'JS'
-const http = require('http'); http.get('http://127.0.0.1:9444/json', r => { let s = ''; r.on('data', d => s += d); r.on('end', () => { for (const p of JSON.parse(s)) { if (!p.webSocketDebuggerUrl) continue; const w = new WebSocket(p.webSocketDebuggerUrl);
-  w.onopen = () => w.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: "JSON.stringify([Intl.DateTimeFormat().resolvedOptions().timeZone, Intl.DateTimeFormat().resolvedOptions().locale, navigator.language, navigator.languages.join(), new Date().toString(), matchMedia('(prefers-color-scheme: dark)').matches])", returnByValue: true } }));
-  w.onmessage = m => { console.log('CLAUDE', p.type, p.url.slice(0, 60), JSON.parse(m.data).result?.result?.value); w.close() }; w.onerror = e => console.log('no', p.url.slice(0, 60)) } }) }).on('error', e => console.log('closed: ' + e.message)); setTimeout(() => process.exit(0), 8000)
+echo "=== Claude Code"; npm i -g --silent @anthropic-ai/claude-code > /tmp/npm 2>&1 || tail -3 /tmp/npm; cat > /tmp/z.js <<'JS'
+const d = Intl.DateTimeFormat().resolvedOptions(); console.log('CODE ' + [d.timeZone, d.locale, new Date(0).toString(), process.env.LANG].join(' | '))
 JS
-node /tmp/ask.js | tee /tmp/claude-says; m="$(ps -axo pid,comm | awk '/Claude.app\/Contents\/MacOS\/Claude$/{print $1}' | head -1)"; ps -Eww -o command= -p "$m" | tr ' ' '\n' | grep -E '^(TZ|LANG|-Apple|en_|\()' ; screencapture -x -t jpg /tmp/dark.jpg && sips -Z 1400 /tmp/dark.jpg > /dev/null && echo "PICTURE dark $(base64 -i /tmp/dark.jpg | tr -d '\n')"
-grep -q CLAUDE /tmp/claude-says && { grep -E "$AWAY" /tmp/claude-says && no "Claude's window tells the place" || yes "Claude's own window sees Los Angeles"; } || echo "note  Claude does not open that port, so its window could not be asked"
-tail -5 /tmp/c; "$G" --end all; exit $bad
+echo "without: $(BUN_BE_BUN=1 claude run /tmp/z.js 2>&1 | tail -1)"; BUN_BE_BUN=1 bash "$W" run claude run /tmp/z.js 2>&1 | grep '^CODE' | tee /tmp/z; grep -q America/Los_Angeles /tmp/z && ! grep -qE "$AWAY" /tmp/z && yes "Claude Code sees Los Angeles" || no "Claude Code does not see Los Angeles, or could not be asked"
+echo "=== Claude itself, with the Mac's windows dark"; osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true' 2>&1; sleep 2; echo "an app without the wall: $(/tmp/where | tail -1)"; bash /tmp/confirm; bash "$W" run /tmp/where $SHOWN 2>&1 | tail -1
+touch /tmp/mark; sleep 1; ("$G" --drive --for=45 > /tmp/d 2>&1 &); for i in $(seq 120); do grep -q ' running ' /tmp/d && break; sleep 0.5; done; sleep 15
+for m in $(ps -axo pid,comm | awk '/Claude.app\/Contents\/.*Claude/{print $1}'); do ps -Eww -o command= -p "$m" | tr ' ' '\n' | grep -E '^(TZ|LANG|LC_[A-Z]*)=|^(en|zh)[-_]|--lang=|^\("' | paste -sd' ' -; done | sort | uniq -c
+osascript -e 'tell application id "com.anthropic.claudefordesktop" to activate' 2>/dev/null; sleep 2; screencapture -x -t jpg /tmp/dark.jpg && sips -Z 1400 /tmp/dark.jpg > /dev/null && echo "PICTURE dark $(base64 -i /tmp/dark.jpg | tr -d '\n')"
+fresh() { find ~/Library/Logs/Claude ~/Library/Application\ Support/Claude -type f -newer /tmp/mark -print0 2>/dev/null; }; echo "Claude has written $(fresh | tr '\0' '\n' | wc -l) files since it was started"
+x="$(fresh | xargs -0 grep -laE 'Asia/Singapore|en[-_]SG|Hans[-_]SG' 2>/dev/null | head -5)"; [ -z "$x" ] && yes "nothing that Claude writes down has the place that the Mac is set to" || no "Claude has written down the place that the Mac is set to: $x"
+fresh | xargs -0 grep -ahoE 'America/Los_Angeles|en[-_]US' 2>/dev/null | sort | uniq -c
+for i in $(seq 100); do pgrep -f 'ClaudeGuard --drive' > /dev/null || break; sleep 0.5; done; tail -1 /tmp/d; exit $bad

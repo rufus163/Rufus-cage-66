@@ -601,6 +601,7 @@ func responsible(for pid: Int32) -> Int32 {
         if words.count > 2, words[1] == "--responsible", let pid = Int32(words[2]) { print(responsible(for: pid)); exit(0) }
         if words.count > 2, words[1] == "--behind", let start = Int32(words[2]) { claudes(.start(start)).forEach { print($0.pid) }; exit(0) }
         if words.count > 2, words[1] == "--end" { let left = end(Int32(words[2]).map(Which.start) ?? .all); left.forEach { print($0) }; exit(left.isEmpty ? 0 : 1) }
+        if words.count > 2, words[1] == "--asks", let p = Int32(words[2]) { print(["local.claudeguard.wall", "local.claudeguard.wall.open"].map { "\(refuses(p, "mach-lookup", 2, $0).map(String.init) ?? "?")" }.joined(separator: " "), isWalled(p)); exit(0) }
         if option("--running") != nil { let all = programs(); for p in claudes(.all, in: all) { print("\(p.pid) \(isBehind(p.pid) ? "behind" : "outside") \(isApp(p) ? "app" : isCode(p) ? "code" : "other") \(p.path)") }; exit(0) }
         if option("--test") != nil { exit(test() ? 0 : 1) }
         if option("--data") != nil {      // behind the wall
