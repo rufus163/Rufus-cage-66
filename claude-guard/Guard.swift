@@ -94,7 +94,9 @@ enum Wall {
     @Published var step = Step.choose
     @Published var on = Set<String>()
     @Published private(set) var loaded = false
-    @Published private(set) var condition: String?      // why programs outside the wall could show the real address. Empty: they could not. Nil: not known yet
+    struct Reason: Identifiable, Equatable { let text: String, fix: String, command: String; var id: String { text }; var sentence: String { text.prefix(1).uppercased() + String(text.dropFirst()) + "." } }
+    @Published private(set) var outside: [Reason]?      // why programs outside the wall could show the real address. Empty: they could not. Nil: not known yet
+    @Published private(set) var looking = false
     @Published private(set) var ready = Set<String>()      // what was set up once: servers, ssh
     @Published private(set) var checking = false
     @Published private(set) var doing = ""
@@ -114,11 +116,17 @@ enum Wall {
         guard !loaded else { return }
         on = Set(await Wall.ask("protected").said.split(separator: " ").map(String.init)).intersection(allProtections.map(\.id)); loaded = true
         if Wall.watch() != nil { claude = .running; step = .launch; follow() }      // Claude is still running from before
-        async let r = Wall.ask("ready"), c = Wall.ask("condition"); ready = Set(await r.said.split(whereSeparator: \.isWhitespace).map(String.init)); let l = await c; condition = l.good ? l.said : "It could not be found out."
+        async let r = Wall.ask("ready"); await lookOutside(); ready = Set(await r.said.split(whereSeparator: \.isWhitespace).map(String.init))
     }
-    func lookOutside() async { condition = nil; let l = await Wall.ask("condition"); condition = l.good ? l.said : "It could not be found out." }
+    /// Asks anew whether a program outside the wall could show the real address. Until the answer is there, the last one counts
+    func lookOutside() async {
+        guard !looking else { return }; looking = true; defer { looking = false }
+        let l = await Wall.ask("condition")
+        outside = !l.good ? [Reason(text: "it could not be found out whether a program outside the wall could show your real address", fix: "Look again in a moment", command: "")]
+            : l.said.split(separator: "\n").map { $0.components(separatedBy: "\t") }.filter { !$0[0].isEmpty }.map { Reason(text: $0[0], fix: $0[safe: 1] ?? "", command: $0[safe: 2] ?? "") }
+    }
     /// Switched on for now, as it cannot be off
-    func locked(_ p: Protection) -> Bool { p.outside && condition != "" }
+    func locked(_ p: Protection) -> Bool { p.outside && outside?.isEmpty != true }
     func isOn(_ p: Protection) -> Bool { on.contains(p.id) || locked(p) }
     func setUpServers() {
         var error: NSDictionary?; func quoted(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
@@ -263,23 +271,60 @@ struct ChoosePage: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text("What should be protected?").font(.title.bold())
                 Text("This only affects Claude. Your other apps, your router and this Mac's settings stay as they are.").foregroundColor(.secondary).padding(.bottom, 6)
-                part(.ban, "A. Against a ban, and for your privacy", "What Claude's servers see of your connection. One steady address raises less suspicion than one that jumps or leaks. No app can promise that an account is never banned.")
-                part(.privacy, "B. Only for your privacy", "What Claude could read or reach on this Mac.")
+                part("A. Against a ban, and for your privacy", "What Claude's servers see of your connection. One steady address raises less suspicion than one that jumps or leaks. No app can promise that an account is never banned.", allProtections.filter { $0.part == .ban })
+                part("B. Only for your privacy", "What Claude could read or reach on this Mac.", allProtections.filter { $0.part == .privacy && !$0.outside })
+                Text("Four features that leave the wall").font(.headline).padding(.top, 10)
+                Text("Leave these on unless you need the feature. With one switched off, Claude can use programs that run outside the wall, where nothing is hidden. So they can only be off while nothing out there could show your real address.").font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                if g.loaded { Lock(g: g) }
+                rows(allProtections.filter(\.outside))
                 if g.loaded { SetUp(g: g).padding(.top, 8) }
             }.padding(20)
-        }
+        }.onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in if g.loaded { Task { await g.lookOutside() } } }      // you may have changed a setting meanwhile
         Footer {
             Spacer()
             Button("Next") { Task { await g.next() } }.keyboardShortcut(.defaultAction).controlSize(.large).disabled(!g.loaded)
         }
     }
-    @ViewBuilder private func part(_ part: Protection.Part, _ title: String, _ text: String) -> some View {
+    @ViewBuilder private func part(_ title: String, _ text: String, _ all: [Protection]) -> some View {
         Text(title).font(.title3.bold()).padding(.top, 8)
         Text(text).font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+        rows(all)
+    }
+    private func rows(_ all: [Protection]) -> some View {
         VStack(spacing: 0) {
-            let all = allProtections.filter { $0.part == part }
             ForEach(all) { p in Row(p: p, g: g); if p.id != all.last?.id { Divider().padding(.leading, 60) } }
         }.background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12, style: .continuous)).overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.quaternary))
+    }
+}
+/// Why the four switches for programs outside the wall cannot be switched off right now, and what would change that
+struct Lock: View {
+    @ObservedObject var g: Guard
+    @State private var copied = ""
+    var body: some View {
+        let open = g.outside?.isEmpty == true
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: open ? "lock.open.fill" : "lock.fill").foregroundColor(open ? .green : .orange).accessibilityHidden(true)
+                Text(g.outside == nil ? "Looking whether these can be switched off..." : open ? "You can switch these off now" : "Locked on for now").font(.headline)
+                Spacer(); if g.looking { ProgressView().controlSize(.small) }
+                Button("Look Again") { Task { await g.lookOutside() } }.disabled(g.looking)
+            }
+            if open { Text("IPv6 is off, and a connection that tries to skip your VPN goes through it all the same. If that changes while Claude runs, Claude is frozen.").font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true) }
+            else if let reasons = g.outside {
+                Text("Nothing is wrong: the four switches below stay on, and Claude is protected and works. They unlock when this is solved:").font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                ForEach(reasons) { r in
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(r.sentence).font(.callout.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                        if !r.fix.isEmpty { Text(r.fix + ".").font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true) }
+                        if !r.command.isEmpty {
+                            HStack { Text(r.command).font(.system(.callout, design: .monospaced)).textSelection(.enabled)
+                                Button(copied == r.command ? "Copied" : "Copy") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(r.command, forType: .string); copied = r.command } }
+                        }
+                    }
+                }
+                Text("Claude Guard looks again by itself each time you come back to this window.").font(.caption).foregroundColor(.secondary)
+            }
+        }.padding(14).frame(maxWidth: .infinity, alignment: .leading).background((open ? Color.green : .orange).opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
 struct Row: View {
@@ -292,11 +337,9 @@ struct Row: View {
                 Text(p.title).font(.headline)
                 Text(p.text).font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
                 if !on { Label("Off: \(p.off)", systemImage: "exclamationmark.triangle").font(.callout).foregroundColor(.orange).fixedSize(horizontal: false, vertical: true) }
-                if g.locked(p) {
-                    Text(g.condition == nil ? "Looking whether this can be switched off..." : "Stays on for now. It can only be off while IPv6 is off and Enforce Routes is on. \(g.condition!).").font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
             }
             Spacer(minLength: 12)
+            if g.locked(p) { Image(systemName: "lock.fill").foregroundColor(.secondary).help("Locked on for now. The reason is above these four.").accessibilityLabel("Locked on") }
             Toggle(p.title, isOn: Binding(get: { on }, set: { if $0 { g.on.insert(p.id) } else { g.on.remove(p.id) } })).toggleStyle(.switch).labelsHidden().disabled(!g.loaded || g.locked(p)).accessibilityLabel(p.title)
         }.padding(14)
     }
@@ -317,7 +360,6 @@ struct SetUp: View {
                     Spacer(); Button("Add Them") { g.setUpSSH() }
                 }
             }
-            if g.condition != nil, g.condition != "" { HStack { Text("Changed IPv6 or Enforce Routes?").font(.callout).foregroundColor(.secondary); Spacer(); Button("Look Again") { Task { await g.lookOutside() } } } }
         }
     }
 }
@@ -384,7 +426,7 @@ struct AskAddress: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Claude's servers see \(q.address) (\(q.country)). Is that your VPN?").font(.headline)
-            Text(q.own ? "Careful: this Mac has the same address without the VPN app, so it may be your real one. Say yes only if your whole Mac goes through the VPN." : "Say yes only if this is your VPN's address. If your VPN is off or lets Claude through directly, it may be your real one.").foregroundColor(q.own ? .red : .secondary).fixedSize(horizontal: false, vertical: true)
+            Text(q.own ? "Careful: a connection that skips your VPN app gets the same address. With Enforce Routes on in your VPN app, that is as it should be. Without it, this is your real address, and the answer is no." : "Say yes only if this is your VPN's address. If your VPN is off or lets Claude through directly, it may be your real one.").foregroundColor(q.own ? .red : .secondary).fixedSize(horizontal: false, vertical: true)
             HStack { Button("Yes, That Is My VPN") { Task { await g.trust() } }; if g.step == .check { Button("No, Check Again") { Task { await g.check() } } } }
         }.padding(14).frame(maxWidth: .infinity, alignment: .leading).background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12, style: .continuous)).overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.orange))
     }
@@ -471,7 +513,7 @@ func responsible(for pid: Int32) -> Int32 {
 @MainActor func drive() async {
     let g = Guard.shared, start = Date(); func say(_ s: String) { print(String(format: "%5.1f  ", Date().timeIntervalSince(start)) + s); fflush(stdout) }
     await g.load(); if let set = option("--set") { g.on = Set(set.split(separator: ",").map(String.init)) }
-    say("on: \(allProtections.map(\.id).filter(g.on.contains).joined(separator: " ")); outside: \(g.condition ?? "?")"); await g.next()
+    say("on: \(allProtections.map(\.id).filter(g.on.contains).joined(separator: " ")); outside: \(g.outside.map { $0.isEmpty ? "nothing in the way" : $0.map(\.text).joined(separator: "; ") } ?? "?")"); await g.next()
     for _ in 0..<3 { if let q = g.question { say("asks about \(q.address)\(q.own ? ", the same as without the VPN" : "")"); await g.trust() } }
     say("verdict: \(g.verdict.map { "\($0)" } ?? "none")")
     if let a = g.answer { for p in allProtections { say("  \(p.id): \(g.isOn(p) ? "on" : "off"), \(a.tried[p.id] ?? 0) tried, open: \(a.open[p.id]?.joined(separator: ", ") ?? "none")") }; say("  always closed: \(a.tried["always"] ?? 0) tried, open: \(a.open["always"]?.joined(separator: ", ") ?? "none")") }

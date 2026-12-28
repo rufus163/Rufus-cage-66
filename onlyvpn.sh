@@ -121,20 +121,47 @@ risk() {
   esac
 }
 real_card() { networksetup -listallhardwareports 2>/dev/null | awk '/^Device: en[0-9]+$/{print $2}' | while read -r c; do ifconfig "$c" 2>/dev/null | grep -q 'inet [0-9]' && echo "$c"; done; }
-outside_leaks() {  # says why a program outside the wall could show your real address; nothing if it could not
-  local c s a out=''
-  [ -n "$(ifconfig 2>/dev/null | awk '/^[a-z]/{t = ($1 ~ /^(utun|tun|tap|ppp|ipsec)/)} !t && $1 == "inet6" && $2 ~ /^[23]/')" ] && out="IPv6 is on: this Mac has a public IPv6 address"
-  for c in $(real_card); do
-    s="$(networksetup -listnetworkserviceorder 2>/dev/null | awk -v d="Device: $c)" '/^\([0-9*]+\) /{n = $0; sub(/^\([0-9*]+\) /, "", n)} index($0, d) {print n; exit}')"
-    [ -z "$s" ] || [ -n "$out" ] || networksetup -getinfo "$s" 2>/dev/null | grep -q '^IPv6: Off' || out="IPv6 is not switched off for $s"
-    for a in 1.1.1.1 9.9.9.9 223.5.5.5; do nc -z -b "$c" -G 3 -w 3 "$a" 443 >/dev/null 2>&1 && { out="${out:+$out; }Enforce Routes is off: a program can go around the VPN over $c"; break; }; done
-  done
-  echo "$out"
+service_of() { networksetup -listnetworkserviceorder 2>/dev/null | awk -v d="Device: $1)" '/^\([0-9*]+\) /{n = $0; sub(/^\([0-9*]+\) /, "", n)} index($0, d) {print n; exit}'; }
+asked() {  # asked HOST ADDRESS HOW...: the address that HOST, reached at ADDRESS, sees of a connection made that way
+  local h="$1" a="$2"; shift 2; curl -s --connect-timeout 3 -m 6 --connect-to "$h:443:$a:443" "$@" "https://$h/cdn-cgi/trace" 2>/dev/null | sed -n 's/^ip=//p' | head -1
 }
+site_address() {  # where SITE is on the internet, asked through the VPN app: this Mac itself may only know a made-up address for it
+  local u; for u in "https://1.1.1.1/dns-query?name=$SITE&type=A" "https://dns.google/resolve?name=$SITE&type=A"; do
+    curl -s -m 6 --noproxy '' -x "http://127.0.0.1:$1" -H 'accept: application/dns-json' "$u" 2>/dev/null | grep -Eo '"data": *"([0-9]{1,3}\.){3}[0-9]{1,3}"' | head -1 | grep -Eo '([0-9]{1,3}\.){3}[0-9]{1,3}' && return; done
+}
+# A line for each reason why a program outside the wall could show your real address: REASON, tab, WHAT TO DO, tab, COMMAND.
+# A program can tie a connection to a network card. Without Enforce Routes, that one skips the VPN. With it, macOS sends it through
+# the VPN all the same, so it still connects. What counts is the address that the far side sees: your VPN's, or another
+outside_reasons() {
+  local c s n h to a='' t p w x port six=0 fix='In your VPN app, switch Enforce Routes on. In Shadowrocket: Settings > Tunnel. Then disconnect the VPN and connect it again. If it stays like this, also switch Include All Networks on there'
+  port="${PORT:-}"; [ -n "$port" ] || port="$(cat "$CONF/port" 2>/dev/null)"
+  for c in $(real_card); do
+    s="$(service_of "$c")"; n="${s:-$c}"
+    if [ -n "$s" ] && ! networksetup -getinfo "$s" 2>/dev/null | grep -q '^IPv6: Off'; then six=1
+      printf 'IPv6 is on for %s\tSwitch it off with this command in Terminal. Your internet goes on without it\tnetworksetup -setv6off "%s"\n' "$s" "$s"; fi
+    w=''
+    for h in "$SITE" 1.1.1.1; do
+      if [ "$h" = "$SITE" ]; then [ -n "$a" ] || a="$(site_address "$port")"; [ -n "$a" ] || continue; to="$a"; else to="$h"; fi
+      t="$(asked "$h" "$to" --noproxy '*' --interface "$c")"; [ -n "$t" ] || continue
+      if mine "$t"; then w=fine; continue; fi
+      p="$(asked "$h" "$to" --noproxy '' -x "http://127.0.0.1:$port")"; [ -n "$p" ] || p="$(asked "$h" "$to" --noproxy '' -x "http://127.0.0.1:$port")"
+      if [ "$t" = "$p" ]; then w=fine; else w=around; break; fi      # the same as through the VPN app: it did not get around it
+    done
+    case "$w" in
+      around) printf 'a program can go around your VPN over %s\t%s\t\n' "$n" "$fix" ;;
+      '') for x in 1.1.1.1 9.9.9.9 223.5.5.5; do      # no site said which address it saw. If nothing gets out that way, all is well
+            nc -z -b "$c" -G 3 -w 3 "$x" 443 >/dev/null 2>&1 && { printf 'it could not be told whether a program can go around your VPN over %s\tSee that your VPN is connected, then look again\t\n' "$n"; break; }; done ;;
+    esac
+  done
+  [ $six = 1 ] || [ -z "$(ifconfig 2>/dev/null | awk '/^[a-z]/{t = ($1 ~ /^(utun|tun|tap|ppp|ipsec)/)} !t && $1 == "inet6" && $2 ~ /^[23]/')" ] ||
+    printf 'this Mac has a public IPv6 address\tSwitch IPv6 off for the connection that has it. In Terminal: networksetup -setv6off NAME\t\n'
+  return 0
+}
+outside_leaks() { outside_reasons | cut -f1 | paste -sd';' - | sed 's/;/; /g' | awk '{print toupper(substr($0, 1, 1)) substr($0, 2)}'; }      # the same in one line; nothing if it could not
 switches() {
   local n; echo "Protected now: $PROTECT"; echo "Claude Guard shows what each of these does. These four are for programs outside the wall:"; echo
   for n in $SWITCHES; do printf '[%s] %s\n' "$(is_open $n && echo ON || echo off)" "$n"; risk $n | sed 's/^/     /'; done
-  echo; echo "They only count while IPv6 is off and Enforce Routes is on. Now: $(l="$(outside_leaks)"; echo "${l:-both are as they should be}")."
+  echo; echo "They only count while IPv6 is off and no program can go around your VPN, which Enforce Routes sees to. Now: $(l="$(outside_leaks)"; echo "${l:-both are as they should be}")."
 }
 allow() {
   local a l; case " $SWITCHES " in *" ${1:-none} "*) ;; *) die "Which one? $SWITCHES" ;; esac
@@ -634,7 +661,7 @@ case "$WHAT" in
   trust) is_ip "${1:-}" || die "Which address?"; mine "$1" || echo "$1" >> "$CONF/addresses"; exit ;;
   protect) protect "$@"; exit ;;
   protected) echo $PROTECT; exit ;;
-  condition) outside_leaks; exit ;;
+  condition) outside_reasons; exit 0 ;;
   ready) guarded && echo servers; grep -q '^# onlyvpn: ' "$HOME/.ssh/config" 2>/dev/null && echo ssh; exit ;;
   ssh) grep -q '^# onlyvpn: ' "$HOME/.ssh/config" 2>/dev/null || ssh_lines; exit ;;
   switches) switches; exit ;;

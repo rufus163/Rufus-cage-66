@@ -136,6 +136,8 @@ jobs:
         run: |
           (clang -Wall -Wno-deprecated-declarations claude-guard/test/probe.c -framework IOKit -framework CoreFoundation -o /tmp/probe; xcrun swiftc claude-guard/test/click.swift -o /tmp/click) & bash claude-check/build.sh /tmp/out guard; wait; ditto "/tmp/out/Claude Guard.app" "/Applications/Claude Guard.app"
           bash claude-guard/test/leaky.sh; for i in $(seq 150); do [ -e /tmp/claude.done ] && break; sleep 1; done; ls -d /Applications/Claude.app
+      - name: Whether a program could go around the VPN
+        run: bash claude-guard/test/around.sh
       - name: Each protection switched off
         run: bash claude-guard/test/sets.sh
   mac:
