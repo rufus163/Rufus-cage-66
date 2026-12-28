@@ -8,10 +8,14 @@ def _claude_guard():
             host = bytes(host).decode("ascii", "replace")
         return isinstance(host, str) and (host.lower().rstrip(".") == "localhost" or host.lower().rstrip(".").endswith(".localhost"))
     def getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
-        if not mine(host):
+        if host in (None, "", b"") and flags & socket.AI_PASSIVE:
+            own = ((socket.AF_INET6, "::"), (socket.AF_INET, "0.0.0.0"))
+        elif host is None or mine(host):
+            own = ((socket.AF_INET6, "::1"), (socket.AF_INET, "127.0.0.1"))
+        else:
             return ask(host, port, family, type, proto, flags)
         found = []
-        for f, a in ((socket.AF_INET6, "::1"), (socket.AF_INET, "127.0.0.1")):
+        for f, a in own:
             if family in (0, f):
                 found += ask(a, port, f, type, proto, flags)
         if not found:
@@ -20,6 +24,23 @@ def _claude_guard():
     socket.getaddrinfo = getaddrinfo
     socket.gethostbyname = lambda host: "127.0.0.1" if mine(host) else one(host)
     socket.gethostbyname_ex = lambda host: ("localhost", [], ["127.0.0.1"]) if mine(host) else more(host)
+
+    # the same for sockets that are given the name themselves, such as a server at ("localhost", 8000) or at ("", 8000)
+    def plain(own, to, serve=False):
+        if not isinstance(to, tuple) or len(to) < 2 or own.family not in (socket.AF_INET, socket.AF_INET6):
+            return to
+        six = own.family == socket.AF_INET6
+        if mine(to[0]):
+            return ("::1" if six else "127.0.0.1",) + to[1:]
+        if serve and to[0] in ("", b""):
+            return ("::" if six else "0.0.0.0",) + to[1:]
+        return to
+    old = socket.socket
+    bind, connect, connect_ex, sendto = old.bind, old.connect, old.connect_ex, old.sendto
+    old.bind = lambda self, to: bind(self, plain(self, to, True))
+    old.connect = lambda self, to: connect(self, plain(self, to))
+    old.connect_ex = lambda self, to: connect_ex(self, plain(self, to))
+    old.sendto = lambda self, data, *rest: sendto(self, data, *rest[:-1], plain(self, rest[-1])) if rest else sendto(self, data)
 
 # only once a program asks for the network, so that all others start as fast as ever
 def _claude_guard_wait():
