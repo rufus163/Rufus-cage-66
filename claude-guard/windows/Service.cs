@@ -31,7 +31,7 @@ class Service : ServiceBase {
         Prepare(); asked = Now; gate = new Gate(s => port == 0 ? null : Vpn.SeeAll(new[] { s }, port, 7).FirstOrDefault(), IsReal, a => Kept.List("confirmed").Any(c => Gate.Same(c, a)), () => Now); gate.Changed += Passes;
         NetworkChange.NetworkAddressChanged += (s, e) => { gate.Doubt(); Task.Run(() => { Known(); }); }; Talk.Listen(() => Account.Sid(Wall.Name), Answer); new Thread(Watch) { IsBackground = true }.Start(); Say("started, " + Program.Version);
     }
-    protected override void OnStop() { over = true; lock (one) { End(); if (wall != null) { try { wall.Dispose(); } catch (Exception e) { Say("" + e); } wall = null; } } Say("ended"); }
+    protected override void OnStop() { over = true; Say("ending"); lock (one) { End(); Say("taking the wall down"); if (wall != null) { try { wall.Dispose(); } catch (Exception e) { Say("" + e); } wall = null; } } Say("ended"); }
     protected override void OnShutdown() { OnStop(); }
     /// The folder for what only the service may read
     static void Prepare() { var d = Directory.CreateDirectory(Program.Data); var acl = new DirectorySecurity(); acl.SetAccessRuleProtection(true, false); foreach (string s in new[] { "S-1-5-18", "S-1-5-32-544" }) acl.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(s), FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow)); d.SetAccessControl(acl); }
