@@ -1,0 +1,18 @@
+name: Claude Guard, time zone and region
+# Sets a test PC to Singapore and asks each kind of program where it is. Only with "[zone]" in the message of a commit
+on:
+  workflow_dispatch:
+  push:
+    paths: [ 'claude-guard/windows/proof/zone**', '.github/workflows/claude-guard-zone.yml' ]
+permissions: { contents: read }
+jobs:
+  zone:
+    if: "github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[zone]')"
+    strategy: { fail-fast: false, matrix: { on: [ windows-11-arm, windows-2025 ] } }
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 25
+    defaults: { run: { shell: powershell } }
+    steps:
+      - uses: actions/checkout@v5
+      - name: Ask each kind of program
+        run: .\claude-guard\windows\proof\zone.ps1

@@ -1,0 +1,1 @@
+<!doctype html><meta charset="utf-8"><title>zone</title><p id="p"></p><script>const d = new Date(), o = Intl.DateTimeFormat().resolvedOptions(); p.textContent = 'ZONE ' + JSON.stringify({ zone: o.timeZone, offset: -d.getTimezoneOffset() / 60, locale: o.locale, text: d.toLocaleString(), languages: navigator.languages.join(',') });</script>

@@ -1,0 +1,1 @@
+const d = new Date(), o = Intl.DateTimeFormat().resolvedOptions(); process.parentPort.postMessage({ zone: o.timeZone, offset: -d.getTimezoneOffset() / 60, date: d.toString(), locale: o.locale, text: d.toLocaleString() });
