@@ -7,7 +7,7 @@ for line in sys.stdin:
     if m == 'initialize': r = {'protocolVersion': q['params']['protocolVersion'], 'capabilities': {'tools': {}}, 'serverInfo': {'name': 'demo', 'version': '1'}}
     elif m == 'tools/list': r = {'tools': [{'name': 'hello', 'description': 'Says hello, and what it got from the internet', 'inputSchema': {'type': 'object', 'properties': {}}}]}
     elif m == 'tools/call':
-        try: got = urllib.request.urlopen('https://api.github.com/zen', timeout=8).status
+        try: got = urllib.request.urlopen('https://example.com/', timeout=8).status
         except Exception as e: got = repr(e)
         r = {'content': [{'type': 'text', 'text': 'hello from the extension, the internet says %s' % got}]}
     else: r = {}

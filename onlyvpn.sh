@@ -56,14 +56,16 @@ confirm() {
   case "$a" in y|Y|yes|Yes) echo "$IP" >> "$CONF/addresses" ;; *) die "Not started. Connect your VPN, or switch its app to global mode, then try again." ;; esac
 }
 
-listening() { netstat -anp tcp 2>/dev/null | awk '$NF == "LISTEN" {n = $4; sub(/.*\./, "", n); print n}' | sort -un | grep -vx "$PORT"; }
+listening() { netstat -anp tcp 2>/dev/null | awk '$NF == "LISTEN" {n = $4; sub(/.*\./, "", n); print n}' | sort -un | grep -vxE "$PORT|${DOOR:-0}"; }
 bad_ports() {  # bad_ports PORT...: those behind which a program of this Mac leads out past the gate, or tells who this Mac is. A port and why
   local p r i ip way u found; r="$(mktemp -d "$CONF/ports.XXXXXX")" || return
   lsof -nP -iTCP -sTCP:LISTEN 2>/dev/null | awk '$1 ~ /^(ControlCe|rapportd|sharingd|remoted)/ {n = $9; sub(/.*:/, "", n); print n, "AirPlay and the like, which tell the hardware address"}' > "$r/0"
   for p in "$@"; do (
       for way in http socks5h; do ip="$(curl -s -m 4 --noproxy '' -x "$way://127.0.0.1:$p" https://1.1.1.1/cdn-cgi/trace 2>/dev/null | sed -n 's/^ip=//p')"; [ -z "$ip" ] || { echo "$p leads out as $ip, past the gate" > "$r/$p"; break; }; done
       if [ -n "$ID" ] && [ ! -s "$r/$p" ]; then
-        found="$( { echo "@@ port"; for u in "" info; do curl -s -m 2 --noproxy '*' "http://127.0.0.1:$p/$u" 2>/dev/null | head -c 200000 | LC_ALL=C tr -c '[:print:]\n' ' '; echo; done; } | readable)"; [ -z "$found" ] || echo "$p tells your $(echo "$found" | head -1 | sed 's/ (.*//')" > "$r/$p"; fi
+        found="$( { echo "@@ port"; for u in "" info; do curl -s -m 2 --noproxy '*' "http://127.0.0.1:$p/$u" 2>/dev/null | head -c 200000 | LC_ALL=C tr -c '[:print:]\n' ' '; echo; done; } | tee "$r/said.$p" | readable)"
+        [ -z "$found" ] || echo "$p tells your $(echo "$found" | head -1 | sed 's/ (.*//')" > "$r/$p"
+        ! LC_ALL=C grep -qi deviceID "$r/said.$p" || echo "$p tells the hardware address, as AirPlay does" > "$r/$p"; rm -f "$r/said.$p"; fi
       : > "$r/done.$p" ) & done
   for i in $(seq 150); do [ "$(ls "$r" | grep -c '^done')" -lt $# ] || break; sleep 0.1; done      # the wait of the old bash does not wait for all
   cat "$r"/* 2>/dev/null | sort -un; rm -rf "$r"

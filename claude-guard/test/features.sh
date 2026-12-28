@@ -24,7 +24,7 @@ print(json.dumps([
   B('start a server for this Mac', 'python3 -m http.server 3000 --bind 127.0.0.1', 'background', True),
   B('start one that listens everywhere', 'node -e "require(\'http\').createServer((q, r) => r.end(\'node says hello\')).listen(5173)"', 'background', True),
   B('use them', 'sleep 3; curl -s -o /dev/null -w "%{http_code} " http://localhost:3000/; curl -s http://127.0.0.1:5173/; echo; lsof -nP -iTCP:3000 -sTCP:LISTEN | tail -1 | cut -c1-60; sleep 9', '200 node says hello[^$]*(LISTEN|3000|ython)'),
-  B('Node online', 'node -e "fetch(\'https://api.github.com/zen\').then(r => console.log(r.status))"', '200'),
+  B('Node online', 'node -e "fetch(\'https://example.com/\').then(r => console.log(r.status))"', '200'),
   dict(title='extension (MCP) on this Mac', tool='mcp__demo__hello', input={}, want='hello from the extension, the internet says 200'),
   B('open a link in the browser', 'open https://example.com/ && echo handed over', 'handed over'),
   B('open another program (has to fail)', 'open -a Calculator 2>&1 | tail -1; osascript -e \'tell application "Finder" to count windows\' 2>&1 | tail -1', '(rror|ermitted|nable)[^$]*(rror|ermitted|not allowed|privilege)'),

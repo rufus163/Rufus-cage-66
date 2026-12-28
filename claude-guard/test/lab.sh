@@ -11,6 +11,14 @@ print("clicked", p, b.size)
 S
 xcrun swiftc /tmp/click.swift -o /tmp/click 2>/dev/null & B=$!
 bash claude-guard/test/leaky.sh > /dev/null 2>&1; bash claude-guard/test/leaky.sh tight; for i in $(seq 100); do [ -d /Applications/Claude.app ] && [ -e /tmp/claude.done ] && break; sleep 1; done; wait $B
+say "the check for ports, step by step"
+bash claude-guard/test/leaky.sh > /dev/null 2>&1; bash /tmp/confirm; { sed '/^\[ "$(uname -s)" = Darwin \]/,$d' onlyvpn.sh; cat <<'P'
+CONF="$HOME/.config/onlyvpn"; PORT=1082; DOOR=0; MACID=1; ID="$(identity)"; HOMEDIR="$HOME"
+echo "ID:"; echo "$ID" | sed 's/^/   /'; echo "page: $(curl -s -m 3 http://127.0.0.1:7000/info | head -c 200 | tr -c '[:print:]' ' ')"; lsof -nP -iTCP -sTCP:LISTEN | awk '{print "   " $1, $9}' | sort -u
+netstat -anp tcp | grep LISTEN | head -30; echo "listening: $(listening | tr '\n' ' ')"; SECONDS=0; echo "bad: $(bad_ports $(listening))"; echo "took $SECONDS"
+export PS4='+$SECONDS '; set -x; bad_ports 7000 1099; set +x
+P
+} > /tmp/diag.sh; bash /tmp/diag.sh 2>&1 | cut -c1-260 | head -150; echo "--- and in the background"; (bash /tmp/diag.sh > /tmp/diag.log 2>&1 &); sleep 40; grep -A8 '^bad' /tmp/diag.log | head -12; bash claude-guard/test/leaky.sh tight
 say "the app's own proxy setting, without the wall"
 defaults write com.anthropic.claudefordesktop egressProxyUrl http://127.0.0.1:1099; : > /tmp/hosts2; open -a Claude; sleep 14; echo "asked at 1099:"; sort /tmp/hosts2 | uniq -c; pkill -x Claude; sleep 3; defaults delete com.anthropic.claudefordesktop egressProxyUrl; : > /tmp/hosts2
 open -a Claude; sleep 12; echo "without the setting:"; sort /tmp/hosts2 | uniq -c; pkill -x Claude; sleep 3

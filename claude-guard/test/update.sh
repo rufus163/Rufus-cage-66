@@ -1,7 +1,7 @@
 #!/bin/bash
 # An older genuine Claude becomes the present one, and a false one is refused
 cd "$(dirname "$0")/../.."; good=0; no() { echo "FAIL  $*"; good=1; }; v() { defaults read /Applications/Claude.app/Contents/Info CFBundleShortVersionString; }
-for sha in $(curl -s "https://api.github.com/repos/Homebrew/homebrew-cask/commits?path=Casks/c/claude.rb&per_page=6" | python3 -c 'import json, sys; print(*[c["sha"] for c in json.load(sys.stdin)][3:])'); do
+for sha in $(curl -s -H "Authorization: Bearer ${GH_TOKEN:-}" "https://api.github.com/repos/Homebrew/homebrew-cask/commits?path=Casks/c/claude.rb&per_page=6" | python3 -c 'import json, sys; print(*[c["sha"] for c in json.load(sys.stdin)][3:])'); do
   cask="$(curl -s https://raw.githubusercontent.com/Homebrew/homebrew-cask/$sha/Casks/c/claude.rb)"; ver="$(echo "$cask" | sed -nE 's/^ *version "([^"]+)".*/\1/p' | head -1)"; [ -n "$ver" ] || continue
   curl -sf -o /tmp/old.zip "https://downloads.claude.ai/releases/darwin/universal/${ver%%,*}/Claude-${ver##*,}.zip" && break; done
 rm -rf /Applications/Claude.app; ditto -xk /tmp/old.zip /Applications && rm /tmp/old.zip; xattr -dr com.apple.quarantine /Applications/Claude.app; was="$(v)"; echo "an older one: $was"

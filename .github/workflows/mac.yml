@@ -109,6 +109,7 @@ jobs:
         run: export PATH="$HOME/.local/bin:$PATH" HTTPS_PROXY= ; LAUNCH=claude bash claude-guard/test/features.sh
       - name: A safe update
         if: success() || failure()
+        env: { GH_TOKEN: "${{ github.token }}" }
         run: bash claude-guard/test/update.sh
   mac:
     if: inputs.only == ''
