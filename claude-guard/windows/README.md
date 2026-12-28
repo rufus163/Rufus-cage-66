@@ -125,7 +125,7 @@ Not found in there: real addresses, the router, Wi-Fi, location, serial numbers,
 Setting up, checking and starting may take a while. Once Claude is open, it should feel like Claude without the guard:
 
 - **Files and folders**: any of your normal files, in any folder and on any drive, chosen in Claude itself. You give no folder by hand.
-- **What you set in your own Claude** is taken over before Claude opens: `CLAUDE.md`, skills, commands, agents, plugins, settings and MCP servers. What you change in here later stays, and your own files are never touched. Extensions of the Claude app have to be added once more.
+- **What you set in your own Claude** is taken over before Claude opens: `CLAUDE.md`, skills, commands, agents, plugins, settings, MCP servers and the extensions of the Claude app. What you change in here later stays, and your own files are never touched. Keys that an extension keeps for you are locked to your own Windows account, so such an extension asks for its key once more.
 - **Git, SSH and GitHub** use your own sign-ins and keys, all through your VPN. Settings that lead to your VPN app's port, as one makes them for Git or npm, do no harm.
 - **Opening a folder** in Claude opens it in your own Explorer.
 - **Dragging files** onto Claude works by a small helper with your own rights, which pastes them there.

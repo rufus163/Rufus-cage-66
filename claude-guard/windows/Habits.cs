@@ -1,4 +1,4 @@
-// What you set in your own Claude, before Claude Guard: your CLAUDE.md, skills, commands, agents, plugins, settings and MCP servers. Claude in here gets a copy,
+// What you set in your own Claude, before Claude Guard: your CLAUDE.md, skills, commands, agents, plugins, settings, MCP servers and the extensions of the app. Claude in here gets a copy,
 // before it opens. What was changed in here since stays as it is, and your own files are never touched.
 using System;
 using System.Collections.Generic;
@@ -52,6 +52,34 @@ static class Habits {
         if (file == @".claude\settings.json" || file == App) { string t = Regex.Replace(s, @"""(?:HTTPS?_PROXY|ALL_PROXY|NO_PROXY|TZ)""\s*:\s*""[^""]*""\s*(,?)", m => m.Groups[1].Value == "" ? "\u0001" : "", RegexOptions.IgnoreCase); if (t != s) s = Regex.Replace(t, @",?\s*\u0001", ""); }
         if (file.StartsWith(@".claude\plugins\")) foreach (Func<string, string> way in new Func<string, string>[] { x => x.Replace(@"\", @"\\"), x => x.Replace('\\', '/') }) s = Regex.Replace(s, Regex.Escape(way(home + @"\.claude\plugins")), way(there + @"\.claude\plugins").Replace("$", "$$"), RegexOptions.IgnoreCase);
         return Encoding.UTF8.GetBytes(s);
+    }
+    // ---------- extensions of the Claude app ----------
+    const string Folder = "Claude Extensions", Settings = "Claude Extensions Settings", List = "extensions-installations.json";
+    /// Each is taken over once: its folder, its settings, and its line in the app's list. What the app has encrypted for you in the settings, such as a key, stays out: it asks for that again.
+    /// Not while the app is open, as it keeps the list in its memory. `given`: those that were taken over before. Returns the same for now
+    public static List<string> Extensions(SafeHandle claude, string home, string there, IEnumerable<string> given) {
+        var done = new List<string>(given); string from = Apps.Select(a => Path.GetDirectoryName(At(home, a))).Where(d => File.Exists(Path.Combine(d, List)) && Directory.Exists(Path.Combine(d, Folder))).OrderByDescending(d => File.GetLastWriteTimeUtc(Path.Combine(d, List))).FirstOrDefault(), to = Path.GetDirectoryName(At(there, App)); if (from == null) return done;
+        var j = new JavaScriptSerializer { MaxJsonLength = 64 << 20, RecursionLimit = 200 }; Dictionary<string, object> yours; try { yours = Listed(j, File.ReadAllText(Path.Combine(from, List))); } catch (IOException) { return done; } catch (UnauthorizedAccessException) { return done; } if (yours == null) return done;
+        foreach (var x in yours) {
+            if (done.Contains(x.Key, StringComparer.OrdinalIgnoreCase) || !Regex.IsMatch(x.Key, @"^[A-Za-z0-9@_. -]+$") || x.Key.Trim('.', ' ') == "") continue; string d = Path.Combine(from, Folder, x.Key), place = Path.Combine(to, Folder, x.Key), half = Path.Combine(to, Folder, ".new"); if (!Directory.Exists(d)) continue;
+            bool had = false, good = false; try {
+                var files = new List<string>(); long size = 0; All(d, "", files, ref size, 0); if (files.Count > 60000 || size > 2L << 30) continue; string set = null, s = Path.Combine(from, Settings, x.Key + ".json"); if (File.Exists(s)) set = Open(File.ReadAllText(s));
+                As(claude, () => { had = Directory.Exists(place); if (had) return; if (Directory.Exists(half)) Directory.Delete(half, true); Directory.CreateDirectory(half); }); if (had) { done.Add(x.Key); continue; }
+                int n = 0; foreach (string f in files) using (var r = new FileStream(Path.Combine(d, f), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) As(claude, () => { string at = Path.Combine(half, f); Directory.CreateDirectory(Path.GetDirectoryName(at)); using (var w = File.Create(at)) r.CopyTo(w); n++; }); if (n < files.Count) continue;
+                As(claude, () => {
+                    string all = Path.Combine(to, List); var b = File.Exists(all) ? j.DeserializeObject(File.ReadAllText(all)) as Dictionary<string, object> : null; if (b == null) b = new Dictionary<string, object>(); object o; var e = b.TryGetValue("extensions", out o) ? o as Dictionary<string, object> : null; if (e == null) b["extensions"] = e = new Dictionary<string, object>();
+                    Directory.Move(half, place); if (set != null) { Directory.CreateDirectory(Path.Combine(to, Settings)); File.WriteAllText(Path.Combine(to, Settings, x.Key + ".json"), set, new UTF8Encoding(false)); } e[x.Key] = x.Value; File.WriteAllText(all, j.Serialize(b), new UTF8Encoding(false)); good = true;
+                }); if (good) done.Add(x.Key);
+            } catch (IOException) { } catch (UnauthorizedAccessException) { } catch (ArgumentException) { } catch (InvalidOperationException) { }
+        } return done;
+    }
+    static Dictionary<string, object> Listed(JavaScriptSerializer j, string s) { try { object x; var a = j.DeserializeObject(s) as Dictionary<string, object>; return a != null && a.TryGetValue("extensions", out x) ? x as Dictionary<string, object> : null; } catch (ArgumentException) { return null; } catch (InvalidOperationException) { return null; } }
+    static void All(string root, string below, List<string> files, ref long size, int depth) { if (depth > 40) return; var d = new DirectoryInfo(Path.Combine(root, below)); if ((d.Attributes & FileAttributes.ReparsePoint) != 0) return; foreach (var f in d.GetFiles()) if ((f.Attributes & FileAttributes.ReparsePoint) == 0) { files.Add(Path.Combine(below, f.Name)); size += f.Length; } foreach (var s in d.GetDirectories()) All(root, Path.Combine(below, s.Name), files, ref size, depth + 1); }
+    /// Settings of an extension without what only your own Windows account can read
+    static string Open(string s) { var j = new JavaScriptSerializer { MaxJsonLength = 64 << 20 }; return j.Serialize(Open(j.DeserializeObject(s))); }
+    static object Open(object o) {
+        Func<object, bool> shut = v => v is string && ((string)v).StartsWith("__encrypted__:") || v is object[] && ((object[])v).Any(y => y is string && ((string)y).StartsWith("__encrypted__:")); var d = o as Dictionary<string, object>; if (d == null) return o;
+        return d.Where(v => !shut(v.Value)).ToDictionary(v => v.Key, v => Open(v.Value));
     }
     static string Mark(byte[] b) { using (var h = SHA256.Create()) return BitConverter.ToString(h.ComputeHash(b), 0, 16).Replace("-", ""); }
     static void As(SafeHandle who, Action f) { using (who == null ? null : WindowsIdentity.Impersonate(who.DangerousGetHandle())) try { f(); } catch (IOException) { } catch (UnauthorizedAccessException) { } }

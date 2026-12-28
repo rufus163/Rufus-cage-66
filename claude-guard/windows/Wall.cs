@@ -128,6 +128,9 @@ class Wall : IDisposable {
     } }
     public const string Flags = "--proxy-server=http://127.0.0.1:7171 --force-webrtc-ip-handling-policy=disable_non_proxied_udp";
 
+    /// The extensions of your own Claude app, each once. Only while the app in here is closed
+    public void Extensions(string yours) { if (Options.Keys) Kept.List("extensions", Habits.Extensions(entered, yours, Home, Kept.List("extensions"))); }
+
     /// Starts a program behind the wall. It and all that it starts are in one job, and end with it
     public Started Start(string line, string folder, SafeHandle output, bool window, out SafeFileHandle job, Dictionary<string, string> more = null) {
         lock (one) { var j = Win.Job(); try { Network.Join(j, network); var v = new Dictionary<string, string>(Variables, StringComparer.OrdinalIgnoreCase); if (more != null) foreach (var p in more) v[p.Key] = p.Value; var made = Win.Start(Options.Microphone ? hears : token, line, folder, v, new SafeHandle[] { j }, output, null, window); job = j; return made; } catch { j.Dispose(); throw; } }
