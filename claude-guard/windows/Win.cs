@@ -32,6 +32,11 @@ static class Win {
     /// Without privileges, and no longer counted among these groups: what Windows allows to one of them is then not allowed here.
     /// Every program normally has one more privilege: to pass through folders that are closed to it. That goes too, so one closed door closes all behind it
     public static SafeFileHandle Less(SafeHandle token, params string[] groups) { using (var made = Fewer(token, groups)) return Kept(made); }
+    /// Fewer groups, and each access has to be allowed to one of `only` as well: a second list that is asked
+    public static SafeFileHandle Second(SafeHandle token, string[] groups, string[] only) {
+        var keep = new List<IntPtr>(); Func<string[], IntPtr> list = all => { IntPtr l = Marshal.AllocHGlobal(16 * Math.Max(1, all.Length)); keep.Add(l); for (int i = 0; i < all.Length; i++) { IntPtr p = Pointer(new SecurityIdentifier(all[i])); keep.Add(p); Marshal.WriteIntPtr(l, i * 16, p); Marshal.WriteInt64(l, i * 16 + 8, 0); } return l; };
+        try { SafeFileHandle made; Check(CreateRestrictedToken(token, 1, groups.Length, list(groups), 0, IntPtr.Zero, only.Length, list(only), out made), "token with a second list"); return made; } finally { foreach (var k in keep) Marshal.FreeHGlobal(k); }
+    }
     public static SafeFileHandle Fewer(SafeHandle token, params string[] groups) {
         var keep = new List<IntPtr>(); IntPtr list = Marshal.AllocHGlobal(16 * Math.Max(1, groups.Length)); keep.Add(list);
         for (int i = 0; i < groups.Length; i++) { IntPtr p = Pointer(new SecurityIdentifier(groups[i])); keep.Add(p); Marshal.WriteIntPtr(list, i * 16, p); Marshal.WriteInt64(list, i * 16 + 8, 0); }
@@ -146,15 +151,25 @@ static class Win {
         return all;
     }
     /// The same permissions, with this refused to one account at the very front (0: as before), `below`: also for what is made below later; `later`: only for that. Null: nothing to change
+    /// The same permissions, with `sid` allowed this one thing here and nothing below, or no longer. Null: it is so already
+    public static byte[] Allow(byte[] was, SecurityIdentifier sid, int access) {
+        var sd = new RawSecurityDescriptor(was, 0); var acl = sd.DiscretionaryAcl; if (acl == null) return null; var before = new byte[acl.BinaryLength]; acl.GetBinaryForm(before, 0);
+        for (int i = acl.Count - 1; i >= 0; i--) { var a = acl[i] as CommonAce; if (a != null && a.SecurityIdentifier == sid && a.AceQualifier == AceQualifier.AccessAllowed && a.AceFlags == AceFlags.None) acl.RemoveAce(i); }
+        if (access != 0) { int at = 0; while (at < acl.Count && (acl[at].AceFlags & AceFlags.Inherited) == 0) at++; acl.InsertAce(at, new CommonAce(AceFlags.None, AceQualifier.AccessAllowed, access, sid, false, null)); }
+        return Changed(sd, before);
+    }
+    static byte[] Changed(RawSecurityDescriptor sd, byte[] before) {
+        var acl = sd.DiscretionaryAcl; var after = new byte[acl.BinaryLength]; acl.GetBinaryForm(after, 0); if (before != null && before.SequenceEqual(after)) return null;
+        // without being asked to, Windows forgets that the rest came from the folder above
+        if ((sd.ControlFlags & ControlFlags.DiscretionaryAclAutoInherited) != 0) sd.SetFlags(sd.ControlFlags | ControlFlags.DiscretionaryAclAutoInheritRequired); var b = new byte[sd.BinaryLength]; sd.GetBinaryForm(b, 0); return b;
+    }
     /// Whether two permissions say the same, apart from what is refused to `sid`
     public static bool Same(byte[] a, byte[] b, SecurityIdentifier sid) { Func<byte[], string> text = x => new RawSecurityDescriptor(Refuse(x, sid, 0) ?? x, 0).GetSddlForm(AccessControlSections.All); return text(a) == text(b); }
     public static byte[] Refuse(byte[] was, SecurityIdentifier sid, int access, bool below = false, bool later = false) {
         var sd = new RawSecurityDescriptor(was, 0); var acl = sd.DiscretionaryAcl; byte[] before = null; if (acl != null) { before = new byte[acl.BinaryLength]; acl.GetBinaryForm(before, 0); } else { if (access == 0) return null; acl = new RawAcl(2, 2); acl.InsertAce(0, new CommonAce(AceFlags.None, AceQualifier.AccessAllowed, 0x1F01FF, new SecurityIdentifier("S-1-1-0"), false, null)); sd.DiscretionaryAcl = acl; sd.SetFlags(sd.ControlFlags | ControlFlags.DiscretionaryAclPresent); }
         for (int i = acl.Count - 1; i >= 0; i--) { var a = acl[i] as CommonAce; if (a != null && a.SecurityIdentifier == sid && a.AceQualifier == AceQualifier.AccessDenied) acl.RemoveAce(i); }
         if (access != 0) acl.InsertAce(0, new CommonAce(later && below ? AceFlags.ContainerInherit | AceFlags.InheritOnly : later ? AceFlags.ContainerInherit | AceFlags.ObjectInherit | AceFlags.InheritOnly | AceFlags.NoPropagateInherit : below ? AceFlags.ContainerInherit : AceFlags.None, AceQualifier.AccessDenied, access, sid, false, null));
-        var after = new byte[acl.BinaryLength]; acl.GetBinaryForm(after, 0); if (before != null && before.SequenceEqual(after)) return null;
-        // without being asked to, Windows forgets that the rest came from the folder above
-        if ((sd.ControlFlags & ControlFlags.DiscretionaryAclAutoInherited) != 0) sd.SetFlags(sd.ControlFlags | ControlFlags.DiscretionaryAclAutoInheritRequired); var b = new byte[sd.BinaryLength]; sd.GetBinaryForm(b, 0); return b;
+        return Changed(sd, before);
     }
 }
 

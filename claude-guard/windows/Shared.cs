@@ -26,9 +26,8 @@ static class Shared {
         for (string d = Path.GetDirectoryName(f); d != null; d = Path.GetDirectoryName(d)) Way(d, claude, on || Kept.List("folders").Any(o => !Same(o, f) && (Clean(o) + "\\").StartsWith(d.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)));
     }
     static void Way(string d, SecurityIdentifier claude, bool on) {
-        // only when it is not so already, and only this one rule: what else is there stays as it is
-        var acl = Directory.GetAccessControl(d, AccessControlSections.Access); var mine = acl.GetAccessRules(true, false, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().Where(r => r.IdentityReference.Equals(claude) && r.AccessControlType == AccessControlType.Allow && r.InheritanceFlags == InheritanceFlags.None).ToList();
-        if (on == mine.Count > 0) return; if (on) acl.AddAccessRule(new FileSystemAccessRule(claude, Pass, InheritanceFlags.None, PropagationFlags.None, AccessControlType.Allow)); else foreach (var r in mine) acl.RemoveAccessRuleSpecific(r); Directory.SetAccessControl(d, acl);
+        // only this one rule, and only for this one folder. (Set the usual way, Windows would go through everything below it: minutes, for your whole user folder)
+        using (var h = Win.CreateFile(d, 0x60000, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero)) { var was = h.IsInvalid ? null : Win.Security(h); var b = was == null ? null : Win.Allow(was, claude, on ? (int)Pass : 0); if (b != null && !Win.Security(h, b) && on) throw new System.ComponentModel.Win32Exception(); }
     }
     public static bool Same(string a, string b) { return string.Equals(Clean(a), Clean(b), StringComparison.OrdinalIgnoreCase); }
 }
