@@ -95,7 +95,7 @@ EOF
 (deny process-info-pidfdinfo)                       ; the connections of other apps
 (allow process-info-pidfdinfo (target same-sandbox))
 (deny mach-lookup
-  (global-name "com.apple.SystemConfiguration.NetworkInformation") (global-name "com.apple.SystemConfiguration.DNSConfiguration")
+  (global-name-prefix "com.apple.SystemConfiguration.")      ; also its helper, which tells the names of your connections and whether IPv6 is on
   (global-name "com.apple.network.IPConfiguration") (global-name "com.apple.airportd")
   (global-name-regex #"^com\.apple\.locationd") (global-name-regex #"^com\.apple\.wifi"))
 (deny mach-lookup (global-name "com.apple.diagnosticd") (global-name "com.apple.logd.admin"))
@@ -131,8 +131,7 @@ EOF
   echo ')'
   # Codex and the Codex part of ChatGPT stop with an error if they cannot ask macOS for its proxy settings. The second rule
   # hides the address of the router, which often has its hardware address inside, but also stops Apple's way of loading pages
-  [ "$NETINFO" = 1 ] || echo '(deny mach-lookup (global-name "com.apple.SystemConfiguration.configd"))
-(deny necp-client-open)'
+  if [ "$NETINFO" = 1 ]; then echo '(allow mach-lookup (global-name "com.apple.SystemConfiguration.configd"))'; else echo '(deny necp-client-open)'; fi
   # In Terminal, signing in works by copying the link. An app may open it in your browser
   [ "$KIND" = app ] || echo '(deny lsopen)'
   # Codex has a wall of its own that keeps it to one folder. macOS does not allow one inside another, so this stands in

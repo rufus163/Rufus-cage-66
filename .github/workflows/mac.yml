@@ -73,6 +73,7 @@ jobs:
           sleep 3; until [ -x /tmp/probe ]; do sleep 1; done; [ -s /tmp/wall.sb ]
           echo "--- a program without the wall"; /tmp/probe try || true
           echo "--- the same program behind the wall that the Claude app gets"; sandbox-exec -f /tmp/wall.sb -D HOME="$HOME" -D FOLDER="$PWD" -D SELF=/tmp/g.sh /tmp/probe try
+          for r in ';' '(deny mach-lookup (global-name "com.apple.authd"))' '(deny mach-lookup)' '(deny file-read* (subpath "/Library/Preferences"))'; do (cat /tmp/wall.sb; echo; echo "$r") > /tmp/w2.sb; echo "--- connections, with $r: $(sandbox-exec -f /tmp/w2.sb -D HOME="$HOME" -D FOLDER="$PWD" -D SELF=/tmp/g.sh /bin/sh -c 'networksetup -listnetworkserviceorder; networksetup -getinfo Ethernet' 2>&1 | tr '\n' ' ' | cut -c1-230)"; done
           sleep 2; echo "--- what macOS wrote down about it"; log show --last 20s --style compact --predicate 'eventMessage CONTAINS "deny" AND process == "kernel"' 2>/dev/null | grep -oE 'probe\([0-9]+\) deny.*' | sed -E 's/\([0-9]+\)//' | sort -u | cut -c1-140 | head -30
       - name: The Claude app behind the wall
         if: success() || failure()
