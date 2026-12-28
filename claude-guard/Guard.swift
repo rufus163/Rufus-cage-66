@@ -325,7 +325,8 @@ struct Banner: View {
 }
 struct CheckPage: View {
     @ObservedObject var g: Guard
-    @State private var copied = false, harmless = false
+    @State private var copied = false
+    @State private var harmless = false
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
@@ -442,7 +443,8 @@ func become(_ command: [String]) -> Never {
         typealias Set = @convention(c) (UnsafeMutablePointer<posix_spawnattr_t?>, Int32) -> Int32; _ = unsafeBitCast(found, to: Set.self)(&how, 1)
     }
     var words: [UnsafeMutablePointer<CChar>?] = command.map { strdup($0) }; words.append(nil); var pid: pid_t = 0
-    let code = posix_spawn(&pid, command[0], nil, &how, words, _NSGetEnviron().pointee)
+    var set: [UnsafeMutablePointer<CChar>?] = ProcessInfo.processInfo.environment.map { strdup("\($0.key)=\($0.value)") }; set.append(nil)
+    let code = posix_spawn(&pid, command[0], nil, &how, words, set)
     FileHandle.standardError.write(Data("macOS did not start \(command[0]): \(String(cString: strerror(code)))\n".utf8)); exit(71)
 }
 /// The program whose permissions count for another one
