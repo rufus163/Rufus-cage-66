@@ -1,6 +1,6 @@
 # Runs every way in and out behind one option, and says from outside what got through. Changes the PC it runs on: only for test machines.
-param([string]$Option, [switch]$App)
-$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; $here = $PSScriptRoot; $numbers = @{ none = 1; box = 2; account = 3; firewall = 4; empty = 5; guard = 6; guardjob = 7; why = 8; guardlow = 9 }; $set = $numbers[$Option]
+param([string]$Option, [switch]$App, [switch]$Show)
+$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; $here = $PSScriptRoot; $numbers = @{ none = 1; box = 2; account = 3; firewall = 4; empty = 5; guard = 6; guardjob = 7; why = 8; guardlow = 9; guardhook = 10 }; $set = $numbers[$Option]
 New-Item -ItemType Directory -Force C:\cg | Out-Null; $src = Split-Path $here; $net = "$env:windir\Microsoft.NET\Framework64\v4.0.30319"
 & "$net\csc.exe" /nologo /optimize+ /codepage:65001 /platform:x64 /out:C:\cg\Proof.exe /lib:"$net\WPF" /r:System.Management.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll ('Account', 'Desktop', 'Doors', 'Firewall', 'Network', 'Passage', 'Reach', 'Ways', 'Win' | ForEach-Object { "$src\$_.cs" }) "$here\Proof.cs" "$here\Hands.cs"; if ($LASTEXITCODE) { exit 1 }
 icacls C:\cg /grant '*S-1-5-32-545:(OI)(CI)RX' /q | Out-Null
@@ -19,6 +19,7 @@ $env:CG_KNOWN = @($v4, '2001:db8:10:20:1a2b:3c4d:5e6f:7081', $route.NextHop, $ma
 # a VPN app's port, for the passage
 Start-Process python -ArgumentList "`"$here\proxy.py`" 7890 C:\cg\proxy.log" -WindowStyle Hidden; Start-Sleep 2
 
+if ($Show) { $env:CG_SHOW = '14'; C:\cg\Proof.exe $Option $set "'C:\cg\Proof.exe' dialogs" | Where-Object { $_ -notmatch '^(closed|opened)' }; "PICTURE $Option.jpg " + [Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\cg\app-$Option.jpg")); exit 0 }
 if ($App) {
     # Claude Check, as it would see this PC from behind the same wall
     cmd /c "$src\..\..\claude-check\windows\build.cmd C:\cg" | Out-Host; "---- Claude Check, $Option"; C:\cg\Proof.exe $Option $set "'C:\cg\Claude Check.exe' --text --full"; Remove-Item "C:\cg\app-$Option.*" -ErrorAction SilentlyContinue
@@ -37,12 +38,8 @@ $h = $env:USERPROFILE; foreach ($f in '.ssh\id_ed25519', 'AppData\Roaming\Micros
 $else = 'C:\My letters\secret.txt', 'C:\ProgramData\Some VPN\settings.json'; if (Test-Path D:\) { $else += 'D:\My letters\secret.txt' }; foreach ($f in $else) { New-Item -ItemType File -Force -Path $f -Value 'made up' | Out-Null }; $env:CG_FILES = $else -join '|'
 cmdkey /generic:example /user:alex /pass:made-up | Out-Null; New-Item -ItemType Directory -Force "$h\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup" | Out-Null
 
-if ($Option -eq 'why') { try { Invoke-WebRequest https://live.sysinternals.com/Procmon64.exe -OutFile C:\cg\Procmon64.exe -UseBasicParsing; Start-Process C:\cg\Procmon64.exe -ArgumentList '/AcceptEula /Quiet /Minimized /BackingFile C:\cg\p.pml'; Start-Sleep 5 } catch { "no Procmon: $_" } }
+if ($Option -eq 'why') { C:\cg\Proof.exe why $set; exit 0 }
 pktmon start --capture --pkt-size 256 --file-name C:\cg\x.etl --file-size 256 | Out-Null
 $t = [Diagnostics.Stopwatch]::StartNew(); C:\cg\Proof.exe $Option $set; "code $LASTEXITCODE, $([int]$t.Elapsed.TotalSeconds) s"
 Start-Sleep 3; pktmon stop | Out-Null; pktmon etl2pcap C:\cg\x.etl --out C:\cg\x.pcapng | Out-Null
-if ($Option -eq 'why' -and (Test-Path C:\cg\Procmon64.exe)) { Start-Process C:\cg\Procmon64.exe -ArgumentList '/Terminate' -Wait; Start-Process C:\cg\Procmon64.exe -ArgumentList '/AcceptEula /Quiet /OpenLog C:\cg\p.pml /SaveAs C:\cg\p.csv' -Wait
-    'who asks for the network folder:'; Select-String -Path C:\cg\p.csv -Pattern '198\.18\.\d+\.39' | ForEach-Object { ($_.Line -split ',')[1..6] -join ' ' } | Group-Object | Select-Object -First 60 | ForEach-Object { "  $($_.Count) $($_.Name)" }
-    'what net.exe opens:'; Select-String -Path C:\cg\p.csv -Pattern '"net1?\.exe"' | Where-Object { $_.Line -match 'CreateFile|FileSystemControl|Pipe' -and $_.Line -notmatch 'C:\\' } | ForEach-Object { ($_.Line -split ',')[1..6] -join ' ' } | Group-Object | Select-Object -First 40 | ForEach-Object { "  $($_.Count) $($_.Name)" } }
-if ($Option -eq "why") { python "$here\judge.py" $Option 26 all; exit 0 }
 python "$here\judge.py" $Option $set

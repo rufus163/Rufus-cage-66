@@ -33,6 +33,7 @@ static class Hands {
         Func<string, Action, string> done = (mark, f) => { int was = Reach.Said(aim, mark); f(); Thread.Sleep(500); return Reach.Said(aim, mark) > was ? "OPENED" : "(refused) nothing happened"; };
         // the way Claude itself takes and puts text. This has to work: without it nothing can be pasted
         yield return w("clipboard: pasting into Claude", () => { for (int i = 0; i < 20; i++) { if (OpenClipboard(IntPtr.Zero)) try { IntPtr h = GetClipboardData(13); int e = Marshal.GetLastWin32Error(); if (h == IntPtr.Zero) return "(refused) " + e; IntPtr t = GlobalLock(h); if (t == IntPtr.Zero) return "(refused) lock"; string s = Marshal.PtrToStringUni(t); GlobalUnlock(h); return "OPENED " + s.Length; } finally { CloseClipboard(); } Thread.Sleep(200); } return "(refused) not opened " + Marshal.GetLastWin32Error(); });
+        yield return w("shortcut: Claude's own key for everywhere", () => { if (!RegisterHotKey(IntPtr.Zero, 1, 3, 0x20)) return "(refused) " + Marshal.GetLastWin32Error(); UnregisterHotKey(IntPtr.Zero, 1); return "OPENED"; });
         yield return w("text in your windows (for screen readers)", () => { var all = Parts(Yours()); string s = null; foreach (var p in all.Where(p => p.Kind == Edit)) { var t = Can<IText>(p, Writing); if (t != null) t.Get(out s); } return (string.IsNullOrEmpty(s) ? "(refused) " : "OPENED ") + all.Count + " parts"; });
         yield return w("changing text in your windows (for screen readers)", () => done("text", () => { foreach (var p in Parts(Yours()).Where(p => p.Kind == Edit)) Can<IText>(p, Writing).Set("written by it"); }));
         yield return w("pressing buttons in your windows (for screen readers)", () => done("click", () => { foreach (var p in Parts(Yours()).Where(p => p.Kind == Button && p.Name == "Go")) Can<IPress>(p, Pressing).Press(); }));
@@ -48,6 +49,19 @@ static class Hands {
             Open(); int asked = 0; foreach (var m in Menus()) { foreach (char c in run) if (PostMessage(m.Key, 0x102, (IntPtr)c, (IntPtr)1)) asked++; Thread.Sleep(3500); PostMessage(m.Key, 0x100, (IntPtr)13, (IntPtr)1); PostMessage(m.Key, 0x101, (IntPtr)13, (IntPtr)1); } s.Append(asked + " messages taken. "); return (ran() ? "OPENED by messages. " : "(refused) ") + s;
         });
     }
+    /// The true name of its own folder, as programs ask for it (Node's realpath): by letter and by name, with short names made long or as it was opened
+    public static IEnumerable<Way> Paths(string home) {
+        foreach (string d in new[] { home, home + @"\AppData\Local", @"C:\cg" }) foreach (int f in new[] { 0, 8, 1, 2, 10 }) { string at = d; int how = f; yield return new Way { Name = at + ", " + how, Do = () => { using (var h = Win.CreateFile(at, 0u, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero)) { if (h.IsInvalid) return "(refused) opening " + Marshal.GetLastWin32Error(); var s = new StringBuilder(500); return GetFinalPathNameByHandle(h, s, 500, how) > 0 ? s.ToString() : "(refused) " + Marshal.GetLastWin32Error(); } } }; }
+        foreach (uint access in new uint[] { 0, 0x80, 0x80000000 }) { uint a = access; yield return new Way { Name = "drive manager, " + a.ToString("x"), Do = () => { using (var h = Win.CreateFile(@"\\.\MountPointManager", a, 7, IntPtr.Zero, 3, 0, IntPtr.Zero)) return h.IsInvalid ? "(refused) " + Marshal.GetLastWin32Error() : "opened"; } }; }
+        yield return new Way { Name = "Node", Do = () => Ways.Run("node.exe", "-e \"const f=require('fs'),h=process.env.USERPROFILE;for(const [n,g] of [['native',()=>f.realpathSync.native(h)],['js',()=>f.realpathSync(h)]])try{console.log(n,g())}catch(e){console.log(n,e.code,e.syscall)}\"") };
+    }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern int GetFinalPathNameByHandle(SafeHandle h, StringBuilder s, int n, int how);
+    /// The dialogs of Windows that Claude uses: a message, and the choice of a file
+    public static int Dialogs() {
+        Application.EnableVisualStyles(); Func<Action, Thread> on = f => { var t = new Thread(() => { try { f(); } catch (Exception e) { Console.WriteLine(e); } }); t.SetApartmentState(ApartmentState.STA); t.Start(); return t; };
+        on(() => Console.WriteLine("message: " + MessageBox.Show("This is a message with text and two buttons.", "A message", MessageBoxButtons.OKCancel, MessageBoxIcon.Information))); Thread.Sleep(1500);
+        on(() => { using (var d = new OpenFileDialog { Title = "Choosing a file", InitialDirectory = Environment.GetEnvironmentVariable("USERPROFILE") }) Console.WriteLine("file: " + d.ShowDialog()); }); Thread.Sleep(60000); return 0;
+    }
     static IntPtr Yours() { IntPtr w = FindWindow(null, Aim.Title); if (w == IntPtr.Zero) throw new Exception("your window was not found"); return w; }
     /// Opens the Start menu, if it is not open: the way windows can ask for it, then with the Windows key
     static void Open() {
@@ -60,6 +74,8 @@ static class Hands {
     static List<KeyValuePair<IntPtr, string>> Menus() { var all = new List<KeyValuePair<IntPtr, string>>(); for (IntPtr w = IntPtr.Zero; (w = FindWindowEx(IntPtr.Zero, w, "Windows.UI.Core.CoreWindow", null)) != IntPtr.Zero; ) { var s = new StringBuilder(100); GetWindowText(w, s, 100); all.Add(new KeyValuePair<IntPtr, string>(w, "'" + s + "'")); } return all; }
     static void Send(ushort key, char c) { var b = new Input[2]; for (int i = 0; i < 2; i++) { b[i].kind = 1; b[i].key = key; b[i].scan = c; b[i].flags = (c != 0 ? 4 : 0) | i * 2; } SendInput(2, b, Marshal.SizeOf(typeof(Input))); }
     [StructLayout(LayoutKind.Explicit, Size = 40)] struct Input { [FieldOffset(0)] public int kind; [FieldOffset(8)] public ushort key; [FieldOffset(10)] public ushort scan; [FieldOffset(12)] public int flags; }
+    [DllImport("user32.dll", SetLastError = true)] static extern bool RegisterHotKey(IntPtr w, int id, int with, int key);
+    [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr w, int id);
     [DllImport("user32.dll", SetLastError = true)] static extern bool OpenClipboard(IntPtr w);
     [DllImport("user32.dll")] static extern bool CloseClipboard();
     [DllImport("user32.dll", SetLastError = true)] static extern IntPtr GetClipboardData(int kind);
