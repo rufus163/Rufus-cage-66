@@ -36,15 +36,13 @@ class Wall : IDisposable {
     /// `open`: null while websites may be asked for, or why not. `allowed`: the same for one website
     public Wall(int session, Func<int> vpn, Func<string> open, Func<string, string> allowed) {
         Session = session; Win.Privilege("SeTcbPrivilege", "SeAssignPrimaryTokenPrivilege", "SeIncreaseQuotaPrivilege", "SeBackupPrivilege", "SeRestorePrivilege", "SeSecurityPrivilege", "SeTakeOwnershipPrivilege", "SeDebugPrivilege");
-        // one that was left standing, if the service was ended the hard way
-        Left();
         string password = Kept.Secret("account"); bool anew = password == null; if (anew) password = Account.Password(); Account.Make(Name, About, password, anew); if (anew) Kept.Secret("account", password);
         try { entered = Account.Enter(Name, password); } catch (System.ComponentModel.Win32Exception) { password = Account.Password(); Account.Make(Name, About, password, true); Kept.Secret("account", password); entered = Account.Enter(Name, password); }
         Sid = Account.Sid(Name); try {
             hive = Account.Load(entered, Name); Variables = Account.Variables(entered); Home = Variables["USERPROFILE"]; Win.Session(entered, session);
             token = Win.Less(entered, Doors.Groups); Win.Trust(token, Trust); if (Kept.Text("marked") != Sid.Value) { Gently(Home); Win.Mark(Home, false, Trust); Win.Mark(@"USERS\" + Sid.Value, true, Trust); Win.Mark(@"USERS\" + Sid.Value + "_Classes", true, Trust); Kept.Text("marked", Sid.Value); }
             There(session, Sid, true); Desktop.Names(session, Sid, true);
-            network = Network.Make("Claude Guard"); Kept.Text("network", network + "@" + Boot); passage = new Passage(network, Door, vpn, open, allowed); Firewall.Shut(Sid, network, s => Said.AppendLine(s));
+            network = Old(); if (network == 0) { network = Network.Make("Claude Guard"); Kept.Text("network", network + "@" + Boot); } passage = new Passage(network, Door, vpn, open, allowed); Firewall.Shut(Sid, network, s => Said.AppendLine(s));
             doors = new Doors(Sid, Mine()) { Loop = Network.Cards(network) }; foreach (string d in Kept.List("closed")) doors.Did.Add(d); doors.Was = Kept.Bytes("programs"); Said.Append(doors.Shut(true)); Kept.List("closed", doors.Did); Kept.Text("programs", doors.Was == null ? null : Convert.ToBase64String(doors.Was)); Settings();
         } catch { Dispose(); throw; }
     }
@@ -76,17 +74,23 @@ class Wall : IDisposable {
     static string[] Mine() { return Kept.List("folders").Concat(new[] { Program.Folder }).ToArray(); }
     /// Counts up each time Windows starts. Networks of their own are gone then, and their numbers may belong to somebody else
     static string Boot { get { using (var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters")) return "" + (k == null ? null : k.GetValue("BootId")); } }
-    static void Left() { var was = (Kept.Text("network") ?? "").Split('@'); int old; if (was.Length == 2 && was[1] == Boot && was[1] != "" && int.TryParse(was[0], out old) && old > 1) Network.Remove(old); Kept.Text("network", null); }
+    /// The network of its own from last time, if Windows has not been restarted since and nothing but the loopback is in it. 0: none.
+    /// It is kept, as Windows takes up to minutes to remove one whose connections ended only just now, and stops everything that waits for it
+    static int Old() { int old = Left(); if (old > 1) try { if (Network.Cards(old).Length == 1) return old; } catch (System.ComponentModel.Win32Exception) { } return 0; }
+    static int Left() { var was = (Kept.Text("network") ?? "").Split('@'); int old; return was.Length == 2 && was[1] == Boot && was[1] != "" && int.TryParse(was[0], out old) && old > 1 ? old : 0; }
+    /// A program of Windows removes it, so that nothing of Claude Guard has to wait. Should even that not work: it is empty, and gone when Windows restarts
+    static void Gone(Action<string> say) {
+        int old = Left(); Kept.Text("network", null); if (old == 0) return; string line = "-NoProfile -NonInteractive -Command \"Add-Type -Namespace W -Name N -MemberDefinition '[DllImport(\\\"iphlpapi.dll\\\")] public static extern int DeleteCompartment(int n);'; [void][W.N]::DeleteCompartment(" + old + ")\"";
+        try { using (var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"), line) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Environment.SystemDirectory })) say("network of its own: " + (p.WaitForExit(8000) ? "removed" : "Windows still removes it")); } catch (System.ComponentModel.Win32Exception e) { say("network of its own: " + e.Message); }
+    }
 
     public Action<string> Step = s => { };
     public void Dispose() {
         if (passage != null) passage.Dispose(); Step("passage closed"); if (hive != IntPtr.Zero) Account.Unload(entered, hive); Step("its settings closed"); if (token != null) token.Dispose(); if (entered != null) entered.Dispose();
-        // last: nothing else has to wait, should Windows take its time
-        if (network > 1) { Network.Remove(network); Kept.Text("network", null); } Step("network of its own removed");
     }
     /// Takes away everything that Windows would otherwise keep. The account's own folder goes with it, and with that Claude's sign-in and chats kept on this PC
     public static void Remove(Action<string> say) {
-        Win.Privilege("SeBackupPrivilege", "SeRestorePrivilege", "SeSecurityPrivilege", "SeTakeOwnershipPrivilege", "SeDebugPrivilege"); Left();
+        Win.Privilege("SeBackupPrivilege", "SeRestorePrivilege", "SeSecurityPrivilege", "SeTakeOwnershipPrivilege", "SeDebugPrivilege"); Gone(say);
         var sid = Account.Sid(Name); Firewall.Open(false, say); if (sid == null) return;
         var doors = new Doors(sid, Kept.List("folders").ToArray()); foreach (string d in Kept.List("closed")) doors.Did.Add(d); doors.Was = Kept.Bytes("programs"); say(doors.Shut(false)); foreach (var s in System.Diagnostics.Process.GetProcesses().Select(p => p.SessionId).Distinct()) { try { Desktop.Names(s, sid, false); } catch (Exception e) { say(e.Message); } if (s != 0) try { There(s, sid, false); } catch (Exception e) { say(e.Message); } } 
         foreach (string f in Kept.List("folders")) try { Shared.Folder(f, sid, false); } catch (Exception e) { say(f + ": " + e.Message); } Account.Remove(Name); say("account removed");
