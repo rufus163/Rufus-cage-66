@@ -1,6 +1,6 @@
 // Links to websites. Windows opens them only for whoever is signed in to the PC, not for another account, whatever is set there. Claude
 // then says that a link could not be opened, with the link in the message. This little program runs behind the same wall as Claude, has no more rights
-// than Claude, sees that message, opens the link in a browser in there, and closes the message.
+// than Claude, gets that message before it is seen, opens the link in a browser in there, and closes the message.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -15,20 +15,27 @@ using System.Windows.Automation;
 static class Links {
     /// A browser that is there for every account of this PC. Edge first: Claude Guard sets it up for in there (see Wall.Settings)
     public static string Browser() { return new[] { "msedge.exe", "chrome.exe", "brave.exe", "firefox.exe" }.Select(b => Pc.Words(@"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\" + b, "")).Where(b => b != null).Select(b => b.Trim('"')).FirstOrDefault(File.Exists); }
-    /// Until no Claude is left
+    /// Until no Claude is left. Windows tells when a message is about to be shown, so it is dealt with before you see it. Every now and then a look by itself, for one that was missed
     public static int Run() {
-        // only windows of the kind that messages are, which Windows finds by itself: that costs next to nothing. Whose they are is only asked for new ones
-        var seen = new HashSet<IntPtr>(); var other = new HashSet<IntPtr>(); int round = 0; for (int without = 0; without < 4; Thread.Sleep(300)) {
-            if (round++ % 50 == 0) without = Ours().Count == 0 ? without + 1 : 0; var all = new List<IntPtr>(); for (IntPtr w = IntPtr.Zero; all.Count < 500 && (w = FindWindowEx(IntPtr.Zero, w, "#32770", null)) != IntPtr.Zero; ) all.Add(w);
-            other.IntersectWith(all); var now = all.Where(w => !other.Contains(w) && IsWindowVisible(w)).ToList(); if (now.Any(w => !seen.Contains(w))) { var ids = Ours(); foreach (IntPtr w in now.Where(w => { int id; GetWindowThreadProcessId(w, out id); return !ids.Contains(id); })) other.Add(w); now.RemoveAll(other.Contains); }
-            seen.IntersectWith(now); foreach (IntPtr w in now) if (seen.Add(w)) try { One(w); } catch (Exception e) { Console.WriteLine("a message: " + e.Message); }
-        }
-        return 0;
+        try { GC.KeepAlive(AutomationElement.RootElement.Current.Name); } catch (Exception) { }      // the first time takes a while
+        var seen = new HashSet<IntPtr>(); long looked = 0; int without = 0;
+        using (var clock = new System.Windows.Forms.Timer { Interval = 300 }) {
+            // once Windows was seen to tell in time, the looks by itself may be seldom
+            Hook f = (h, what, w, a, b, thread, time) => { try { if (seen.Add(w) && One(w) && what == 0x10) clock.Interval = 2000; } catch (Exception e) { Console.WriteLine("a message: " + e.Message); } }; SetWinEventHook(0x10, 0x10, IntPtr.Zero, f, 0, 0, 2);
+            clock.Tick += (s, e) => {
+                if (Stopwatch.GetTimestamp() - looked > 15 * Stopwatch.Frequency) { looked = Stopwatch.GetTimestamp(); without = Ours().Count == 0 ? without + 1 : 0; if (without >= 4) { System.Windows.Forms.Application.ExitThread(); return; } }
+                var all = new List<IntPtr>(); for (IntPtr w = IntPtr.Zero; all.Count < 500 && (w = FindWindowEx(IntPtr.Zero, w, "#32770", null)) != IntPtr.Zero; ) if (IsWindowVisible(w)) all.Add(w); seen.IntersectWith(all); foreach (IntPtr w in all) f(IntPtr.Zero, 0, w, 0, 0, 0, 0);
+            }; clock.Start(); System.Windows.Forms.Application.Run(); GC.KeepAlive(f);
+        } return 0;
     }
     static HashSet<int> Ours() { var all = new HashSet<int>(); foreach (var p in Process.GetProcessesByName("claude")) using (p) all.Add(p.Id); return all; }
-    static void One(IntPtr w) {
-        string link = null; for (int i = 0; i < 10 && link == null; i++) { Thread.Sleep(100); link = LinkIn.One(AutomationElement.FromHandle(w).FindAll(TreeScope.Descendants, Condition.TrueCondition).Cast<AutomationElement>().Select(e => e.Current.Name)); }
-        if (link == null || !Open(link)) return; PostMessage(w, 0x10, IntPtr.Zero, IntPtr.Zero); Console.WriteLine("a link opened");
+    /// A message that says that a link could not be opened belongs to no other window. Claude's own questions do, and so do its dialogs for files: those are not touched, as reading them would hold them up
+    static bool One(IntPtr w) {
+        if (GetWindow(w, 4) != IntPtr.Zero || FindWindowEx(w, IntPtr.Zero, "DUIViewWndClassName", null) != IntPtr.Zero) return false; int id; GetWindowThreadProcessId(w, out id); if (!Ours().Contains(id)) return false;
+        int style = GetWindowLong(w, -20); SetWindowLong(w, -20, style | 0x80000); SetLayeredWindowAttributes(w, 0, 0, 2); string link = null; try {
+            for (int i = 0; i < 6 && link == null; i++) { Thread.Sleep(50); link = LinkIn.One(AutomationElement.FromHandle(w).FindAll(TreeScope.Descendants, Condition.TrueCondition).Cast<AutomationElement>().Select(e => e.Current.Name)); }
+            if (link != null && Open(link)) { PostMessage(w, 0x10, IntPtr.Zero, IntPtr.Zero); Console.WriteLine("a link opened"); } else link = null;
+        } finally { if (link == null) { SetLayeredWindowAttributes(w, 0, 255, 2); SetWindowLong(w, -20, style); } } return link != null;
     }
     /// In a browser behind the same wall. Programs in the terminal ask for this too, as they are told that Claude Guard is the browser (see Wall.Settings)
     public static bool Open(string link) {
@@ -60,6 +67,8 @@ static class Links {
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr w);
     [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr w, out int id);
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr w, int m, IntPtr a, IntPtr b);
+    delegate void Hook(IntPtr hook, int what, IntPtr w, int a, int b, int thread, int time); [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(int first, int last, IntPtr dll, Hook f, int process, int thread, int how);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr w, int how); [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr w, int which); [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr w, int which, int to); [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr w, int color, byte seen, int how);
 }
 
 static class LinkIn {

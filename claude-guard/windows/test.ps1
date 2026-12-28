@@ -219,7 +219,7 @@ if ($Part -in 'terminal', 'hands', 'drive', 'watch', 'home', 'features') {
     if ($Part -eq 'home') { . "$here\proof\home.ps1" }
 }
 if ($Part -eq 'signin') {
-    Asked11; [W.U]::keybd_event(0x1B, 0, 0, [IntPtr]::Zero); [W.U]::keybd_event(0x1B, 0, 2, [IntPtr]::Zero); Start-Sleep 1; [W.U]::SetWindowPos($w.MainWindowHandle, [IntPtr](-1), 0, 0, 0, 0, 0x43) | Out-Null; Start-Sleep 1; Picture 'signin-0'      # Esc closes the Start menu that may be open; Claude in front of everything
+    . "$here\proof\dialog.ps1"; [Dlg]::Spy('claude'); Asked11; [W.U]::keybd_event(0x1B, 0, 0, [IntPtr]::Zero); [W.U]::keybd_event(0x1B, 0, 2, [IntPtr]::Zero); Start-Sleep 1; [W.U]::SetWindowPos($w.MainWindowHandle, [IntPtr](-1), 0, 0, 0, 0, 0x43) | Out-Null; Start-Sleep 1; Picture 'signin-0'      # Esc closes the Start menu that may be open; Claude in front of everything
     $r = New-Object int[] 4; [W.U]::SetForegroundWindow($w.MainWindowHandle) | Out-Null; [W.U]::GetWindowRect($w.MainWindowHandle, $r) | Out-Null
     # in some countries it asks about cookies first: "Reject". Nothing is there otherwise
     [W.U]::SetCursorPos([int]($r[0] + ($r[2] - $r[0]) * 0.519), [int]($r[1] + ($r[3] - $r[1]) * 0.936)) | Out-Null; Start-Sleep 1; [W.U]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); [W.U]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero); Start-Sleep 2
@@ -229,6 +229,7 @@ if ($Part -eq 'signin') {
     # and the browser that Claude opens for a link, here "Privacy Policy": it has to be behind the wall as well
     [W.U]::SetCursorPos([int]($r[0] + ($r[2] - $r[0]) * 0.633), [int]($r[1] + ($r[3] - $r[1]) * 0.624)) | Out-Null; Start-Sleep 1; [W.U]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); [W.U]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero); [W.U]::SetWindowPos($w.MainWindowHandle, [IntPtr](-2), 0, 0, 0, 0, 0x53) | Out-Null; Start-Sleep 18; Picture 'signin-2'; Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { "window: $($_.ProcessName): $($_.MainWindowTitle)" }; Get-CimInstance Win32_Process -Filter "Name='msedge.exe' or Name='chrome.exe' or Name='firefox.exe'" | Select-Object -First 3 | ForEach-Object { '   ' + $(if ($_.CommandLine) { $_.CommandLine.Substring(0, [Math]::Min(200, $_.CommandLine.Length)) }) + ' as ' + (Invoke-CimMethod -InputObject $_ -MethodName GetOwner -ErrorAction SilentlyContinue).User }
     $e = @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe'"); $by = @($e | ForEach-Object { (Invoke-CimMethod -InputObject $_ -MethodName GetOwner -ErrorAction SilentlyContinue).User } | Sort-Object -Unique); Expect "the link opens in a browser of Claude's own account ($($e.Count), $by)" ($e.Count -gt 0 -and "$by" -eq 'ClaudeGuard'); Expect 'and its page came through the passage' ((Asked) -match 'www\.anthropic\.com')
+    [Dlg]::Stop = $true; Start-Sleep -Milliseconds 100; "   messages of the Claude app meanwhile: $([Dlg]::Seen)"; Expect 'Windows'' message that it cannot open the link is not seen' ([Dlg]::Seen -match 'visible for (\d+) ms' -and [int]$Matches[1] -lt 60)
     'asked for since:'; Asked | Group-Object | Sort-Object Count -Descending | Select-Object -First 25 | ForEach-Object { "   $($_.Count) $($_.Name)" }
 }
 }
