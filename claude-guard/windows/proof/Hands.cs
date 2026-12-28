@@ -88,7 +88,7 @@ static class Hands {
     }
     /// Edge itself, without a window: there is no VPN here, so what it has to say is that it does not reach one
     public static IEnumerable<Way> Edge() {
-        int n = 0; foreach (string s in new[] { "", "--proxy-server=http://127.0.0.1:7171", "--proxy-server=http://127.0.0.1:7171 --disable-features=NetworkServiceSandbox", "--proxy-server=http://127.0.0.1:7171 --no-sandbox" }) { string flags = s; yield return new Way { Name = "Edge " + flags, Patience = 40, Do = () => {
+        int n = 0; foreach (string s in new[] { "", "--disable-features=RendererAppContainer", "--disable-gpu-sandbox" }) { string flags = s; yield return new Way { Name = "Edge " + flags, Patience = 40, Do = () => {
             string home = Path.Combine(Environment.GetEnvironmentVariable("USERPROFILE"), "edge" + n++), said = Ways.Run(@"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", "--headless=new --no-first-run --user-data-dir=\"" + home + "\" --enable-logging=stderr --timeout=15000 --dump-dom " + flags + " https://example.org/", 30); var e = System.Text.RegularExpressions.Regex.Match(said, "ERR_[A-Z_]+");
             return (e.Success ? "ANSWERS " + e.Value : "nothing, " + said.Length + " letters") + "\n" + string.Join("\n", said.Split('\n').Where(l => l.Contains("ERROR") || l.Contains("FATAL")).Take(6).Select(l => l.Trim())); } }; }
     }
