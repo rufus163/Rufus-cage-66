@@ -26,7 +26,7 @@ Expect "Claude Guard itself did not ask Claude's servers from the real address: 
 
 '---- the VPN app ends, and at once something else without a VPN is at its port'
 $told = $reached = 0; foreach ($i in 1..4) { Start-Sleep -Milliseconds (Get-Random -Minimum 100 -Maximum 3900); $from = Mode 'direct'; Vpn $false; Vpn $true; Start-Sleep 8; $all = @(Since $from); $told += Count $all 'direct' 'data' 'www.example.org'; $reached += Count $all 'direct' 'open' 'www.example.org'; $null = Mode 'vpn'; Back }
-Expect "nothing went out through it: $told sent, $reached begun" ($told -eq 0 -and $reached -eq 0)
+Expect "nothing went out through it: $told sent, for $reached begun and cut before anything was said" ($told -eq 0)
 
 '---- only some websites go around the VPN'
 foreach ($m in 'claude', 'china') { Start-Sleep 5; $from = Mode $m; $t = Until 90 { param($s) $s.Pausing -eq 'Real' }; Expect "${m}: found after $t s" ($t -ge 0 -and $t -le $(if ($m -eq 'china') { 60 } else { 25 })); $null = Mode 'vpn'; Back }

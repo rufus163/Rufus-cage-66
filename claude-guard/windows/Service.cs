@@ -225,7 +225,8 @@ class Service : ServiceBase {
             Thread.Sleep(1500); try {
                 Wall w = wall; if (w == null || !state.Running && (state.Busy || Now - asked > 20000)) continue; long quiet = w.Passage.Quiet, pace = gate.State != Why.Open ? 5000 : !state.Running ? 15000 : quiet < 30000 ? 5000 : quiet < 600000 ? 15000 : 60000;
                 // another program at your VPN app's port, or another network, is seen at once: that takes no question to anybody
-                if (gate.Age < pace && gate.Counts()) continue; if (gate.Look() == Why.Open && Now - also > (quiet < 30000 ? 14000 : 55000)) { also = Now; gate.Also(); }
+                // The other websites have a time of their own: while Claude is busy its connections look at the big ones and at Claude's all the time, and never at these
+                bool others = gate.State == Why.Open && Now - also > (quiet < 30000 ? 14000 : 55000); if (!others && gate.Age < pace && gate.Counts()) continue; if (gate.Look() == Why.Open && others) { also = Now; gate.Also(); }
             } catch (Exception e) { Say("" + e); }
         }
     }
