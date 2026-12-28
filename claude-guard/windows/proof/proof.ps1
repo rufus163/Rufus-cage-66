@@ -19,6 +19,8 @@ $env:CG_KNOWN = @($v4, '2001:db8:10:20:1a2b:3c4d:5e6f:7081', $route.NextHop, $ma
 Start-Process python -ArgumentList "`"$here\proxy.py`" 7890 C:\cg\proxy.log" -WindowStyle Hidden; Start-Sleep 2
 
 if ($App) {
+    # Claude Check, as it would see this PC from behind the same wall
+    cmd /c "$src\..\..\claude-check\windows\build.cmd C:\cg" | Out-Host; "---- Claude Check, $Option"; C:\cg\Proof.exe $Option $set "'C:\cg\Claude Check.exe' --text --full"; Remove-Item "C:\cg\app-$Option.*" -ErrorAction SilentlyContinue
     Invoke-WebRequest "https://claude.ai/api/desktop/win32/$(if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' })/msix/latest/redirect" -OutFile C:\cg\Claude.msix -UseBasicParsing
     python -c "import zipfile,urllib.parse,os`nz=zipfile.ZipFile(r'C:\cg\Claude.msix')`nfor i in z.infolist():`n p=os.path.join(r'C:\cg\claude',urllib.parse.unquote(i.filename)); os.makedirs(os.path.dirname(p),exist_ok=True)`n if not i.is_dir(): open(p,'wb').write(z.read(i))"
     Get-ChildItem C:\cg\claude, C:\cg\claude\app | Format-Table Name, Length | Out-Host

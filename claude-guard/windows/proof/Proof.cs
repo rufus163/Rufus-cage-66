@@ -46,7 +46,7 @@ static class Proof {
                 using (var log = File.Open(@"C:\cg\app-" + option + ".txt", FileMode.Create, FileAccess.Write, FileShare.ReadWrite)) using (var p = Win.Start(place.Token, line, @"C:\cg", place.Variables, place.Jobs, new SafeFileHandle(log.SafeFileHandle.DangerousGetHandle(), false), place.Box, true)) {
                     for (int i = 0, end = -1; i < 45; i++) { Thread.Sleep(1000); if (end < 0 && p.Wait(0)) { end = i; Console.WriteLine("the first program ended after " + i + " s with " + p.Code.ToString("x")); } } Windows(p.Id); Screen(@"C:\cg\app-" + option + ".jpg");
                 }
-                Console.WriteLine(string.Join("\n", File_(@"C:\cg\app-" + option + ".txt").Split('\n').Take(60).Select(s => s.Length > 300 ? s.Substring(0, 300) : s))); return 0;
+                Console.WriteLine(string.Join("\n", File_(@"C:\cg\app-" + option + ".txt").Split('\n').Take(line.Contains("--text") ? 200 : 60).Select(s => s.Length > 300 ? s.Substring(0, 300) : s))); return 0;
             }
             // a window of yours, which the ways in Reach.cs aim at, and keys that you press
             string aim = @"C:\cg\aim.txt"; File.Delete(aim); var yours = option == "box" ? null : Mine(); if (yours != null) Win.Trust(yours, 8192); var stop = Win.Job(); var window = Win.Start(yours, "\"" + Me + "\" aim " + aim, @"C:\cg", yours == null ? place.Variables : Account.Variables(yours), new SafeHandle[] { stop }, null, null, true); new Thread(() => Reach.Type(60000)) { IsBackground = true }.Start(); Thread.Sleep(3000);

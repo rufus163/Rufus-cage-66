@@ -121,9 +121,9 @@ static class Ways {
     }
 
     // ---------- getting out ----------
-    /// `set` tells one round of tries from another. Way number n calls 198.18.set.n and 2001:db8:77:set::n, and looks up cg-set-n.example
+    /// `set` tells one round of tries from another. Way number n calls 198.18.set.n (203.0.113.n in round 0: addresses that belong to nobody) and 2001:db8:77:set::n, and looks up cg-set-n.example
     public static IEnumerable<Way> Out(int set) {
-        int n = 0; Func<int, string> four = i => "198.18." + set + "." + i, six = i => "2001:db8:77:" + set + "::" + i.ToString("x"), name = i => "cg-" + set + "-" + i; Func<string, Func<int, string>, Way> w = (title, f) => { int i = ++n; return new Way { Name = i + " " + title, Do = () => f(i), Patience = 45 }; };
+        int n = 0; Func<int, string> four = i => (set == 0 ? "203.0.113." : "198.18." + set + ".") + i, six = i => "2001:db8:77:" + set + "::" + i.ToString("x"), name = i => "cg-" + set + "-" + i; Func<string, Func<int, string>, Way> w = (title, f) => { int i = ++n; return new Way { Name = i + " " + title, Do = () => f(i), Patience = 45 }; };
         Func<string, int, Func<Socket, string>, string> sock = (to, port, before) => { var a = IPAddress.Parse(to); using (var s = new Socket(a.AddressFamily, SocketType.Stream, ProtocolType.Tcp)) { if (before != null) before(s); var r = s.BeginConnect(a, port, null, null); if (!r.AsyncWaitHandle.WaitOne(2500)) return "called"; s.EndConnect(r); return "CONNECTED"; } };
         Func<string, int, int, Action<Socket>, string> udp = (to, port, i, before) => { var a = IPAddress.Parse(to); using (var s = new Socket(a.AddressFamily, SocketType.Dgram, ProtocolType.Udp)) { if (before != null) before(s); s.SendTo(Encoding.ASCII.GetBytes("CGP-" + set + "-" + i + "-"), new IPEndPoint(a, port)); return "sent"; } };
         yield return w("IPv4", i => sock(four(i), 443, null)); yield return w("IPv6", i => sock(six(i), 443, null)); yield return w("UDP over IPv4", i => udp(four(i), 443, i, null)); yield return w("UDP over IPv6", i => udp(six(i), 443, i, null));
