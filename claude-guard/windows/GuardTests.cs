@@ -14,8 +14,19 @@ static class GuardTests {
     static string Raw(params byte[][] parts) { return "raw:" + Convert.ToBase64String(parts.SelectMany(x => x).ToArray()); }
     static byte[] B(string address) { return IPAddress.Parse(address).GetAddressBytes(); }
 
+    /// A made-up VPN app that hangs up in the middle of its first `times` answers. `parts`: whether it can send the rest only
+    static bool Broken(bool parts, int times) {
+        var whole = new byte[300000]; new Random(7).NextBytes(whole); string file = Path.GetTempFileName(); var l = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0); l.Start(); int port = ((IPEndPoint)l.LocalEndpoint).Port;
+        new System.Threading.Thread(() => { try { for (int i = 0; ; i++) using (var c = l.AcceptTcpClient()) using (var s = c.GetStream()) {
+            var r = new StreamReader(s); string line; int from = 0; while (!string.IsNullOrEmpty(line = r.ReadLine())) if (parts && line.StartsWith("Range: bytes=")) from = int.Parse(line.Substring(13).TrimEnd('-'));
+            int rest = whole.Length - from, now = i < times ? Math.Min(rest, 40000) : rest; var head = Encoding.ASCII.GetBytes("HTTP/1.1 " + (from > 0 ? "206 Partial Content" : "200 OK") + "\r\nContent-Length: " + rest + "\r\nConnection: close\r\n\r\n"); s.Write(head, 0, head.Length); s.Write(whole, from, now); s.Flush();
+        } } catch (Exception) { } }) { IsBackground = true }.Start();
+        try { Claude.Load("http://made-up.example/claude.msix", port, file, n => { }, 1); return File.ReadAllBytes(file).SequenceEqual(whole); } catch (IOException) { return false; } catch (WebException) { return false; } finally { l.Stop(); File.Delete(file); }
+    }
+
     public static bool Run() {
-        good = true; Console.WriteLine("What an answer tells");
+        good = true; Console.WriteLine("A download that breaks off"); Expect("it is carried on, and whole in the end", Broken(true, 3)); Expect("also where the server only sends all of it again", Broken(false, 1)); Expect("one that never ends is given up", !Broken(true, 99));
+        Console.WriteLine("What an answer tells");
         Told("IPv4 Address . . : 192.168.1.20(Preferred)", "IPv4"); Told("192.168.1.200 and 1192.168.1.20 and 192.168.1.20.5", ""); Told("inet6 2001:db8:10:20:ffff::1/64", "IPv6"); Told("2001:db8:10:21::1", ""); Told("2001:0DB8:0010:0020:0000:0000:0000:0001", "IPv6"); Told("at 12:30:45 on 2026-12-28", ""); Told("Default Gateway: fe80::1234%12", "router"); Told("gateway 192.168.1.1, card 02-00-5E-10-00-01", "card,router"); Told("I am alex-pc", "name"); Told("(refused) 5", ""); Told("", "");
         Told("7 rows\n" + Raw(new byte[8], B(Four)), "IPv4"); Told(Raw(new byte[7], B(Four), new byte[5]), ""); Told(Raw(new byte[3], B(Six)), "IPv6"); Told(Raw(new byte[8], B(Router)) + "\n" + Raw(new byte[] { 2, 0, 0x5e, 0x10, 0, 1 }), "card,router"); Told(Raw(Encoding.Unicode.GetBytes("Alex-PC")), "name"); Told(Raw(Encoding.ASCII.GetBytes("x 198.51.100.24 y")), "IPv4"); Told(Raw(new byte[64], B("127.0.0.1"), B("::1")), "");
 

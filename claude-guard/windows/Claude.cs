@@ -25,11 +25,23 @@ static class Claude {
         var r = Ask("https://claude.ai/api/desktop/win32/" + Kind + "/msix/latest/redirect", port); r.AllowAutoRedirect = false; using (var a = (HttpWebResponse)r.GetResponse()) from = a.Headers["Location"];
         Uri u; if (from == null || !Uri.TryCreate(from, UriKind.Absolute, out u) || u.Scheme != "https" || !Regex.IsMatch(u.Host, @"(^|\.)(claude\.ai|claude\.com|anthropic\.com)$")) throw new InvalidDataException("Anthropic's website named no place to fetch Claude from."); var m = Regex.Match(u.AbsolutePath, @"/(\d+(?:\.\d+){1,3})/"); return m.Success ? m.Groups[1].Value : null;
     }
+    /// A long download can break off, above all through a VPN: it is carried on from there, up to five times. `wait`: in ms, longer each time
+    internal static void Load(string from, int port, string file, Action<int> far, int wait) {
+        long all = -1, have = 0; var b = new byte[1 << 17];
+        using (var f = File.Create(file)) for (int i = 1; ; i++) try {
+            var r = Ask(from, port); r.AllowAutoRedirect = false; if (have > 0) r.AddRange(have);
+            using (var a = (HttpWebResponse)r.GetResponse()) using (var s = a.GetResponseStream()) {
+                if (have > 0 && a.StatusCode != HttpStatusCode.PartialContent) { f.SetLength(0); have = 0; }
+                all = a.ContentLength > 0 ? have + a.ContentLength : -1; int n; while ((n = s.Read(b, 0, b.Length)) > 0) { f.Write(b, 0, n); have += n; if (all > 0) far((int)(have * 100 / all)); }
+            }
+            if (all > 0 && have != all) throw new IOException("The download ended too early."); return;
+        } catch (Exception e) { if (i > 5 || !(e is WebException || e is IOException)) throw; System.Threading.Thread.Sleep(wait * i); }
+    }
     /// Fetches, checks and unpacks it. `far`: how far it is, in percent
     public static string Fetch(int port, Action<string, int> far) {
         string from, version = Latest(port, out from); if (version != null && version == Version_) return version; Directory.CreateDirectory(Place); string file = Path.Combine(Place, "new.msix"), to = Path.Combine(Place, "new");
         try {
-            var r = Ask(from, port); r.AllowAutoRedirect = false; using (var a = (HttpWebResponse)r.GetResponse()) using (var s = a.GetResponseStream()) using (var f = File.Create(file)) { long all = a.ContentLength, have = 0; var b = new byte[1 << 17]; int n; while ((n = s.Read(b, 0, b.Length)) > 0) { f.Write(b, 0, n); have += n; if (all > 0) far("Downloading Claude from Anthropic", (int)(have * 100 / all)); } if (all > 0 && have != all) throw new IOException("The download ended too early."); }
+            Load(from, port, file, n => far("Downloading Claude from Anthropic", n), 2000);
             far("Checking that it is Anthropic's own", 0); string by = Signer(file); if (by != Anthropic) throw new InvalidDataException("The download is not signed by Anthropic, so it was thrown away."); if (Directory.Exists(to)) Directory.Delete(to, true);
             using (var z = ZipFile.OpenRead(file)) {
                 // names of files are written as in web addresses there
