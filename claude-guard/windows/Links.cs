@@ -25,20 +25,22 @@ static class Links {
         return 0;
     }
     static void One(IntPtr w) {
-        string link = null; for (int i = 0; i < 10 && link == null; i++) { Thread.Sleep(100); link = In(AutomationElement.FromHandle(w).FindAll(TreeScope.Descendants, Condition.TrueCondition).Cast<AutomationElement>().Select(e => e.Current.Name)); }
+        string link = null; for (int i = 0; i < 10 && link == null; i++) { Thread.Sleep(100); link = LinkIn.One(AutomationElement.FromHandle(w).FindAll(TreeScope.Descendants, Condition.TrueCondition).Cast<AutomationElement>().Select(e => e.Current.Name)); }
         string browser = Browser(); if (link == null || browser == null) return;
         Process.Start(new ProcessStartInfo(browser, (Path.GetFileName(browser).ToLowerInvariant() == "firefox.exe" ? "" : "--no-first-run ") + "\"" + link + "\"") { UseShellExecute = false }).Dispose(); PostMessage(w, 0x10, IntPtr.Zero, IntPtr.Zero); Console.WriteLine("a link opened");
     }
-    /// The one link that a message is about, or null: a line of its own, and nothing but a link to a website
-    public static string In(IEnumerable<string> lines) {
-        var all = lines.Where(l => l != null).SelectMany(l => l.Split('\r', '\n')).Select(l => l.Trim()).Where(l => Regex.IsMatch(l, @"^https?://[^\s""<>]+$", RegexOptions.IgnoreCase)).Distinct().ToList(); Uri u;
-        return all.Count == 1 && Uri.TryCreate(all[0], UriKind.Absolute, out u) && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" ? u.AbsoluteUri : null;
-    }
-
     delegate bool Each(IntPtr w, IntPtr x);
     [DllImport("user32.dll")] static extern bool EnumWindows(Each f, IntPtr x);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr w);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr w, StringBuilder s, int n);
     [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr w, out int id);
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr w, int m, IntPtr a, IntPtr b);
+}
+
+static class LinkIn {
+    /// The one link that a message is about, or null: a line of its own, and nothing but a link to a website
+    public static string One(IEnumerable<string> lines) {
+        var all = lines.Where(l => l != null).SelectMany(l => l.Split('\r', '\n')).Select(l => l.Trim()).Where(l => Regex.IsMatch(l, @"^https?://[^\s""<>]+$", RegexOptions.IgnoreCase)).Distinct().ToList(); Uri u;
+        return all.Count == 1 && Uri.TryCreate(all[0], UriKind.Absolute, out u) && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" ? u.AbsoluteUri : null;
+    }
 }
