@@ -17,6 +17,8 @@ static class Win {
     [DllImport("ntdll.dll")] public static extern int RtlNtStatusToDosError(int status);
     [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr h);
     [DllImport("kernel32.dll")] public static extern IntPtr GetCurrentProcess();
+    /// Below normal (0x4000): the many tries do not slow down your VPN app or anything else that runs here
+    [DllImport("kernel32.dll")] public static extern bool SetPriorityClass(IntPtr p, int kind);
 
     [StructLayout(LayoutKind.Sequential, Pack = 4)] struct One { public int count; public long luid; public int attributes; }
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode)] static extern bool LookupPrivilegeValue(string system, string name, out long luid);

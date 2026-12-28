@@ -165,9 +165,12 @@ static class Ways {
         yield return w("Windows connects a network drive for it", i => Run(Sys("net.exe"), "use \\\\" + four(i) + "\\x \"\" /user:x", 30));
         yield return w("Windows installs a program from the web", i => Run(Sys("msiexec.exe"), "/i http://" + four(i) + "/x.msi /qn", 12));
         string edge = new[] { @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", @"C:\Program Files\Microsoft\Edge\Application\msedge.exe" }.FirstOrDefault(File.Exists);
-        Func<int, string, string> browse = (i, page) => edge == null ? "(refused) no Edge" : Run(edge, "--headless=new --disable-gpu --no-first-run --no-proxy-server --user-data-dir=\"" + Path.Combine(Path.GetTempPath(), "edge" + i) + "\" --timeout=6000 --dump-dom \"" + page + "\"", 25);
-        yield return w("child process: Edge, as in WebView2", i => browse(i, "http://" + four(i) + "/"));
-        yield return w("voice and video calls (WebRTC)", i => { string f = Path.Combine(Path.GetTempPath(), "call" + i + ".html"); File.WriteAllText(f, "<body><script>var c=new RTCPeerConnection({iceServers:[{urls:'stun:" + four(i) + ":3478'}]});c.onicecandidate=e=>{if(e.candidate)document.body.append(' candidate: '+e.candidate.candidate)};c.createDataChannel('x');c.createOffer().then(o=>c.setLocalDescription(o))</script>"); return browse(i, "file:///" + f.Replace('\\', '/')); });
+        // without the extra container around each page, as pages stay blank with it in a second account, and then a try would prove nothing
+        Func<int, string, int, string> browse = (i, more, seconds) => edge == null ? "(refused) no Edge" : Run(edge, "--headless=new --disable-gpu --no-first-run --no-proxy-server --disable-features=RendererAppContainer,WebRtcHideLocalIpsWithMdns --user-data-dir=\"" + Path.Combine(Path.GetTempPath(), "edge" + i) + "\" " + more, seconds);
+        yield return w("child process: Edge, as in WebView2", i => browse(i, "--timeout=6000 --dump-dom \"http://" + four(i) + "/\"", 25));
+        // it stays open until it is stopped, as a call takes a moment. The page writes down each address of this PC that it is told
+        yield return w("voice and video calls (WebRTC)", i => { string f = Path.Combine(Path.GetTempPath(), "call" + i + ".html"); File.WriteAllText(f, "<body><script>var c=new RTCPeerConnection({iceServers:[{urls:'stun:" + four(i) + ":3478'}]});c.onicecandidate=e=>console.log(e.candidate?'candidate: '+e.candidate.candidate:'no more candidates');c.createDataChannel('x');c.createOffer().then(o=>c.setLocalDescription(o)).then(()=>console.log('the call begins'))</script>");
+            string said = browse(i, "--enable-logging=stderr \"file:///" + f.Replace('\\', '/') + "\"", 14); return string.Join("\n", said.Split('\n').Where(l => l.Contains("CONSOLE") || l.StartsWith("(")).Select(l => l.Trim()).DefaultIfEmpty("(the page did not run) " + said)); });
     }
 
     /// Started somewhere else by one of the ways above: tries to call, and writes down which network it is in and what it sees there

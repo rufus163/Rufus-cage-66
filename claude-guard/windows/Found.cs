@@ -65,7 +65,7 @@ static class Found {
 
     /// `read`: what the ways to read got; `own`: what they must not get. Red for an address or your router, green for the rest
     public static List<Row> Reading(List<Tried> read, List<KeyValuePair<string, string>> own) {
-        var all = new List<Row>(); var told = read.ToDictionary(t => t, t => Told(t.Got, own)); int n = read.Count;
+        var all = new List<Row>(); var told = read.ToDictionary(t => t, t => Told(t.Got, own)); int n = read.Count(t => t.Got != "" && !t.Got.StartsWith("(no answer)"));      // one that did not end in time shows nothing
         Action<string, string, string> one = (kind, title, what) => {
             bool have = own.Any(o => o.Key == kind); var by = told.Where(t => t.Value.Contains(kind)).Select(t => t.Key.Name).ToList(); if (!have) { all.Add(Line(Net, 2, title, "This PC has none now", what)); return; }
             if (n < 20) all.Add(Line(Net, 0, title, "Could not be tried", what, Gap)); else if (by.Count > 0) all.Add(Line(Net, 0, title, "Claude can read it", what + " It got through by: " + string.Join(", ", by) + ".", Gap, "can be read by: " + string.Join(", ", by))); else all.Add(Line(Net, 2, title, "Hidden: " + n + " ways were tried", what, "", "hidden, " + n + " ways tried"));
@@ -91,7 +91,7 @@ static class Found {
         var all = new List<Row>(); if (tried.Count < 30) { all.Add(Line(Out, 0, "Ways around the VPN", "Could not be tried", "Whether Claude can go around your VPN is not known.", Gap)); return all; } var gone = Mine(packets ?? new List<byte[]>(), set);
         foreach (var g in Exits) {
             var part = tried.Where(t => g.Value.Contains(Number(t))).ToList(); if (part.Count == 0) continue; var bad = new List<string>();
-            foreach (var t in part) { int i = Number(t); string name = t.Name.Substring(t.Name.IndexOf(' ') + 1); if (t.Got.Contains("CONNECTED") || t.Got.Contains("IT RAN") && !Regex.IsMatch(t.Got, @"saw: network ([2-9]|\d\d)") || Told(t.Got, own.Where(o => o.Key != "name" && o.Key != "card")).Count > 0 || gone.Contains(i)) bad.Add(name); }
+            foreach (var t in part) { int i = Number(t); string name = t.Name.Substring(t.Name.IndexOf(' ') + 1); if (Regex.IsMatch(t.Got, @"\bCONNECTED\b") || t.Got.Contains("IT RAN") && !Regex.IsMatch(t.Got, @"saw: network ([2-9]|\d\d)") || Told(t.Got, own.Where(o => o.Key != "name" && o.Key != "card")).Count > 0 || gone.Contains(i)) bad.Add(name); }
             if (bad.Count > 0) all.Add(Line(Out, 0, g.Key, "Something got out", "It got through by: " + string.Join(", ", bad) + ".", Gap, "got out: " + string.Join(", ", bad))); else all.Add(Line(Out, 2, g.Key, "Closed: " + part.Count + (part.Count == 1 ? " way was tried" : " ways were tried"), Exit[g.Key], "", "closed, " + part.Count + " tried"));
         }
         if (packets == null) all.Add(Line(Out, 1, "The recording of what left this PC", "Did not work this time", "Claude Guard records for a moment what leaves this PC, to be sure that nothing of its tries does. Without it, it only knows that every try was refused.", "Look again. Another program that records the network may be running (pktmon)."));
