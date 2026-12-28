@@ -9,6 +9,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -64,11 +65,20 @@ static class Proof {
         string password = Account.Password(); Account.Make(Name, "Test of Claude Guard", password, true); var sid = Account.Sid(Name); var t = Account.Enter(Name, password); IntPtr hive = Account.Load(t, Name); var v = Account.Variables(t); int session = Process.GetCurrentProcess().SessionId; Win.Session(t, session); Desktop.Names(session, sid, true); string home = v["USERPROFILE"];
         Desktop.Open(sid, true); Win.Mark(home, false, Level); Win.Mark(@"USERS\" + sid.Value, true, Level); Win.Mark(@"USERS\" + sid.Value + "_Classes", true, Level); int network = Network.Make("Claude Guard test"); var loop = Network.Cards(network); Console.WriteLine("cards in there: " + string.Join(" ", loop)); Firewall.Shut(sid, network, Console.WriteLine); int set = 20;
         using (var fewer = Win.Less(t, Doors.Groups)) { Win.Trust(fewer, Level);
-            Action<string, string, Action<Doors>, SafeHandle> one = (name, part, how, token) => { set++; var d = new Doors(sid, @"C:\cg") { Loop = loop }; how(d); d.Shut(true); using (var log = File.Open(@"C:\cg\why.txt", FileMode.Create, FileAccess.Write, FileShare.ReadWrite)) using (var job = Win.Job()) { Network.Join(job, network); using (var p = Win.Start(token, "\"" + Me + "\" try " + part + " " + set + " x", @"C:\cg", v, new SafeHandle[] { job }, new SafeFileHandle(log.SafeFileHandle.DangerousGetHandle(), false))) Console.WriteLine("-- " + name + " (" + set + "): " + (p.Wait(60000) ? p.Code.ToString("x") : "did not end")); } d.Shut(false); foreach (string l in File_(@"C:\cg\why.txt").Split('\n')) Console.WriteLine("     " + (l.Length > 300 ? l.Substring(0, 300) : l).Trim()); };
-            using (var groups = Win.Less(t)) using (var pass = Win.Fewer(t, Doors.Groups)) using (var medium = Win.Less(t, Doors.Groups)) { Win.Trust(groups, Level); Win.Trust(pass, Level);
-                one("path: all", "path", d => { }, fewer); one("path: nothing closed", "path", d => d.Part = 0, fewer); foreach (int p in new[] { 1, 2, 4, 8, 16 }) one("path: all without " + new Dictionary<int, string> { { 1, "registry" }, { 2, "helpers" }, { 4, "folders" }, { 8, "devices" }, { 16, "services" } }[p], "path", d => d.Part = 31 - p, fewer);
-                one("path: all, with every group", "path", d => { }, groups); one("path: all, may pass through closed folders", "path", d => { }, pass); one("path: all, trusted like others", "path", d => { }, medium); one("path: nothing closed, may pass through closed folders", "path", d => d.Part = 0, pass);
+            string logon; using (var who = new WindowsIdentity(t.DangerousGetHandle())) logon = who.Groups.Select(g => g.Value).First(g => g.StartsWith("S-1-5-5-")); string[] list = { sid.Value, logon, "S-1-1-0", "S-1-15-2-1", "S-1-5-12" };
+            v["CG_FILES"] = Environment.GetEnvironmentVariable("CG_FILES"); v["CG_PORT"] = "1"; var shots = new List<KeyValuePair<string, Bitmap>>();
+            Action<string, string, Action<Doors>, SafeHandle> one = (name, parts, how, token) => {
+                var d = new Doors(sid, @"C:\cg") { Loop = loop }; how(d); d.Shut(true); try { foreach (string part in parts.Split(' ')) { set++; string file = @"C:\cg\why" + set + ".txt"; Console.WriteLine("-- " + name + ": " + part);
+                    using (var log = File.Open(file, FileMode.Create, FileAccess.Write, FileShare.ReadWrite)) using (var job = Win.Job()) { Network.Join(job, network); Started p; try { p = Win.Start(token, "\"" + Me + "\" " + (part == "dialogs" ? part : "try " + part + " " + set + " \"" + Environment.GetEnvironmentVariable("CG_HOME") + "\""), @"C:\cg", v, new SafeHandle[] { job }, new SafeFileHandle(log.SafeFileHandle.DangerousGetHandle(), false), null, part == "dialogs"); } catch (Exception e) { Console.WriteLine("     not started: " + e.Message); continue; }
+                        using (p) if (part == "dialogs") { p.Wait(8000); var b = new Bitmap(720, 420); using (var g = Graphics.FromImage(b)) g.CopyFromScreen(0, 0, 0, 0, b.Size); shots.Add(new KeyValuePair<string, Bitmap>(name, b)); Win.TerminateJobObject(job, 0); } else Console.WriteLine("     " + (p.Wait(45000) ? "ended with " + p.Code.ToString("x") : "did not end")); }
+                    foreach (string l in File_(file).Split('\n')) if (l.Trim() != "") Console.WriteLine("     " + (l.Length > 260 ? l.Substring(0, 260) : l).Trim()); } } finally { d.Shut(false); }
+            };
+            using (var groups = Win.Less(t)) using (var pass = Win.Fewer(t, Doors.Groups)) using (var medium = Win.Less(t, Doors.Groups)) using (var second = Win.Second(t, Doors.Groups, list)) { foreach (var x in new[] { groups, pass, second }) Win.Trust(x, Level);
+                Action<Doors> all = d => { }, none = d => d.Part = 0;
+                one("as it is", "dialogs", all, fewer); one("nothing closed", "dialogs", none, fewer); one("every group", "dialogs", all, groups); one("trusted like others", "dialogs", all, medium); Desktop.Open(sid, false); one("all rights on the screen", "dialogs", all, fewer); Desktop.Open(sid, true);
+                one("may pass through folders", "dialogs path private works", all, pass); one("a second list", "dialogs path private works", all, second); one("a second list, nothing closed", "dialogs private", none, second);
             }
+            var sheet = new Bitmap(720 * 4, 450 * 2); using (var g = Graphics.FromImage(sheet)) for (int i = 0; i < shots.Count; i++) { g.DrawImage(shots[i].Value, i % 4 * 720, i / 4 * 450 + 30); g.DrawString(shots[i].Key, new Font("Segoe UI", 14), Brushes.White, i % 4 * 720 + 5, i / 4 * 450); } sheet.Save(@"C:\cg\sheet.jpg", System.Drawing.Imaging.ImageFormat.Jpeg);
         }
         return 0;
     }
