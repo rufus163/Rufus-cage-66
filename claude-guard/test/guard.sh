@@ -5,7 +5,7 @@ A="/Applications/Claude Guard.app/Contents"; G="$A/MacOS/ClaudeGuard"; W="$A/Res
 state() { ps -o state= -p "$1" 2>/dev/null | tr -d ' '; }; now() { python3 -c 'import time;print(time.time())'; }
 tun() { sudo python3 claude-guard/test/tunnel.py > /tmp/tun 2>&1 & sleep 1.5; cat /tmp/tun; }; untun() { sudo pkill -f test/tunnel.py; }
 "$G" --test | tail -1; sudo /bin/sh -c "HOME=/var/root /bin/bash '$W' guard-setup $(id -un)" && [ "$(bash "$W" ready | grep -c servers)" = 1 ] && yes "local servers are set up" || no "local servers are not set up"
-bash "$W" ssh; tun; rm -f ~/.config/onlyvpn/addresses
+bash "$W" terminal; tun; rm -f ~/.config/onlyvpn/addresses
 echo "--- the first check: the address is new"; "$G" --drive | tee /tmp/d1; grep -q 'asks about' /tmp/d1 && yes "asks about a new address" || no "did not ask"; grep -q 'verdict: safe' /tmp/d1 && yes "safe, although IPv6 is on and Enforce Routes is off" || no "not safe"
 bash /tmp/confirm; echo "--- starting Claude"; ("$G" --drive --for=75 > /tmp/d2 2>&1 &)
 for i in $(seq 120); do grep -q ' running ' /tmp/d2 && break; sleep 0.5; done; sleep 9; cat /tmp/d2; main="$(mains)"; [ -n "$main" ] || { no "Claude does not run"; cat ~/Library/Logs/claude-guard.log; exit 1; }
