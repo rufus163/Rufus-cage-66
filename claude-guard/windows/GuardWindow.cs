@@ -51,7 +51,7 @@ class GuardWindow : Window {
     async void Do(string what, string about) { string no = await Send(what, about); if (no != null) MessageBox.Show(this, no, "Claude Guard"); }
     async Task<string> Send(string what, string about) {
         if (demo != null) return null; var q = new Dictionary<string, string> { { "do", what } }; if (about != null) q["what"] = about; string s = await Task.Run(() => { string t = Talk.Say(q); if (t == null && Setup.Wake() == null) t = Talk.Say(q); return t; });
-        if (s == null) { trouble = "The service of Claude Guard does not answer. Restart Windows, and if that does not help, set up Claude Guard again."; Paint(); return null; } trouble = null; var no = Talk.Json.DeserializeObject(s) as Dictionary<string, object>; object e; if (no != null && no.TryGetValue("error", out e)) return e as string; now = Talk.Json.Deserialize<State>(s); Paint(); return null;
+        if (s == null) { trouble = "The service of Claude Guard does not answer: " + Talk.Why + ". Restart Windows, and if that does not help, set up Claude Guard again."; Paint(); return null; } trouble = null; var no = Talk.Json.DeserializeObject(s) as Dictionary<string, object>; object e; if (no != null && no.TryGetValue("error", out e)) return e as string; now = Talk.Json.Deserialize<State>(s); Paint(); return null;
     }
 
     // ---------- what it looks like ----------

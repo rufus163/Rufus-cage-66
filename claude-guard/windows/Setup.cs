@@ -70,6 +70,12 @@ static class Setup {
     /// Starts the service if it does not run. Null: it runs; otherwise what went wrong
     public static string Wake() { try { using (var s = Find()) { if (s == null) return "Claude Guard is not set up on this PC."; if (s.Status == ServiceControllerStatus.StopPending) s.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(20)); if (s.Status == ServiceControllerStatus.Stopped) s.Start(); s.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(20)); return null; } } catch (Exception e) { return (e.InnerException ?? e).Message; } }
 
+    /// The number of the process that the service runs in, or 0. An ordinary program may ask this too
+    public static int Runs() {
+        IntPtr m = OpenSCManager(null, null, 1); if (m == IntPtr.Zero) return 0; try { IntPtr s = OpenService(m, Service.Id, 4); if (s == IntPtr.Zero) return 0; try { var b = new byte[36]; int n; return QueryServiceStatusEx(s, 0, b, b.Length, out n) ? BitConverter.ToInt32(b, 28) : 0; } finally { CloseServiceHandle(s); } } finally { CloseServiceHandle(m); }
+    }
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool QueryServiceStatusEx(IntPtr s, int what, byte[] b, int size, out int needed);
+
     [StructLayout(LayoutKind.Sequential)] struct Text { public IntPtr text; }
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr OpenSCManager(string machine, string database, int access);
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr OpenService(IntPtr m, string name, int access);

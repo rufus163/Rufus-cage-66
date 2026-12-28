@@ -36,14 +36,18 @@ static class Talk {
             if (claude != null && sid == claude) return; string said; try { said = answer(line, session, sid, folder => { bool may = false; p.RunAsClient(() => { using (var h = Win.CreateFile(folder, 0x60000, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero)) may = !h.IsInvalid; }); return may; }); } catch (Exception e) { said = Json.Serialize(new Dictionary<string, object> { { "error", e.Message } }); } var b = Encoding.UTF8.GetBytes(said + "\n"); p.Write(b, 0, b.Length); p.Flush(); p.WaitForPipeDrain();
         }
     }
-    /// In the window. Null: the service is not there
+    /// In the window, which has the rights of an ordinary program. Null: the service is not there, and `Why` says how that showed
     public static string Say(object what, int wait = 3000) {
-        try { using (var p = new NamedPipeClientStream(".", Name, PipeDirection.InOut, PipeOptions.None, TokenImpersonationLevel.Impersonation)) { p.Connect(wait); if (!Windows(p)) return null; var b = Encoding.UTF8.GetBytes(Json.Serialize(what) + "\n"); p.Write(b, 0, b.Length); return Read(p, 64 << 20); } } catch (TimeoutException) { return null; } catch (IOException) { return null; } catch (UnauthorizedAccessException) { return null; }
+        try {
+            using (var p = new NamedPipeClientStream(".", Name, PipeDirection.InOut, PipeOptions.None, TokenImpersonationLevel.Impersonation)) {
+                p.Connect(wait); int id; if (!GetNamedPipeServerProcessId(p.SafePipeHandle, out id)) { Why = "Windows does not say who answers"; return null; }
+                // another program could have made a pipe of this name first: only the service itself will do
+                int real = Setup.Runs(); if (real != id) { Why = real == 0 ? "it does not run" : "another program answers in its place"; return null; }
+                var b = Encoding.UTF8.GetBytes(Json.Serialize(what) + "\n"); p.Write(b, 0, b.Length); string said = Read(p, 64 << 20); if (said == null) Why = "it stopped in the middle"; return said; }
+        } catch (TimeoutException) { Why = Setup.Runs() == 0 ? "it does not run" : "it is busy, or stuck"; return null; } catch (IOException e) { Why = e.Message.TrimEnd('.'); return null; } catch (UnauthorizedAccessException) { Why = "Windows does not let this window talk to it"; return null; }
     }
-    /// Another program could have made a pipe of this name first. Only one of Windows itself is the service
-    static bool Windows(NamedPipeClientStream p) { int id; if (!GetNamedPipeServerProcessId(p.SafePipeHandle, out id)) return false; int session; return ProcessIdToSessionId(id, out session) && session == 0; }
+    public static string Why = "";
     static string Read(Stream s, int most) { var all = new MemoryStream(); var b = new byte[65536]; int n; while ((n = s.Read(b, 0, b.Length)) > 0) { all.Write(b, 0, n); if (b[n - 1] == 10) return Encoding.UTF8.GetString(all.GetBuffer(), 0, (int)all.Length - 1); if (all.Length > most) return null; } return null; }
     [DllImport("kernel32.dll")] static extern bool GetNamedPipeClientSessionId(Microsoft.Win32.SafeHandles.SafePipeHandle p, out int session);
     [DllImport("kernel32.dll")] static extern bool GetNamedPipeServerProcessId(Microsoft.Win32.SafeHandles.SafePipeHandle p, out int id);
-    [DllImport("kernel32.dll")] static extern bool ProcessIdToSessionId(int id, out int session);
 }
