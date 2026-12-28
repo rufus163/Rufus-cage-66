@@ -38,7 +38,7 @@ A firewall rule stops connections, but any program can still *read* the addresse
 - in a **network of its own** (a compartment, which is part of Windows) that has no network card in it, and so no address to read. The only door leads to your VPN app's port, and it takes nothing but requests for websites,
 - behind **rules in Windows' own filter** for that account, in case something got out of that network,
 - with the parts of Windows **closed** that answer for anybody: WMI, the settings of your network cards, network folders, and services that would start programs or fetch files for Claude,
-- with **less trust than your ordinary programs**: it cannot type into them, follow your keyboard in them or look at your screen.
+- with **less trust than your ordinary programs**: it cannot type into them or follow your keyboard in them.
 
 Only Windows itself can make these, so a small service of Claude Guard does. It runs only while Claude Guard or Claude is open. Claude gets fewer rights than your other programs, not more.
 
@@ -49,6 +49,7 @@ A native app cannot be kept from everything. Claude can still see
 - the PC's name, its hardware and serial numbers, also the hardware address of its network cards, and which programs are installed,
 - the name of your user folder, but not what is in it,
 - the titles of your open windows and simple text in them, and what you copy,
+- your screen. Windows draws its own dialogs, such as the one for choosing a file, black in programs that may not see it. So the Claude app may; programs that it starts may not. **Close the screen to Claude** in the list takes that away as well, and then these dialogs are black,
 - the keys you press in some apps from the Store and in the search of the Start menu, and the windows of these. Windows trusts them even less than Claude. In ordinary programs, such as browsers, it cannot,
 - your time zone, language and region. Claude's servers can tell that you use a VPN. Neither is disguised.
 
@@ -57,7 +58,9 @@ A native app cannot be kept from everything. Claude can still see
 - **Cowork**, which needs a virtual machine and a service of its own.
 - The name `localhost` in programs that Claude starts. `127.0.0.1` works.
 - Network folders, and folders on drives without permissions (FAT, exFAT).
-- Your browser: links and the sign-in open in an Edge of Claude's own account.
+- Your browser: links and the sign-in open in an Edge of Claude's own account, behind the same wall.
+- The keyboard shortcut that opens Claude from anywhere. Windows does not give one to a program of another account.
+- Programs that insist on the "real" path of a file get no answer from Windows. Claude does not remember the place of its window because of that.
 
 Between two looks at the address a few seconds can pass. Before each new connection it is never older than four seconds.
 
