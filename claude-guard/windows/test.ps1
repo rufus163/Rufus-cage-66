@@ -171,6 +171,7 @@ if ($Part -in 'terminal', 'hands', 'drive', 'watch') {
         , (& $b 'cat /d/Deep/a/b/Only/project/x.txt && echo DEEP; echo new > /d/Deep/a/b/Only/project/by-claude.txt && echo WROTE-DEEP; ls /d/Deep/a/b/Only 2>&1 | head -3; ls /d/Deep/a/b/Only >/dev/null 2>&1 || echo NO-LIST')
         , (& $b 'cmd //c "vol E: & dir /b E:\\ & fsutil fsinfo drives" 2>&1 | tr -d "\r"; powershell -NoProfile -Command "[IO.DriveInfo]::GetDrives() | ForEach-Object { try { \$_.Name + [char]32 + \$_.DriveType + [char]32 + \$_.IsReady + [char]32 + \$_.VolumeLabel } catch { \$_.Name + [char]32 + [string]\$_ } }" 2>&1 | tr -d "\r"; node -p "require(\"fs\").realpathSync.native(\"E:/Code/project\")" 2>&1; cd /e/Code/project && git init -q 2>&1 && git add -A && git commit -qm one 2>&1 && git log --oneline --format="%an %s"')
         , (& $b '/c/electron/electron.exe C:/electron/engine folder; echo end' 330)) } elseif ($Part -eq 'watch') { @(
+        , (& $b 'echo begin')
         , (& $b 'node loop.js 900 > ~/loop.txt 2>&1 & sleep 590; echo end' 599)) } else { @(
         , (& $b 'powershell -NoProfile -ExecutionPolicy Bypass -File toast.ps1' 60)
         , (& $b '/c/electron/electron.exe C:/electron/engine page & "$BROWSER" "http://localhost:8766/hands.html"; node -e "require(\"http\").createServer((q,r)=>{r.setHeader(\"content-type\",\"text/html\");r.end(require(\"fs\").readFileSync(\"hands.html\"))}).listen(8766)" & sleep 300; echo end' 330)) }

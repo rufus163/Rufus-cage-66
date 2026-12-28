@@ -116,7 +116,11 @@ class Doors {
     int[] last = { };
     /// Whether a service started or ended since the last time
     public bool Changed { get { return !Running().Keys.OrderBy(x => x).SequenceEqual(last) || (Part & 8) != 0 && (more || letters != "" && letters != Letters()); } }
-    void Services(bool on) {
+    readonly object one = new object();
+    /// Only the ports, again: a service that has just started opens its own one after the other
+    public void Late() { if ((Part & 16) != 0) Services(true); }
+    void Services(bool on) { lock (said) if (said.Length > 1 << 16) said.Clear(); lock (one) Services_(on); }
+    void Services_(bool on) {
         var all = Running(); last = all.Keys.OrderBy(x => x).ToArray(); var ids = new HashSet<int>(all.Where(p => !p.Value.Any(s => s == But || Basic.Contains(s) || Basic.Contains(Regex.Replace(s, "_[0-9a-f]+$", "")))).Select(p => p.Key));
         int n = Ports.Shut(ids, sid, on), pipes = 0; var there = new HashSet<string>(Win.Pipes(), StringComparer.OrdinalIgnoreCase);
         foreach (string p in Pipes) if (there.Contains(p)) using (var h = Win.Object(@"\Device\NamedPipe\" + p, false)) { var was = h == null ? null : Win.Security(h); var b = was == null ? null : Win.Refuse(was, sid, on ? 0x1F01FF : 0); if (b != null && Win.Security(h, b)) pipes++; }
@@ -128,6 +132,23 @@ class Doors {
         try { if (!EnumServicesStatusEx(m, 0, 0x3F0, 1, p, size, out need, out n, ref at, null)) { Marshal.FreeHGlobal(p); size += need; p = Marshal.AllocHGlobal(size); at = 0; if (!EnumServicesStatusEx(m, 0, 0x3F0, 1, p, size, out need, out n, ref at, null)) return made; }
             for (int i = 0; i < n; i++) { IntPtr one = IntPtr.Add(p, i * 56); int id = Marshal.ReadInt32(one, 44); if (id == 0) continue; List<string> l; if (!made.TryGetValue(id, out l)) made[id] = l = new List<string>(); l.Add(Marshal.PtrToStringUni(Marshal.ReadIntPtr(one))); }
         } finally { Marshal.FreeHGlobal(p); CloseServiceHandle(m); } return made;
+    }
+
+    /// Whether nothing is closed to Claude in this service anyway
+    static bool Free(string s) { return Basic.Contains(s) || Basic.Contains(Regex.Replace(s, "_[0-9a-f]+$", "")); }
+    /// Windows calls as soon as a service begins to start, so that nobody has to look again and again. Those that Claude may talk to do not matter
+    public class Starts : IDisposable {
+        delegate void Called(int what, IntPtr about); readonly Called call; readonly List<IntPtr> told = new List<IntPtr>(), open = new List<IntPtr>(); public int Count { get { return told.Count; } }
+        public Starts(Action started) {
+            call = (what, about) => { try { if (what == 0 || (what & 0xA) != 0) started(); } catch (Exception) { } }; IntPtr m = OpenSCManager(null, null, 4); if (m == IntPtr.Zero) return; open.Add(m); int size = 1 << 19, need, n, at = 0; IntPtr p = Marshal.AllocHGlobal(size);
+            try { if (!EnumServicesStatusEx(m, 0, 0x3F0, 3, p, size, out need, out n, ref at, null)) { Marshal.FreeHGlobal(p); size += need; p = Marshal.AllocHGlobal(size); at = 0; if (!EnumServicesStatusEx(m, 0, 0x3F0, 3, p, size, out need, out n, ref at, null)) return; }
+                for (int i = 0; i < n; i++) { string name = Marshal.PtrToStringUni(Marshal.ReadIntPtr(IntPtr.Add(p, i * 56))); if (Free(name)) continue; IntPtr s = OpenService(m, name, 4), t; if (s == IntPtr.Zero) continue; open.Add(s); if (SubscribeServiceChangeNotifications(s, 2, call, IntPtr.Zero, out t) == 0) told.Add(t); }
+            } finally { Marshal.FreeHGlobal(p); }
+        }
+        public void Dispose() { foreach (IntPtr t in told) UnsubscribeServiceChangeNotifications(t); told.Clear(); foreach (IntPtr h in Enumerable.Reverse(open)) CloseServiceHandle(h); open.Clear(); }
+        [DllImport("sechost.dll")] static extern int SubscribeServiceChangeNotifications(IntPtr service, int kind, Called call, IntPtr about, out IntPtr made);
+        [DllImport("sechost.dll")] static extern void UnsubscribeServiceChangeNotifications(IntPtr made);
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode)] static extern IntPtr OpenService(IntPtr m, string name, int access);
     }
 
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode)] static extern int RegOpenKeyEx(IntPtr root, string name, int options, int access, out SafeRegistryHandle key);

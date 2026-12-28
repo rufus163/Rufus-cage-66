@@ -32,7 +32,7 @@ class Service : ServiceBase {
 
     protected override void OnStart(string[] args) {
         Prepare(); asked = Now; gate = new Gate(s => port == 0 ? null : Vpn.See(s, port), IsReal, a => Kept.List("confirmed").Any(c => Gate.Same(c, a)) || Options.Unpaused && Cleared(a), () => Now, () => Vpn.Behind(port)); gate.Changed += Passes;
-        NetworkChange.NetworkAddressChanged += (s, e) => Moved(); Talk.Listen(() => Account.Sid(Wall.Name), Answer); foreach (ThreadStart t in new ThreadStart[] { Watch, Eyes }) new Thread(t) { IsBackground = true }.Start(); Say("started, " + Program.Version);
+        NetworkChange.NetworkAddressChanged += (s, e) => Moved(); Talk.Listen(() => Account.Sid(Wall.Name), Answer); foreach (ThreadStart t in new ThreadStart[] { Watch, Eyes, Late }) new Thread(t) { IsBackground = true }.Start(); Say("started, " + Program.Version);
     }
     /// The network of this PC is another one, or may be: nothing that was found out before counts
     void Moved() { gate.Doubt(); lock (cleared) cleared.Clear(); Task.Run(() => Known()); }
@@ -230,12 +230,21 @@ class Service : ServiceBase {
         }
     }
 
+    /// A service of Windows that starts opens its ports to everybody. Windows says at once that it starts; then they are closed to Claude, one after the other as they come
+    readonly AutoResetEvent started = new AutoResetEvent(false);
+    void Late() {
+        try { using (var starts = new Doors.Starts(() => started.Set())) { Say("told about " + starts.Count + " services"); while (!over) {
+            if (started.WaitOne(5000)) foreach (int ms in new[] { 0, 50, 100, 200, 400, 800, 1500, 3000 }) { if (over || started.WaitOne(ms)) { started.Set(); break; } var w = wall; if (w != null && (state.Running || Now - asked < 20000)) try { w.Late(); } catch (Exception e) { Say("" + e); } }
+        } } } catch (Exception e) { Say("services: " + e); }      // then it is seen within two seconds (Watch)
+    }
+
     string warned = "";
     void Watch() {
         long rules = 0, loose = 0; bool told = false; while (!over) {
             Thread.Sleep(2000); try {
                 Wall w = wall; bool looked = Now - asked < 20000;
-                if (w != null && (state.Running || looked)) lock (one) if (wall != null) { if (wall.Again()) wall.Said.Clear(); if (Now - rules > 10000) { rules = Now; if (!wall.Whole()) { Say("the rules in Windows' filter were gone, and are back"); wall.Said.Clear(); } } }
+                // without waiting for anything else that goes on here
+                if (w != null && (state.Running || looked)) { w.Again(); if (Now - rules > 10000) { rules = Now; if (!w.Whole()) Say("the rules in Windows' filter were gone, and are back"); } }
                 // your other Claude, opened meanwhile, has no protection
                 if (state.Running && Now - loose > 10000) { loose = Now; state.Loose = Others().Count > 0; if (state.Loose && !told) { Say("another Claude is open"); Show(); } told = state.Loose; } else if (!state.Running) state.Loose = told = false;
                 lock (one) { foreach (var r in runs.Where(r => Win.Count(r.Job) == 0).ToList()) { runs.Remove(r); Kill(r); } if (runs.Count > 0 && !Runs("claude") && !Runs("terminal") || runs.Count == 0 && state.Running) End();

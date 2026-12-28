@@ -125,6 +125,8 @@ class Wall : IDisposable {
     public void Steady() { There(Session, Sid, "on"); }
     /// To be called again and again: Windows forgets a part of it when a service starts anew or a network card comes. Returns whether it had to do something
     public bool Again() { if (!doors.Changed) return false; doors.Again(true); return true; }
+    /// Again only what services open to everybody when they start
+    public void Late() { doors.Late(); }
     void Rules() { Firewall.Shut(Sid, network, s => Said.AppendLine(s)); }
     /// Whether the rules in Windows' filter are all still there. If something took them out, they are put back
     public bool Whole() { if (Firewall.Whole()) return true; Rules(); return false; }

@@ -15,6 +15,10 @@ jobs:
     defaults: { run: { shell: powershell } }
     steps:
       - uses: actions/checkout@v5
+      # "[old]" in the message of a commit: the app as it was in version 3.0, with the tests of now, to see what they find in it
+      - name: Go back to version 3.0
+        if: "contains(github.event.head_commit.message, '[old]')"
+        run: git fetch -q --depth 1 origin 7472d485ca7cf8e87b38d4b7bee0a7071fe90db7; git checkout -q FETCH_HEAD -- 'claude-guard/windows/*.cs' claude-check/windows; exit $LASTEXITCODE
       - name: Build with the compiler of Windows, and judge made-up PCs
         run: |
           cmd /c "claude-guard\windows\build.cmd C:\out"; if ($LASTEXITCODE) { exit 1 }
