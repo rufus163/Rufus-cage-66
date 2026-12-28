@@ -24,7 +24,7 @@ static class Desktop {
         Counters(session, sid, on); return n;
     }
     /// A few numbers by which Windows' windows notice that a setting of theirs has changed. Without them Windows' dialog for choosing a file reads those settings again for every single file in it, and hangs for seconds
-    public static bool Counters(int session, SecurityIdentifier sid, bool on) { using (var h = Win.Section(@"\Sessions\" + session + @"\BaseNamedObjects\windows_shell_global_counters")) { var was = h == null ? null : Win.Security(h); var b = was == null ? null : Win.Allow(was, sid, on ? 0x20007 : 0); return was != null && (b == null || Win.Security(h, b)); } }
+    public static bool Counters(int session, SecurityIdentifier sid, bool on) { using (var h = Win.Section(@"\Sessions\" + session + @"\BaseNamedObjects\windows_shell_global_counters")) { var was = h == null ? null : Win.Security(h); var b = was == null ? null : Win.Allow(was, sid, on ? 6 : 0); return was != null && (b == null || Win.Security(h, b)); } }
     /// With `less`: without what is needed to photograph the screen (0x200) or follow keys (8, 10 and 20 of the desktop). A program gets a keyboard shortcut only with 0x10 of the screen
     public static void Open(SecurityIdentifier sid, bool less) { Open(sid, less ? 0x2017F : 0xF037F, less ? 0x200C7 : 0xF01FF); }
     /// The same, and it may see the screen: Windows draws its own dialogs, for choosing a file, black in programs that may not

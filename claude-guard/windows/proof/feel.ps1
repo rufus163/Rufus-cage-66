@@ -23,3 +23,15 @@ if ($What -eq 'dialog') {
     . "$PSScriptRoot\dialog.ps1"; Add-Type -AssemblyName System.Windows.Forms; $all = foreach ($i in 1..5) { $o = New-Object Windows.Forms.OpenFileDialog; $o.InitialDirectory = 'C:\cg\many'; $t = [Dlg]::Later('powershell', 15000); $from = Now; $o.ShowDialog() | Out-Null; $t.Join(); $g = [Dlg]::Got; if ($g[1]) { "$($g[0] - $from)/$($g[1] - $from)" } else { 'none' }; Start-Sleep -Milliseconds 700 }
     "DIALOG, ms until it is there / answers, five times: $($all -join '  ')"
 }
+
+if ($What -match '^verb') {
+    Add-Type -TypeDefinition @"
+using System; using System.Runtime.InteropServices;
+public static class Sh { [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Info { public int size, mask; public IntPtr w; public string verb, file, args, folder; public int show; public IntPtr app, list; public string kind; public IntPtr key; public int hot; public IntPtr icon, process; }
+  [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool ShellExecuteEx(ref Info i); [DllImport("shell32.dll")] static extern void SHChangeNotify(int e, int f, IntPtr a, IntPtr b); public static void Changed() { SHChangeNotify(0x8000000, 0, IntPtr.Zero, IntPtr.Zero); }
+  public static int Open(string file, string verb) { var i = new Info { mask = 0x500, verb = verb == "" ? null : verb, file = file, show = 1 }; i.size = Marshal.SizeOf(typeof(Info)); return ShellExecuteEx(ref i) ? 0 : Marshal.GetLastWin32Error(); } }
+"@
+    $seen = 'C:\cg\ran\seen.txt'; function Set_($kinds, $words, $delegate) { foreach ($k in 'Directory', 'Drive', 'Folder') { Remove-Item "HKCU:\Software\Classes\$k" -Recurse -Force -ErrorAction SilentlyContinue }; foreach ($k in $kinds) { foreach ($v in $words) { $p = "HKCU:\Software\Classes\$k\shell\$v\command"; New-Item -Force $p | Out-Null; Set-ItemProperty $p '(default)' 'cmd /c echo %1>>C:\cg\ran\seen.txt'; if ($delegate) { New-ItemProperty $p DelegateExecute -Value '' | Out-Null } } }; [Sh]::Changed(); Start-Sleep -Milliseconds 500 }
+    if ($What -eq 'verb') { foreach ($s in @(@('nothing set', @(), @(), $false), @('Directory: open', @('Directory'), @('open'), $true), @('Directory: open, explore', @('Directory'), @('open', 'explore'), $true), @('Folder: open, explore', @('Folder'), @('open', 'explore'), $true), @('both: open, explore', @('Directory', 'Folder'), @('open', 'explore'), $true), @('both, without the delegate', @('Directory', 'Folder'), @('open', 'explore'), $false))) {
+        Set_ $s[1] $s[2] $s[3]; $r = foreach ($v in '', 'open', 'explore') { Remove-Item $seen -ErrorAction SilentlyContinue; $o = powershell -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath "verb-$v"; Start-Sleep -Milliseconds 700; "$(if ($v) { $v } else { 'none' }): $($o | Select-Object -Last 1)$(if (Test-Path $seen) { ', OURS' })" }; "WORDS $($s[0]): $($r -join ' | ')" } } else { "error $([Sh]::Open('C:\cg\many', $What.Substring(5)))" }
+}
