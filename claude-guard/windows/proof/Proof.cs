@@ -43,7 +43,7 @@ static class Proof {
                 foreach (string k in new[] { "HTTP_PROXY", "HTTPS_PROXY" }) place.Variables[k] = "http://127.0.0.1:" + place.Port;
                 line = line.Replace('\'', '"').Replace("PORT", "" + place.Port).Replace("DATA", place.Data); Console.WriteLine(line);
                 using (var log = File.Open(@"C:\cg\app-" + option + ".txt", FileMode.Create, FileAccess.Write, FileShare.ReadWrite)) using (var p = Win.Start(place.Token, line, @"C:\cg", place.Variables, place.Jobs, new SafeFileHandle(log.SafeFileHandle.DangerousGetHandle(), false), place.Box, true)) {
-                    for (int i = 0; i < 30 && !p.Wait(1000); i++) if (File.Exists(@"C:\cg\stop")) break; Console.WriteLine(p.Wait(0) ? "it ended with " + p.Code.ToString("x") : "it runs"); Windows(p.Id); Screen(@"C:\cg\app-" + option + ".jpg");
+                    for (int i = 0, end = -1; i < 45; i++) { Thread.Sleep(1000); if (end < 0 && p.Wait(0)) { end = i; Console.WriteLine("the first program ended after " + i + " s with " + p.Code.ToString("x")); } } Windows(p.Id); Screen(@"C:\cg\app-" + option + ".jpg");
                 }
                 Console.WriteLine(string.Join("\n", File_(@"C:\cg\app-" + option + ".txt").Split('\n').Take(60).Select(s => s.Length > 300 ? s.Substring(0, 300) : s))); return 0;
             }
