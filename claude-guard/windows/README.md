@@ -89,6 +89,8 @@ Not found in there: real addresses, the router, Wi-Fi, location, serial numbers,
 - Network folders, such as those of a NAS: Windows would fetch them past the VPN.
 - The "real path" of a file, for programs that insist on asking Windows for it in one step (cargo and uv, for example). Windows ties that to the same right that opens network folders. Node and Python find it out in another way.
 - Your browser: links and the sign-in open in an Edge of Claude's own account, behind the same wall. There, one part of Edge's own protection is switched off (the extra container around each page), because pages stay blank with it in any second account. The rest of Edge's protection stays on, and your own Edge is not changed.
+- **Dragging a file into Claude's window**: the file does not arrive, as the window belongs to another account. Copy it in Explorer and paste it into Claude (Ctrl+C, Ctrl+V), or choose it with Claude's own button.
+- **Notifications**: Windows refuses them to a program of another account. The service behind them runs outside of the wall, so it stays closed.
 - The keyboard shortcut that opens Claude from anywhere. Windows does not give one to a program of another account.
 - The passwords that your browser or Windows keeps for you, and files that are only in OneDrive's cloud (not tried).
 
