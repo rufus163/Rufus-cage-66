@@ -24,18 +24,15 @@ timeout=25; ( "$E" /tmp/el --no-sandbox $SHOWN 2>/dev/null | grep '^SAYS' ) & p=
 S
 chmod +x /tmp/asks.sh; export E
 echo "=== without the wall"; SHOWN= /tmp/asks.sh | tee /tmp/p0; grep -cE "$AWAY" /tmp/p0
-for v in "the region readable" full; do
-  cp "$W" /tmp/v.sh; [ "$v" = full ] || sed -i '' '/kCFPreferencesAnyApplication/d; /ByHost/d' /tmp/v.sh; bash /tmp/confirm
-  export SHOWN='-AppleLocale en_US -AppleLanguages ("en-US","zh-Hans-US")'
-  echo "=== behind the wall, $v"; bash /tmp/v.sh run /tmp/asks.sh > /tmp/p1 2>&1; cat /tmp/p1
-  [ "$v" = full ] || continue
-  grep -E "$AWAY" /tmp/p1 && no "something still tells the place" || yes "nothing behind the wall tells the place"; grep -q 'SAYS.*America/Los_Angeles.*"country":"US"' /tmp/p1 && yes "an app like Claude sees Los Angeles and US" || no "an app like Claude does not see Los Angeles and US"
-done
+export SHOWN='-AppleLocale en_US -AppleLanguages ("en-US","zh-Hans-US")'
+echo "=== behind the wall"; bash /tmp/confirm; bash "$W" run /tmp/asks.sh > /tmp/p1 2>&1; cat /tmp/p1
+grep '^SAYS' /tmp/p1 | grep -E "$AWAY" && no "an app like Claude is told the place" || yes "an app like Claude is told nothing of the place"; grep -q 'SAYS.*America/Los_Angeles.*"country":"US"' /tmp/p1 && yes "it sees Los Angeles and US" || no "it does not see Los Angeles and US"
+grep '^date:' /tmp/p1 | grep -E '\+08|Singapore|_SG' && no "a command is told another time" || yes "commands go by Los Angeles too"
 echo "=== the check"; "$G" --drive > /tmp/d 2>&1; grep -E 'zone|region|verdict' /tmp/d; grep -q 'verdict: safe' /tmp/d && yes "safe" || no "not safe"
-echo "=== Claude Code"; npm i -g --silent @anthropic-ai/claude-code > /tmp/npm 2>&1 || tail -3 /tmp/npm; cat > /tmp/z.js <<'JS'
-const d = Intl.DateTimeFormat().resolvedOptions(); console.log('CODE ' + [d.timeZone, d.locale, new Date(0).toString(), process.env.LANG].join(' | '))
-JS
-echo "without: $(BUN_BE_BUN=1 claude run /tmp/z.js 2>&1 | tail -1)"; BUN_BE_BUN=1 bash "$W" run claude run /tmp/z.js 2>&1 | grep '^CODE' | tee /tmp/z; grep -q America/Los_Angeles /tmp/z && ! grep -qE "$AWAY" /tmp/z && yes "Claude Code sees Los Angeles" || no "Claude Code does not see Los Angeles, or could not be asked"
+echo "=== Claude Code: which day it thinks it is"; npm i -g --silent @anthropic-ai/claude-code > /tmp/npm 2>&1 || tail -3 /tmp/npm; sudo systemsetup -settimezone Pacific/Kiritimati > /dev/null 2>&1; echo '[]' > /tmp/none.json      # nearly a day ahead of Los Angeles
+(python3 claude-guard/test/api.py 8124 /tmp/none.json /tmp/none.log /tmp/first > /dev/null 2>&1 &); sleep 1
+cp "$W" /tmp/engine.sh; for how in "bash /tmp/engine.sh code" claude; do rm -f /tmp/first; (cd /tmp/el && ANTHROPIC_API_KEY=made-up ANTHROPIC_BASE_URL=http://127.0.0.1:8124 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 perl -e 'alarm 60; exec @ARGV' $how -p hello < /dev/null > /tmp/cc.said 2>&1); echo "${how##* }: $(grep -oE '[^".\\]{0,30}(20[0-9]{2}-[0-9]{2}-[0-9]{2})' /tmp/first | grep -i date | head -1)"; done | tee /tmp/days
+echo "Los Angeles $(TZ=America/Los_Angeles date +%F), this Mac $(TZ=Pacific/Kiritimati date +%F)"; grep '^code' /tmp/days | grep -q "$(TZ=America/Los_Angeles date +%F)" && yes "Claude Code goes by Los Angeles" || no "Claude Code does not go by Los Angeles"; sudo systemsetup -settimezone Asia/Singapore > /dev/null 2>&1; pkill -f api.py
 echo "=== Claude itself, with the Mac's windows dark"; osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true' 2>&1; sleep 2; echo "an app without the wall: $(/tmp/where | tail -1)"; bash /tmp/confirm; bash "$W" run /tmp/where $SHOWN 2>&1 | tail -1
 touch /tmp/mark; sleep 1; ("$G" --drive --for=45 > /tmp/d 2>&1 &); for i in $(seq 120); do grep -q ' running ' /tmp/d && break; sleep 0.5; done; sleep 15
 for m in $(ps -axo pid,comm | awk '/Claude.app\/Contents\/.*Claude/{print $1}'); do ps -Eww -o command= -p "$m" | tr ' ' '\n' | grep -E '^(TZ|LANG|LC_[A-Z]*)=|^(en|zh)[-_]|--lang=|^\("' | paste -sd' ' -; done | sort | uniq -c

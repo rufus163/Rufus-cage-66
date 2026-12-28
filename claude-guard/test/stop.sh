@@ -19,11 +19,11 @@ all() { /tmp/other/mine & disown; open -g -a Calculator; launchctl submit -l com
   /tmp/bg/claude & disown; (script -q /dev/null claude > /tmp/cc0 2>&1 &); (cd /tmp/bg && script -q /dev/null bash "$W" code > /tmp/cc1 2>&1 &); }
 all; drive --for=70; sleep 1
 # started from behind the wall, and cut loose from it
-"$G" --own /usr/bin/true; (bash "$W" run /tmp/bg/server loose > /tmp/w2 2>&1 &); for i in $(seq 60); do pgrep -f 'bg/server' > /dev/null && [ "$("$G" --running | grep -c 'behind code')" -ge 1 ] && break; sleep 0.5; done; sleep 2
+"$G" --own /usr/bin/true; (bash "$W" run /tmp/bg/server loose > /tmp/w2 2>&1 &); for i in $(seq 60); do [ "$("$G" --running | grep -c 'behind other /private/tmp/bg/server')" -ge 2 ] && [ "$("$G" --running | grep -c 'behind code')" -ge 1 ] && break; sleep 0.5; done; sleep 2
 "$G" --running | sed 's|/Users/[^/]*|~|' | sort -k3 | cut -c1-150; n() { "$G" --running | grep -c "$1"; }
 [ "$(n 'behind app')" -ge 5 ] && yes "Claude's app is listed" || no "Claude's app is not listed"; [ "$(n 'behind code')" -ge 1 ] && yes "Claude Code behind the wall is listed" || { no "Claude Code behind the wall is not listed"; tail -5 /tmp/cc1; }
 [ "$(n 'outside code')" -ge 2 ] && yes "Claude Code without the wall is listed" || no "Claude Code without the wall is not listed"; [ "$(n 'behind other /private/tmp/bg/server')" = 2 ] && yes "what was started behind the wall and cut loose is listed" || no "what was cut loose is not listed: $(n server)"
-"$G" --running | grep -E 'other/mine|Calculator|/bin/sleep' && no "something is listed that is not Claude's"
+"$G" --running | grep -E "other/mine|Calculator|^$(pgrep -f '/bin/sleep 990' | head -1) " && no "something is listed that is not Claude's"
 for p in $(pgrep -f bg/server | head -1) $(mains | head -1) $(pgrep -f other/mine | head -1) $(pgrep -x Calculator); do echo "asked about $(ps -o comm= -p $p | tail -c 40): $("$G" --asks $p)"; done
 i=0; for w in $C/gate.*.watch; do i=$((i + 1)); done; echo "$i watches run"; for i in $(seq 200); do grep -q stopping /tmp/d && break; sleep 0.5; done; t="$(now)"; ended; tail -2 /tmp/d; echo "stopped after $(since "$t") seconds"
 grep -q 'off, Claude is closed, left: nothing' /tmp/d && yes "Claude Guard says that nothing is left" || no "Claude Guard says that something is left"

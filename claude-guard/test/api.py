@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""A stand-in for Anthropic's servers, so that the real Claude Code can be tried without an account: api.py PORT STEPS LOG
-It asks Claude Code to use one tool after the other, as listed in STEPS, and writes down what came back."""
+"""A stand-in for Anthropic's servers, so that the real Claude Code can be tried without an account: api.py PORT STEPS LOG [FIRST]
+It asks Claude Code to use one tool after the other, as listed in STEPS, and writes down what came back. FIRST: a file for the first question as it was sent."""
 import http.server, json, sys
 steps, log = json.load(open(sys.argv[2])), open(sys.argv[3], 'a')
 def text(c): return c if isinstance(c, str) else '\n'.join(x.get('text', '') for x in c or [])
@@ -13,6 +13,7 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         q = json.loads(self.rfile.read(int(self.headers.get('Content-Length', 0))) or b'{}')
         if 'messages' not in self.path or 'count_tokens' in self.path: return self.give('application/json', b'{"input_tokens": 1}')
+        if len(sys.argv) > 4 and q.get('tools'): open(sys.argv[4], 'a').write(json.dumps(q) + '\n')
         done = {}
         for m in q.get('messages', []):
             for c in m['content'] if isinstance(m['content'], list) else []:

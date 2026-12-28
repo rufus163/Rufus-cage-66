@@ -87,17 +87,24 @@ jobs:
   claude-features:
     if: inputs.only == 'claude-guard'
     runs-on: xcode-27
-    timeout-minutes: 11
+    timeout-minutes: 24
     steps:
       - uses: actions/checkout@v5
       - run: |
-          (mkdir -p ~/.local/bin; curl -s -o ~/.local/bin/claude https://downloads.claude.ai/claude-code-releases/2.1.352/darwin-arm64/claude; chmod +x ~/.local/bin/claude; curl -LsSf https://github.com/astral-sh/uv/releases/latest/download/uv-aarch64-apple-darwin.tar.gz | tar xz -C /tmp; mv /tmp/uv-*/uv /tmp/uv; HOMEBREW_NO_AUTO_UPDATE=1 brew install -q docker > /dev/null 2>&1; touch /tmp/tools.done) &
+          (mkdir -p ~/.local/bin; curl -s -o ~/.local/bin/claude https://downloads.claude.ai/claude-code-releases/2.1.352/darwin-arm64/claude; chmod +x ~/.local/bin/claude; curl -LsSf https://github.com/astral-sh/uv/releases/latest/download/uv-aarch64-apple-darwin.tar.gz | tar xz -C /tmp; mv /tmp/uv-*/uv /tmp/uv; HOMEBREW_NO_AUTO_UPDATE=1 brew install -q docker tmux > /dev/null 2>&1; mkdir -p /tmp/dev/app /tmp/dev/src; cd /tmp/dev; npm init -y > /dev/null; npm i --silent --no-audit --no-fund vite next react react-dom webpack webpack-cli webpack-dev-server > /tmp/dev.npm 2>&1; echo "export default function P() { return 'hi' }" > app/page.js; echo "export default function L({ children }) { return <html><body>{children}</body></html> }" > app/layout.js; echo "<h1>x</h1>" > index.html; echo "console.log(1)" > src/index.js; hdiutil create -quiet -size 20m -fs APFS -volname Extern /tmp/extern.dmg; hdiutil attach -quiet /tmp/extern.dmg; touch /tmp/tools.done) &
           bash claude-guard/test/leaky.sh
       - name: Claude Code, and what it does all day
         run: |
-          for i in $(seq 120); do [ -e /tmp/tools.done ] && break; sleep 1; done; export PATH="$HOME/.local/bin:$PATH"; sw_vers -productVersion; claude --version
+          for i in $(seq 240); do [ -e /tmp/tools.done ] && break; sleep 1; done; export PATH="$HOME/.local/bin:$PATH"; sw_vers -productVersion; claude --version
           bash claude-guard/test/leaky.sh tight; bash /tmp/confirm; expect claude-guard/test/yes.exp bash onlyvpn.sh code --version | tail -14; sudo cat /etc/pf.anchors/onlyvpn /etc/sudoers.d/onlyvpn; tail -4 ~/.ssh/config
           bash claude-guard/test/features.sh; echo "--- the browser that got the link"; pgrep -lf 'Safari.app/Contents/MacOS|Google Chrome.app/Contents/MacOS|firefox' | head -3; echo "--- asked the VPN for"; sort /tmp/hosts | uniq -c | sort -rn | head -40
+      - name: claude, typed in a Terminal
+        if: success() || failure()
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"; bash /tmp/confirm; time claude --version; bash onlyvpn.sh terminal; cp ~/.zshrc /tmp/zshrc; cat ~/.zshrc
+          for i in 1 2; do s=$(date +%s); zsh -ic 'claude --version' 2>/tmp/err | tee /tmp/v; echo "after $(($(date +%s) - s)) seconds"; done; cat /tmp/err; [ "$(wc -l < /tmp/v)" -eq 1 ] || { echo "FAIL  more than its own words"; exit 1; }
+          zsh -ic 'claude --version; echo "in a Terminal: $(ps -o command= -p $$ | cut -c1-30)"' > /dev/null; script -q /dev/null zsh -ic 'claude --version' | tr -d '\r'
+          bash onlyvpn.sh terminal off; grep -c onlyvpn ~/.zshrc && exit 1 || echo "removed again"
       - name: The same without the wall, for comparison
         if: success() || failure()
         run: export PATH="$HOME/.local/bin:$PATH" HTTPS_PROXY= ; LAUNCH=claude bash claude-guard/test/features.sh
