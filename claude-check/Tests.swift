@@ -60,6 +60,8 @@ func test() -> Bool {
     f = demo; f.gateways = ["192.168.1.1", "fe80::1%en0"]; expect("an ordinary router", level(f, "Address of your router at home") == .fine); f.gateways = ["fe80::a2b3:c4ff:fed5:e6f7%en0"]; expect("a router that tells its hardware address", level(f, "Address of your router at home") == .hint)
     f.gateways = ["2001:db8:10:20::1"]; expect("a router with a public address", level(f, "Address of your router at home") == .real)
     f = demo; f.wall = true; expect("a wall that lets addresses be read", red(f).contains("Public IPv6 address"))
+    f = demo; f.claude!.parts = 7; f.claude!.walled = 7; expect("Claude runs behind the wall", level(f, "The wall around Claude now") == .fine); f.claude!.walled = 2; expect("a part of Claude is outside", level(f, "The wall around Claude now") == .hint); f.claude!.walled = 0; expect("Claude runs without the wall", level(f, "The wall around Claude now") == .hint)
+    f.claude!.parts = 0; expect("no part found is no wall", level(f, "The wall around Claude now") == .hint)
     // no check may vanish
     func missing(_ f: Facts) -> [String] { let titles = Set(findings(f).map(\.title)); return checklist.filter { titles.isDisjoint(with: $0.titles) }.map(\.name) }
     expect("each check has a row", missing(demo).isEmpty)

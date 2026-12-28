@@ -65,6 +65,7 @@ struct Way: Equatable {      // one way to read something or to get out, and whe
 struct Claude {
     var app = false, version = "", genuine = false, sandboxed = false, mayAsk: [String] = [], running = false, links: [Link] = []
     var tools: [String] = [], toolsWithKeys: [String] = [], code = false, noQuestions = false, free: [String] = [], projectTools = false, chats = 0, browsers: [String] = []
+    var parts = 0, walled = 0      // programs that the running Claude app consists of, and how many macOS holds behind the wall
 }
 struct Facts {
     var cards: [CardAddress] = [], names: [String: String] = [:], services: [Service] = [], card: String?

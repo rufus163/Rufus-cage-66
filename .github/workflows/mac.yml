@@ -66,14 +66,23 @@ jobs:
           printf 'import Foundation\nvar u = URL(fileURLWithPath: "/tmp/dl.txt"), v = URLResourceValues(); try "x".write(to: u, atomically: true, encoding: .utf8)\nv.quarantineProperties = ["LSQuarantineAgentName": "Test", "LSQuarantineDataURLString": "https://example.com/x"]; try u.setResourceValues(v); print("a download behind the wall works")\n' > /tmp/q.swift; xcrun swiftc /tmp/q.swift -o /tmp/q
           printf '#!/bin/bash\n[ "$1" = -p ] && printf "%%s" "$2" > /tmp/wall.sb; echo works\n' > /tmp/dump; chmod +x /tmp/dump; SANDBOX_EXEC=/tmp/dump bash onlyvpn.sh check claude > /dev/null 2>&1 || true; sandbox-exec -f /tmp/wall.sb -D HOME="$HOME" -D FOLDER="$PWD" -D SELF=/tmp/g.sh /tmp/q; xattr -p com.apple.quarantine /tmp/dl.txt
           echo "--- never seen to work, so not proven:"; grep '^closed' /tmp/before || true; echo "--- gaps:"; grep '^OPEN' /tmp/after && exit 1; grep -c '^closed' /tmp/after; grep 'Nothing gives away your real address' /tmp/report; ! grep -E '2001:db8:77|192\.168\.|fe80:|a2b3:c4ff' /tmp/report
+      - name: Proof without Claude Check
+        if: success() || failure()
+        run: |
+          clang -Wall -Wno-deprecated-declarations claude-guard/test/probe.c -framework IOKit -framework CoreFoundation -o /tmp/probe; nc -lk 127.0.0.1 1083 > /dev/null 2>&1 &
+          sleep 3; until [ -x /tmp/probe ]; do sleep 1; done; [ -s /tmp/wall.sb ]
+          echo "--- a program without the wall"; /tmp/probe try || true
+          echo "--- the same program behind the wall that the Claude app gets"; sandbox-exec -f /tmp/wall.sb -D HOME="$HOME" -D FOLDER="$PWD" -D SELF=/tmp/g.sh /tmp/probe try
+          sleep 2; echo "--- what macOS wrote down about it"; log show --last 20s --style compact --predicate 'eventMessage CONTAINS "deny" AND process == "kernel"' 2>/dev/null | grep -oE 'probe\([0-9]+\) deny.*' | sed -E 's/\([0-9]+\)//' | sort -u | cut -c1-140 | head -30
       - name: The Claude app behind the wall
         if: success() || failure()
         run: |
           shot() { screencapture -x /tmp/s.png; sips -Z 1500 -s format jpeg -s formatOptions 60 /tmp/s.png --out /tmp/s.jpg >/dev/null; echo "PICTURE $1 $(base64 -i /tmp/s.jpg | tr -d '\n')"; }
           (bash onlyvpn.sh claudecheck > /tmp/check.log 2>&1 &) ; sleep 25; shot check; cat /tmp/check.log; pkill -x ClaudeCheck; sleep 2; : > /tmp/hosts
           (bash onlyvpn.sh claude > /tmp/guard.log 2>&1 &) ; sleep 35; shot claude; cat /tmp/guard.log; head -30 ~/Library/Logs/onlyvpn.log | cut -c1-300
-          ps -axo pid,ppid,comm | grep -i '[C]laude' | cut -c1-150; pgrep -f 'Claude Helper .Renderer' > /dev/null; echo "--- asked the VPN for"; sort /tmp/hosts | uniq -c; echo "--- connections"; lsof -nP -i -a -c Claude | head -20 || true
+          ps -axo pid,ppid,comm | grep -i '[C]laude' | cut -c1-150; pgrep -f 'Claude Helper .Renderer' > /dev/null; echo "--- macOS about each part of the running Claude app"; /tmp/probe ask $(pgrep -f 'Claude.app/Contents/'); "/Applications/Claude Check.app/Contents/MacOS/ClaudeCheck" --text | grep 'wall around'; echo "--- asked the VPN for"; sort /tmp/hosts | uniq -c; echo "--- connections"; lsof -nP -i -a -c Claude | head -20 || true
           echo "--- refused"; log show --last 60s --style compact --predicate 'eventMessage CONTAINS "deny" AND process == "kernel"' 2>/dev/null | grep -oE '(Claude|node|disclaimer)[^ ]*\([0-9]+\) deny.*' | sed -E 's/\([0-9]+\)//g' | sort | uniq -c | sort -rn | head -60 | cut -c1-200
+          pkill -x Claude; sleep 4; open -a Claude; sleep 12; echo "--- the same, started the normal way"; /tmp/probe ask $(pgrep -x Claude) || true; "/Applications/Claude Check.app/Contents/MacOS/ClaudeCheck" --text | grep 'wall around'
       - name: The disk image itself, for downloading
         if: success() || failure()
         run: cd /tmp/out && shasum -a 256 *.dmg && base64 -i "Claude Check.dmg" | tr -d '\n' | fold -w 8000 | sed 's/^/DMGPART /'

@@ -26,6 +26,21 @@ func wifiNames() -> [String] {
     let said = run("/usr/sbin/networksetup", "-listpreferredwirelessnetworks", CWWiFiClient.shared().interface()?.interfaceName ?? "en0").split(whereSeparator: \.isNewline)
     return said.first?.hasPrefix("Preferred networks") == true ? said.dropFirst().map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } : []
 }
+/// Asks macOS itself, not the program: is it refused what the wall refuses? An ordinary app is not
+func isWalled(_ program: Int32) -> Bool {
+    guard let found = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "sandbox_check") else { return false }
+    func refuses(_ what: String, _ kind: Int32, _ which: String) -> Bool {
+        // The last one is one of a varying number, which arm64 wants behind the first eight and Intel right after the others
+        #if arch(arm64)
+        typealias Ask = @convention(c) (Int32, UnsafePointer<CChar>, Int32, Int, Int, Int, Int, Int, UnsafePointer<CChar>) -> Int32
+        return unsafeBitCast(found, to: Ask.self)(program, what, kind, 0, 0, 0, 0, 0, which) == 1
+        #else
+        typealias Ask = @convention(c) (Int32, UnsafePointer<CChar>, Int32, UnsafePointer<CChar>) -> Int32
+        return unsafeBitCast(found, to: Ask.self)(program, what, kind, which) == 1
+        #endif
+    }
+    return refuses("file-read-data", 1, home + "/.ssh") && refuses("file-read-data", 1, home + "/.zsh_history") && refuses("mach-lookup", 2, "com.apple.SystemConfiguration.configd")
+}
 func bluetoothNames() -> [String] {
     let said = (try? JSONSerialization.jsonObject(with: Data(run("/usr/sbin/system_profiler", "-json", "SPBluetoothDataType").utf8))) as? [String: Any]
     let lists = (said?["SPBluetoothDataType"] as? [[String: Any]] ?? []).flatMap { part in ["device_connected", "device_not_connected"].flatMap { part[$0] as? [[String: Any]] ?? [] } }
@@ -71,7 +86,10 @@ func claudeHere() -> Claude? {
             key.dropFirst(2).dropLast(16).replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression)
         }.sorted()
         c.running = !NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty
-        if c.running { c.links = openConnections() }
+        if c.running {
+            c.links = openConnections(); let parts = run("/usr/bin/pgrep", "-f", url.path + "/Contents/").split(whereSeparator: \.isNewline).compactMap { Int32($0) }
+            c.parts = parts.count; c.walled = parts.filter(isWalled).count
+        }
     }
     let desktop = json("Library/Application Support/Claude/claude_desktop_config.json"), code = json(".claude.json"), settings = json(".claude/settings.json")
     let projects = (code?["projects"] as? [String: Any] ?? [:]).values.compactMap { $0 as? [String: Any] }
