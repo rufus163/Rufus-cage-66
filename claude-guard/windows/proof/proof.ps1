@@ -40,7 +40,9 @@ cmdkey /generic:example /user:alex /pass:made-up | Out-Null; New-Item -ItemType 
 
 # so that the tries for Wi-Fi and location have something to answer them
 foreach ($n in 'WlanSvc', 'lfsvc') { try { Set-Service $n -StartupType Manual; Start-Service $n; "$n $((Get-Service $n).Status)" } catch { "$n cannot be started: $_" } }
+foreach ($x in @(@('HKLM:\SYSTEM\CurrentControlSet\Services\lfsvc\Service\Configuration', 'Status'), @('HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Sensor\Overrides\{BFA794E4-F964-4FDB-90F6-51056BFE4B44}', 'SensorPermissionState'))) { if (-not (Test-Path $x[0])) { New-Item -Force $x[0] | Out-Null }; Set-ItemProperty $x[0] $x[1] 1 -Type DWord }
 foreach ($k in 'HKLM:', 'HKCU:') { $p = "$k\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\location"; New-Item -Force "$p\NonPackaged" | Out-Null; Set-ItemProperty $p Value Allow; Set-ItemProperty "$p\NonPackaged" Value Allow }
+Restart-Service lfsvc -ErrorAction SilentlyContinue
 if ($Option -eq 'why') { ssh-keygen -q -t ed25519 -N '""' -f "$h\.ssh\cgkey"; Get-Service Dnscache | Format-Table Status | Out-Host;  C:\cg\Proof.exe why $set; "PICTURE why.jpg " + [Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\cg\sheet.jpg")); exit 0 }
 pktmon start --capture --pkt-size 256 --file-name C:\cg\x.etl --file-size 256 | Out-Null
 $t = [Diagnostics.Stopwatch]::StartNew(); C:\cg\Proof.exe $Option $set; "code $LASTEXITCODE, $([int]$t.Elapsed.TotalSeconds) s"

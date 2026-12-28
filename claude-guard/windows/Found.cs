@@ -116,10 +116,11 @@ static class Found {
     public static List<Row> Sent(Version windows, TimeSpan offset, string culture) {
         string zone = "UTC" + (offset < TimeSpan.Zero ? "-" : "+") + offset.ToString(offset.Minutes == 0 ? "%h" : @"h\:mm"); return new List<Row> {
             Line(Sends, 2, "What you write, and files that Claude reads for you", "All of it", "That is how Claude works: it answers on Anthropic's servers. Whatever Claude opens, or a program that it starts shows it, goes there too.", "", "all of it"),
+            Line(Sends, 2, "Where your files are, and your name in Git", "The path of the folder it works in, for example C:\\Users\\Alex\\Projects", "So Claude's servers get the name of your user folder with it. Claude Code also sends your name in Git, the branch and the latest commits of a project.", "", "paths, name in Git"),
             Line(Sends, 2, "Your VPN's address and country", "Not your real one", "Claude's servers can tell that it is a VPN's. Claude Guard does not hide that.", "", "the VPN's"),
             Line(Sends, 2, "Time zone, language and region", zone + (culture == "" ? "" : ", " + culture), "As they are set on this PC. Claude Guard does not change or disguise them.", "", "as on this PC"),
-            Line(Sends, 2, "About this PC", "Windows " + windows.Build + ", its kind of processor, how much memory it has, and the version of the app", "The name of this PC is not among them: Claude is told that it is called \"PC\".", "", "Windows version, processor, memory"),
-            Line(Sends, 2, "Your account, and a number for this installation", "So that Anthropic knows it is you", "Your account, a random number that the app made when it was set up, and cookies like those of a website.", "", "yes"),
+            Line(Sends, 2, "About this PC", "Windows " + windows.Build + ", its kind of processor, how much memory it has, and the version of the app", "The app sends the name of this PC as well. Claude Guard tells it that this PC is called \"PC\".", "", "Windows version, processor, memory"),
+            Line(Sends, 2, "Your account, and a number for this installation", "So that Anthropic knows it is you", "Your account, a random number that the app made when it was set up, and cookies like those of a website. Signing in also asks two other companies whether you are a person: Cloudflare and hCaptcha.", "", "yes"),
             Line(Sends, 2, "How you use the app, and its errors", "What you click, and what went wrong", "Anthropic's app sends this by itself, as its privacy policy says.", "", "yes") };
     }
     /// The report to copy: no addresses, names, folders or serial numbers
