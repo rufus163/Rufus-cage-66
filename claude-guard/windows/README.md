@@ -12,7 +12,7 @@ If Windows says that it does not know the publisher: the program is not signed. 
 
 1. Turn on your VPN app. Claude Guard finds its port by itself. (In the VPN app it is called HTTP port, mixed port or system proxy.)
 2. The first time, it shows the address that websites see. If that is your VPN's, press **This is my VPN**.
-3. When it is green, press **Start Claude**. The first time, Claude is downloaded from Anthropic, and you sign in once: Claude here does not share the sign-in of a Claude or browser you already have.
+3. When nothing is red, press **Start Claude**. The first time, Claude is downloaded from Anthropic, and you sign in once: Claude here does not share the sign-in of a Claude or browser you already have.
 4. To work on files, give Claude their folder with **Give a folder to Claude**.
 
 ## What it does

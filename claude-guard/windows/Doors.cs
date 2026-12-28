@@ -90,7 +90,7 @@ class Doors {
     }
 
     // ---------- network folders, network cards and other drives, below what files and connections are ----------
-    static readonly Regex Closed = new Regex(@"^(Mup|LanmanRedirector|LanmanDatagramReceiver|WebDavRedirector|MRxDAV|RdpDr|TSClient|P9Rdr|Netb.*|NPF.*|Ndis|Ndisuio|NdisWan.*|NDMP\d+|Tcp6?|Udp6?|RawIp6?|Ip6?|Tdx|\{[0-9A-F-]{36}\}|HarddiskVolume\d+|HarddiskVolumeShadowCopy\d+|Volume.*|CdRom\d+|Floppy\d+|VeraCrypt.*|TrueCrypt.*|ImDisk.*|VBox.*|hgfs|vmhgfs.*|vsock)$", RegexOptions.IgnoreCase);
+    static readonly Regex Closed = new Regex(@"^(Mup|Dfs.*|PktMonDev|lxss|MQAC|HvService|VmSwitch|LLDPCTRL|Srv.*|LanmanRedirector|LanmanDatagramReceiver|WebDavRedirector|MRxDAV|RdpDr|TSClient|P9Rdr|Netb.*|NPF.*|Ndis|Ndisuio|NdisWan.*|NDMP\d+|Tcp6?|Udp6?|RawIp6?|Ip6?|Tdx|\{[0-9A-F-]{36}\}|HarddiskVolume\d+|HarddiskVolumeShadowCopy\d+|Volume.*|CdRom\d+|Floppy\d+|VeraCrypt.*|TrueCrypt.*|ImDisk.*|VBox.*|hgfs|vmhgfs.*|vsock)$", RegexOptions.IgnoreCase);
     // and whatever says that it has to do with networks, network folders or modems, except these two: programs talk to each other on this PC through them
     static readonly HashSet<int> Kinds = new HashSet<int> { 0x05, 0x06, 0x10, 0x12, 0x13, 0x14, 0x17, 0x1B, 0x21, 0x28, 0x2B, 0x2E, 0x35, 0x36, 0x38 };
     static readonly Regex Open = new Regex(@"^(Afd|Nsi|NamedPipe|Null|MountPointManager)$", RegexOptions.IgnoreCase);
@@ -105,8 +105,9 @@ class Doors {
     static string Target(string drive) { var s = new StringBuilder(500); QueryDosDevice(drive, s, 500); return s.ToString(); }
 
     // ---------- services: the ports that programs talk to them through ----------
-    // Claude's programs may talk to these, which start programs, draw windows and letters, play sound and keep secrets. To no other
-    static readonly HashSet<string> Basic = new HashSet<string>(("DcomLaunch RpcSs RpcEptMapper LSM BrokerInfrastructure SystemEventsBroker PlugPlay Power ProfSvc UserManager Themes FontCache FontCache3.0.0.0 AudioSrv AudioEndpointBuilder SamSs KeyIso VaultSvc EFS Netlogon CryptSvc " +
+    // Claude's programs may talk to these, which start programs, draw windows and letters, play sound and keep secrets. To no other. (Dhcp: programs
+    // get no list of network cards without it, not even an empty one, and some then stop. It says nothing about cards in another network)
+    static readonly HashSet<string> Basic = new HashSet<string>(("DcomLaunch RpcSs RpcEptMapper LSM Dhcp BrokerInfrastructure SystemEventsBroker PlugPlay Power ProfSvc UserManager Themes FontCache FontCache3.0.0.0 AudioSrv AudioEndpointBuilder SamSs KeyIso VaultSvc EFS Netlogon CryptSvc " +
         "TextInputManagementService TabletInputService StateRepository CoreMessagingRegistrar gpsvc WinDefend DeviceInstall").Split(' '), StringComparer.OrdinalIgnoreCase);
     static readonly string[] Pipes = { "atsvc", "wkssvc", "srvsvc", "spoolss", "eventlog", "trkwks", "tapsrv", "SessEnvPublicRpc", "W32TIME_ALT", "winreg", "ROUTER", "browser", "epmapper", "docker_engine", "docker_engine_linux", "docker_engine_windows", "dockerDesktopEngine", "openssh-ssh-agent", "cowork-vm-service", "cowork-vm-service-cli" };
     int[] last = { };
