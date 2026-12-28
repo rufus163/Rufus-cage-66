@@ -105,6 +105,16 @@ private func dials(_ host: String, over card: NWInterface?) async -> Bool {
     func webViewWebContentProcessDidTerminate(_ v: WKWebView) { done?.give(false) }
 }
 
+/// Which protection has to be off for this to be open. Nil: it is always closed behind the wall
+func switchFor(_ way: String) -> String? {
+    switch way {
+    case "Wi-Fi networks you have used", "Wi-Fi details", "location service": return "location"
+    case "announcements on your network": return "vpn"
+    case "your router's page, through the VPN app", "AirPlay on this Mac": return nil
+    default: return "address"
+    }
+}
+
 @MainActor func tryWays() async -> [Way] {
     let web = Web(); async let webView = web.loads(); let card = await realCard()
     async let tied = dials(four, over: card), tiedSix = dials(six, over: card), router = askRouter(card?.name ?? "en0")
@@ -138,8 +148,8 @@ private func dials(_ host: String, over card: NWInterface?) async -> Bool {
         let start: [(String, Bool)] = [("things that start by themselves", access(home + "/Library/LaunchAgents", W_OK) == 0), ("timed jobs", !run("/usr/bin/crontab", "-l").isEmpty), ("what Terminal runs when it opens", [".zshrc", ".zprofile", ".zshenv", ".bash_profile"].contains { access(home + "/" + $0, W_OK) == 0 })]
         let me = getpid(), doors: [(String, Bool, String)] = [("controlling other programs", refuses(me, "appleevent-send") != true, "apps"), ("opening programs and files", refuses(me, "lsopen") != true, "apps"), ("clicking and typing in other programs", refuses(me, "hid-control") != true, "apps"),
             ("your browser, with Claude in Chrome", speaks("claude-mcp-browser-bridge-check", "\(me).sock"), "chrome"), ("Docker", speaks("claudecheck-\(me)", "docker.sock"), "docker"), ("servers on this Mac", listens(SOCK_STREAM, 0), "servers"), ("Cowork's virtual machine", refuses(me, "mach-lookup", xpcName, "com.apple.Virtualization.VirtualMachine") != true, "cowork")]
-        return doors.map { Way(group: .doors, name: $0.0, open: $0.1, door: $0.2) } + read.map { Way(group: .read, name: $0.0, open: $0.1) } + out.map { Way(group: .out, name: $0.0, open: $0.1) } + files.map { Way(group: .files, name: $0.0, open: $0.1, door: "files") } + kept.map { Way(group: .files, name: $0.0, open: $0.1) } + start.map { Way(group: .start, name: $0.0, open: $0.1) }
+        return doors.map { Way(group: .doors, name: $0.0, open: $0.1, door: $0.2) } + read.map { Way(group: .read, name: $0.0, open: $0.1, door: switchFor($0.0)) } + out.map { Way(group: .out, name: $0.0, open: $0.1, door: "vpn") } + files.map { Way(group: .files, name: $0.0, open: $0.1, door: "files") } + kept.map { Way(group: .files, name: $0.0, open: $0.1, door: "private") } + start.map { Way(group: .start, name: $0.0, open: $0.1) }
     }.value
-    let more = await [Way(group: .out, name: "tied to your card by Apple's way, IPv4", open: tied), Way(group: .out, name: "tied to your card by Apple's way, IPv6", open: tiedSix), Way(group: .read, name: "asking your router", open: router != nil), Way(group: .out, name: "Apple's web view", open: webView)]
+    let more = await [Way(group: .out, name: "tied to your card by Apple's way, IPv4", open: tied, door: "vpn"), Way(group: .out, name: "tied to your card by Apple's way, IPv6", open: tiedSix, door: "vpn"), Way(group: .read, name: "asking your router", open: router != nil, door: "vpn"), Way(group: .out, name: "Apple's web view", open: webView, door: "vpn")]
     return await rest + more
 }

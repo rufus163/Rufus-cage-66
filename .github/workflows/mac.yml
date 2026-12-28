@@ -105,6 +105,39 @@ jobs:
         if: success() || failure()
         env: { GH_TOKEN: "${{ github.token }}" }
         run: bash claude-guard/test/update.sh
+  guard-app:
+    if: inputs.only == 'guard-app'
+    strategy: { fail-fast: false, matrix: { os: [ xcode-27, macos-26 ] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 13
+    steps:
+      - uses: actions/checkout@v5
+      - run: (HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet --cask claude > /tmp/claude.log 2>&1; xattr -dr com.apple.quarantine /Applications/Claude.app; touch /tmp/claude.done) &
+      - name: Build
+        run: |
+          (clang -Wall -Wno-deprecated-declarations claude-guard/test/probe.c -framework IOKit -framework CoreFoundation -o /tmp/probe; xcrun swiftc claude-guard/test/click.swift -o /tmp/click) & bash claude-check/build.sh /tmp/out guard; wait; ditto "/tmp/out/Claude Guard.app" "/Applications/Claude Guard.app"
+          bash claude-guard/test/leaky.sh; for i in $(seq 150); do [ -e /tmp/claude.done ] && break; sleep 1; done; ls -d /Applications/Claude.app
+      - name: The disk image itself, for downloading
+        run: cd /tmp/out && shasum -a 256 *.dmg && base64 -i "Claude Guard.dmg" | tr -d '\n' | fold -w 8000 | sed 's/^/DMGPART /'
+      - name: Checking, starting, freezing, stopping
+        run: bash claude-guard/test/guard.sh
+      - name: The window, with clicks
+        if: success() || failure()
+        run: bash claude-guard/test/window.sh
+  guard-sets:
+    if: inputs.only == 'guard-app'
+    strategy: { fail-fast: false, matrix: { os: [ xcode-27, macos-26 ] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 13
+    steps:
+      - uses: actions/checkout@v5
+      - run: (HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet --cask claude > /tmp/claude.log 2>&1; xattr -dr com.apple.quarantine /Applications/Claude.app; touch /tmp/claude.done) &
+      - name: Build
+        run: |
+          (clang -Wall -Wno-deprecated-declarations claude-guard/test/probe.c -framework IOKit -framework CoreFoundation -o /tmp/probe; xcrun swiftc claude-guard/test/click.swift -o /tmp/click) & bash claude-check/build.sh /tmp/out guard; wait; ditto "/tmp/out/Claude Guard.app" "/Applications/Claude Guard.app"
+          bash claude-guard/test/leaky.sh; for i in $(seq 150); do [ -e /tmp/claude.done ] && break; sleep 1; done; ls -d /Applications/Claude.app
+      - name: Each protection switched off
+        run: bash claude-guard/test/sets.sh
   mac:
     if: inputs.only == ''
     runs-on: macos-15

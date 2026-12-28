@@ -235,6 +235,7 @@ struct ClaudeCheckApp: App {
 /// "x" of --name=x, and "" of --name. A word on its own would be taken for a file to open
 func option(_ name: String) -> String? { CommandLine.arguments.first { $0 == name || $0.hasPrefix(name + "=") }.map { String($0.dropFirst(name.count + 1)) } }
 
+#if !GUARD      // Claude Guard has all of this inside, but a window of its own
 @main enum Main {
     static func main() {
         if option("--test") != nil { exit(test() ? 0 : 1) }
@@ -253,3 +254,4 @@ func option(_ name: String) -> String? { CommandLine.arguments.first { $0 == nam
         ClaudeCheckApp.main()
     }
 }
+#endif

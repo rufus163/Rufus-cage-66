@@ -41,7 +41,8 @@ func refuses(_ program: Int32, _ what: String, _ kind: Int32 = 0, _ which: Strin
 }
 /// Whether a program is refused what the wall refuses. An ordinary app is not
 func isWalled(_ program: Int32) -> Bool {
-    [("file-read-data", 1, home + "/.config/onlyvpn"), ("file-read-data", 1, "/Library/Preferences/SystemConfiguration/preferences.plist"), ("mach-lookup", 2, "com.apple.SystemConfiguration.configd"), ("mach-lookup", 2, "com.apple.nsurlsessiond")]
+    // These two are refused whichever protections are on
+    [("file-read-data", 1, home + "/.config/onlyvpn"), ("file-write-data", 1, home + "/Library/LaunchAgents/x.plist")]
         .allSatisfy { refuses(program, $0.0, Int32($0.1), $0.2) == true }
 }
 func bluetoothNames() -> [String] {
