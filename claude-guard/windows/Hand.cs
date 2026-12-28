@@ -110,7 +110,7 @@ static class Hand {
         static bool Down { get { return (GetAsyncKeyState(1) & 0x8000) != 0 || (GetAsyncKeyState(2) & 0x8000) != 0; } }
         static long Now { get { return Stopwatch.GetTimestamp() * 1000 / Stopwatch.Frequency; } }
         void Look() {
-            if (pane.Busy) { up = Now; over = IntPtr.Zero; return; } if (!Down) { if (up == 0) up = Now; if (Now - up > 600) { Away(); clock.Stop(); seen = false; } return; } up = 0; if (since == 0) since = Now;
+            if (pane.Busy) { up = Now; over = IntPtr.Zero; return; } if (!Down) { if (up == 0) up = Now; if (pane.Left && Now - up > 600 || Now - up > 2000) { Away(); clock.Stop(); seen = false; } return; } up = 0; if (since == 0) since = Now;
             // Windows shows a picture of what is dragged, which is how a drag is told from other uses of the mouse. Over Claude's window the picture can be gone, or be drawn by Claude: so it only counts at the beginning
             if (!seen) { IntPtr image = FindWindow("SysDragImage", null); if (image == IntPtr.Zero || !IsWindowVisible(image)) { if (Now - since > 60000) clock.Stop(); return; } if (source == 0) GetWindowThreadProcessId(image, out source); }
             // what comes from Claude's own windows is left alone
@@ -121,7 +121,7 @@ static class Hand {
             over = w; Box at; GetWindowRect(w, out at); pane.Over = w; IntPtr p = pane.Handle, front = GetWindow(w, 3); bool top = (GetWindowLong(w, -20) & 8) != 0; if (front == p) front = GetWindow(p, 3);
             SetWindowPos(p, (IntPtr)(top ? -1 : -2), at.left, at.top, at.right - at.left, at.bottom - at.top, 0x50); if (front != IntPtr.Zero) SetWindowPos(p, front, 0, 0, 0, 0, 0x13); if (GetAncestor(WindowFromPoint(m), 2) != p) SetWindowPos(p, (IntPtr)(-1), 0, 0, 0, 0, 0x13);
         }
-        void Away() { over = IntPtr.Zero; ShowWindow(pane.Handle, 0); }
+        void Away() { over = IntPtr.Zero; pane.Left = true; ShowWindow(pane.Handle, 0); }
         bool Inside(int id) { KeyValuePair<long, bool> k; if (known.TryGetValue(id, out k) && Now - k.Key < 5000) return k.Value; bool? is_ = Ours(id); if (is_ != null) known[id] = new KeyValuePair<long, bool>(Now, is_ == true); return is_ == true; }
         IntPtr last; bool seen; void See(string what) { if (!seen) Note(what); seen = true; }
         public void Dispose() { UnhookWinEvent(h); clock.Dispose(); pane.Dispose(); }
@@ -130,15 +130,20 @@ static class Hand {
         public IntPtr Over; public Pane() { FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; AllowDrop = true; BackColor = Color.White; Opacity = 0.01; Text = "Claude Guard"; }
         protected override CreateParams CreateParams { get { var c = base.CreateParams; c.ExStyle |= 0x08000080; return c; } } protected override bool ShowWithoutActivation { get { return true; } }
         static bool Takes(IDataObject d) { return d.GetDataPresent(DataFormats.FileDrop) || d.GetDataPresent(DataFormats.UnicodeText); }
-        protected override void OnDragEnter(DragEventArgs e) { e.Effect = Takes(e.Data) ? (e.AllowedEffect & DragDropEffects.Copy) != 0 ? DragDropEffects.Copy : e.AllowedEffect & DragDropEffects.Link : DragDropEffects.None; }
+        /// Nothing is dragged over it, so that nothing more will come
+        public bool Left = true; protected override void OnDragLeave(EventArgs e) { Left = true; }
+        protected override void OnDragEnter(DragEventArgs e) { Left = false; e.Effect = Takes(e.Data) ? (e.AllowedEffect & DragDropEffects.Copy) != 0 ? DragDropEffects.Copy : e.AllowedEffect & DragDropEffects.Link : DragDropEffects.None; }
         protected override void OnDragOver(DragEventArgs e) { OnDragEnter(e); }
-        protected override void OnDragDrop(DragEventArgs e) { var d = new DataObject(); var files = e.Data.GetData(DataFormats.FileDrop) as string[]; if (files != null) d.SetData(DataFormats.FileDrop, true, files); else { var s = e.Data.GetData(DataFormats.UnicodeText) as string; if (s == null) return; d.SetText(s); } Note(files != null ? "files were dropped" : "text was dropped"); Busy = true; BeginInvoke(new Action(() => Give(d))); }
+        protected override void OnDragDrop(DragEventArgs e) {
+            // from here on this pane stays: Explorer can take its time to say what it is
+            Busy = true; bool on = false; try { var d = new DataObject(); var files = e.Data.GetData(DataFormats.FileDrop) as string[]; if (files != null) d.SetData(DataFormats.FileDrop, true, files); else { var s = e.Data.GetData(DataFormats.UnicodeText) as string; if (s == null) return; d.SetText(s); } Note(files != null ? "files were dropped" : "text was dropped"); BeginInvoke(new Action(() => Give(d))); on = true; } finally { if (!on) Busy = false; }
+        }
         /// From the drop until Claude has it
         public bool Busy; DataObject given; Stopwatch held; bool let; [DllImport("user32.dll")] static extern void mouse_event(int what, int x, int y, int d, IntPtr more);
         static bool Under(IntPtr w) { Spot m; GetCursorPos(out m); return GetAncestor(WindowFromPoint(m), 2) == w; }
         void Give(DataObject d) {
             // the button is pressed once more, for a moment: on this pane, and nowhere else
-            if (Under(Handle) && GetAsyncKeyState(1) >= 0) { given = d; let = false; held = Stopwatch.StartNew(); mouse_event(2, 0, 0, 0, IntPtr.Zero); Wait(300); if (given == null) return; given = null; mouse_event(4, 0, 0, 0, IntPtr.Zero); Note("the pane was not pressed"); }
+            if (Under(Handle) && GetAsyncKeyState(1) >= 0) { given = d; let = false; held = Stopwatch.StartNew(); mouse_event(2, 0, 0, 0, IntPtr.Zero); Wait(300); if (given == null) return; given = null; mouse_event(4, 0, 0, 0, IntPtr.Zero); Note("the pane was not pressed"); } else Note("the mouse is somewhere else by now, so it is pasted");
             ShowWindow(Handle, 0); Paste(Over, d); Busy = false;
         }
         protected override void OnMouseDown(MouseEventArgs e) {
