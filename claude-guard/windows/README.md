@@ -16,7 +16,7 @@ Then it leads you through three pages:
 2. **The check.** One line says whether it is safe to open Claude now, with how each protection did and everything that was found below it. The first time it asks whether the address that websites see is your VPN's: if it is, press **Yes, this is my VPN**. **Continue** can only be pressed when it is safe.
 3. **Open Claude.** The first time, Claude is downloaded from Anthropic, and you sign in once: Claude here does not share the sign-in of a Claude or browser you already have.
 
-Claude can use the files that you can use: your own folder with Desktop, Documents and Downloads, and every drive of this PC, also one you plug in later. In Claude you choose a folder with Claude's own button, as in any other program. (Dragging a folder from Explorer into Claude does not work, see below.)
+Claude can use the files that you can use: your own folder with Desktop, Documents and Downloads, and every drive of this PC, also one you plug in later. In Claude you choose a folder with Claude's own button, as in any other program.
 
 At each check Claude Guard tries, behind the wall, whether your own folder, Desktop, Documents, Downloads and each drive really open for Claude, and says so if one does not. Folders in the first three levels of a drive that you can change and Claude's account could not (their permissions name you, and others may at most read) get a line for Claude's account as well, with what is in them, as if you had given them. One that you make later is found at the next check. Should Windows still say somewhere that Claude has no permission, press **Give a folder to Claude** on the last page. It has to be a folder that you can change yourself; what only administrators may use in it stays closed. If the folders above it are closed to Claude, they get a line that lets it pass through them and nothing more.
 
@@ -128,7 +128,7 @@ Setting up, checking and starting may take a while. Once Claude is open, it shou
 - **What you set in your own Claude** is taken over before Claude opens: `CLAUDE.md`, skills, commands, agents, plugins, settings, MCP servers and the extensions of the Claude app. What you change in here later stays, and your own files are never touched. Keys that an extension keeps for you are locked to your own Windows account, so such an extension asks for its key once more.
 - **Git, SSH and GitHub** use your own sign-ins and keys, all through your VPN. Settings that lead to your VPN app's port, as one makes them for Git or npm, do no harm.
 - **Opening a folder, or "show in folder"**, happens in your own Explorer. Pictures, texts, PDF and Office files, sound and films open in your own programs, which go online by themselves as always. Web pages, scripts and everything that could contain a program open behind the wall or not at all.
-- **Dragging files** onto Claude works by a small helper with your own rights, which pastes them there.
+- **Dragging files** onto Claude works by a small helper with your own rights, which pastes them there. With whole folders this was not tried: choose those with Claude's own button.
 - **Notifications** come from Claude Guard: when Claude is done or has a question, Windows shows "Claude is done, or has a question for you.", and a click on it brings Claude to the front. What it is about is not in it, and it has no buttons to answer with.
 - **Light and dark** follow Windows at once.
 - **Voice, screenshots, keyboard shortcut, keeping the PC awake, local servers** work without a switch.
