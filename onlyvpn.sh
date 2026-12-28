@@ -6,6 +6,7 @@
 #   bash onlyvpn.sh code             Claude Code, in the folder you are in
 #   bash onlyvpn.sh codex            Codex, in the folder you are in
 #   bash onlyvpn.sh chatgpt          the ChatGPT app
+#   bash onlyvpn.sh claudecheck      Claude Check, behind the same wall as the Claude app: it shows what Claude could see
 #   bash onlyvpn.sh check [NAME]     only test whether everything holds for one of these
 #   bash onlyvpn.sh vpn              say which address is your VPN; also when it changed and an app is paused
 #   bash onlyvpn.sh port 7890        the HTTP or mixed port of your VPN app, if it is not found by itself
@@ -60,14 +61,16 @@ profile() {
 
 ; --- network: the VPN app's port and no other. The DNS service would ask your router, and Docker has a network of its own
 (deny network*)
-(allow network-bind (local ip "*:*"))
-(allow network-inbound (local ip "*:*"))
+(allow network-bind (local ip "localhost:*"))      ; only this Mac: whoever listens to the whole network hears this Mac's own address announced
+(allow network-inbound (local ip "localhost:*"))
 (allow network-bind (local unix-socket (subpath "/")))
 (allow network-inbound (local unix-socket (subpath "/")))
 (allow network-outbound (remote unix-socket (subpath "/")))
 (deny network-outbound
   (remote unix-socket (literal "/private/var/run/mDNSResponder"))
-  (remote unix-socket (regex #"docker[^/]*\.sock$")))
+  (remote unix-socket (regex #"docker[^/]*\.sock$"))
+  (remote unix-socket (regex #"/tmux-[0-9]+/")))      ; a Terminal that runs outside would take commands
+(deny system-socket (socket-domain AF_ROUTE))
 EOF
   for p in $PORT $LOCAL; do echo "(allow network-outbound (remote ip \"localhost:$p\"))"; done
   cat <<'EOF'
@@ -76,20 +79,28 @@ EOF
 (deny mach-lookup
   (global-name "com.apple.nsurlsessiond")
   (global-name "com.apple.NetworkSharing")
+  (global-name-prefix "com.apple.coremedia.mediaplaybackd")
+  (xpc-service-name-prefix "com.apple.WebKit.")
   (xpc-service-name "com.apple.Virtualization.VirtualMachine"))
 (when (defined? 'job-creation) (deny job-creation))
 (deny appleevent-send)
 (deny file-write* (subpath (string-append (param "HOME") "/Library/LaunchAgents")))
+(deny file-write* (regex #"^/Users/[^/]+/\.(zshrc|zprofile|zshenv|zlogin|zlogout|bash_profile|bash_login|bashrc|profile)$"))
 
 ; --- your addresses: Wi-Fi, router, IPv6
 (deny sysctl-read
   (sysctl-name-prefix "net.routetable") (sysctl-name-prefix "net.inet.tcp.pcblist") (sysctl-name-prefix "net.inet.udp.pcblist")
-  (sysctl-name-prefix "net.inet.mptcp.pcblist") (sysctl-name-prefix "net.inet.raw.pcblist"))
+  (sysctl-name-prefix "net.inet.mptcp.pcblist") (sysctl-name-prefix "net.inet.raw.pcblist") (sysctl-name-prefix "net.inet6.icmp6.nd6_"))
+(when (defined? 'socket-ioctl) (deny socket-ioctl))
+(deny process-info-pidfdinfo)                       ; the connections of other apps
+(allow process-info-pidfdinfo (target same-sandbox))
 (deny mach-lookup
   (global-name "com.apple.SystemConfiguration.NetworkInformation") (global-name "com.apple.SystemConfiguration.DNSConfiguration")
   (global-name "com.apple.network.IPConfiguration") (global-name "com.apple.airportd")
   (global-name-regex #"^com\.apple\.locationd") (global-name-regex #"^com\.apple\.wifi"))
-(deny file-read* (subpath "/Library/Preferences/SystemConfiguration"))
+(deny mach-lookup (global-name "com.apple.diagnosticd") (global-name "com.apple.logd.admin"))
+(deny file-read* (subpath "/Library/Preferences/SystemConfiguration") (literal "/private/var/run/resolv.conf") (subpath "/private/var/db/diagnostics")
+  (regex #"/Library/(Group )?Containers/[^/]*[Ss]hadowrocket"))
 
 ; --- which Mac this is
 (deny iokit-get-properties
@@ -125,7 +136,7 @@ EOF
 }
 walled() {  # walled COMMAND...
   local p="http://127.0.0.1:$PORT" no="localhost,127.0.0.1,::1,.local"
-  HTTP_PROXY="$p" HTTPS_PROXY="$p" ALL_PROXY="$p" http_proxy="$p" https_proxy="$p" all_proxy="$p" NO_PROXY="$no" no_proxy="$no" NODE_USE_ENV_PROXY=1 \
+  ONLYVPN_PORT="$PORT" ONLYVPN_VPN="$([ "$WHAT" != claudecheck ] || paste -sd, - < "$CONF/addresses")" HTTP_PROXY="$p" HTTPS_PROXY="$p" ALL_PROXY="$p" http_proxy="$p" https_proxy="$p" all_proxy="$p" NO_PROXY="$no" no_proxy="$no" NODE_USE_ENV_PROXY=1 \
     "$SANDBOX" -p "$WALL" -D "HOME=$HOMEDIR" -D "FOLDER=$(pwd -P)" -D "SELF=$ME" "$@"
 }
 
@@ -156,6 +167,14 @@ scutil --nwi
 echo "show State:/Network/Interface/en0/IPv6" | scutil
 networksetup -listallhardwareports
 networksetup -getinfo Wi-Fi
+lsof -nP -i
+ndp -an
+ndp -p
+route -n get default
+route -n get -inet6 2606:4700:4700::1111
+sysctl net
+dscacheutil -q host -a name $(hostname)
+cat /etc/resolv.conf
 ipconfig getsummary en0'
 readable() {  # reads what they answered: KIND (where from), for what should not be in there
   ID="$ID" awk 'BEGIN { n = split(ENVIRON["ID"], l, "\n"); for (i = 1; i <= n; i++) { k = v = l[i]; sub(/\|.*/, "", k); sub(/^[^|]*\|/, "", v); if (length(v) > 5) kind[tolower(v)] = k } }
@@ -212,7 +231,8 @@ find_app() {  # find_app NAME...: sets APP and BIN, and FLAGS for how it is told
   BIN="$APP/Contents/MacOS/$(defaults read "$APP/Contents/Info" CFBundleExecutable 2>/dev/null)"; [ -x "$BIN" ] || die "Could not find the program in $APP."
   codesign -d --entitlements - --xml "$APP" 2>/dev/null | tr -d ' \t\n' | grep -q 'com.apple.security.app-sandbox</key><true/>' &&
     die "$LABEL comes with a sandbox of its own, and macOS does not allow one inside another. It cannot be started this way."
-  if [ -d "$APP/Contents/Frameworks/Electron Framework.framework" ]; then
+  if [ "$WHAT" = claudecheck ]; then FLAGS=''      # nothing is made easier for it than for Claude
+  elif [ -d "$APP/Contents/Frameworks/Electron Framework.framework" ]; then
     # --no-sandbox: Chrome's engine wants to put up walls inside this one, which macOS does not allow
     FLAGS="--no-sandbox --proxy-server=http://127.0.0.1:$PORT --force-webrtc-ip-handling-policy=disable_non_proxied_udp"
   else
@@ -235,14 +255,15 @@ case "$WHAT" in
   code)    KIND=cli; LABEL="Claude Code" ;;
   codex)   KIND=cli; LABEL=Codex; SITE=chatgpt.com; NETINFO=1 ;;
   chatgpt) KIND=app; LABEL=ChatGPT; SITE=chatgpt.com; NETINFO=1 ;;
+  claudecheck) KIND=app; LABEL="Claude Check" ;;
   port) is_port "${1:-}" || die "Which port? For example: bash $0 port 7890"; echo "$1" > "$CONF/port"; echo "Remembered."; exit ;;
   vpn) find_port; for SITE in claude.ai chatgpt.com; do if seen; then confirm; echo "$SITE sees $IP ($LAND), your VPN."; else echo "$SITE does not answer through port $PORT."; fi; done; exit ;;
-  *) sed -n '2,13p' "$ME" | sed 's/^# \{0,1\}//'; exit ;;
+  *) sed -n '2,14p' "$ME" | sed 's/^# \{0,1\}//'; exit ;;
 esac
 
 find_port
 case "$WHAT" in
-  claude) find_app Claude ;; chatgpt) find_app ChatGPT Codex ;;
+  claude) find_app Claude ;; claudecheck) find_app "Claude Check" ;; chatgpt) find_app ChatGPT Codex ;;
   code) BIN="$(command -v claude)" || die "Claude Code is not installed." ;;
   codex) BIN="$(command -v codex)" || die "Codex is not installed."
     case "$HOMEDIR/" in "$(pwd -P)/"*) die "Go to the folder of your project first. Codex may change everything in the folder it is started in." ;; esac

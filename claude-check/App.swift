@@ -10,7 +10,7 @@ extension Level {
 extension Category {
     var symbol: String {
         switch self {
-        case .connection: return "globe"; case .cards: return "list.bullet.rectangle"; case .network: return "network"; case .claude: return "app.badge"
+        case .connection: return "globe"; case .cards: return "list.bullet.rectangle"; case .network: return "network"; case .wall: return "door.left.hand.open"; case .claude: return "app.badge"
         case .files: return "key"; case .person: return "person.crop.circle"; case .place: return "character.bubble"; case .mac: return "laptopcomputer"
         }
     }
@@ -180,7 +180,7 @@ struct Summary: View {
                 else {
                     let app = model.of(.claude).first { $0.title == "App sandbox" }
                     Text(verdict(model.all)).font(.title.bold())
-                    Text(app == nil ? "The Claude app is not installed. Any ordinary Mac app can read this." : app!.level == .hint ? "The Claude app can read all of this without asking you." : "The Claude app runs in Apple's app sandbox, so it can read less than this.")
+                    Text(wall != nil ? "Started behind the wall, so this is what Claude can see and do when it is started the same way." : app == nil ? "The Claude app is not installed. Any ordinary Mac app can read this." : app!.level == .hint ? "The Claude app can read all of this without asking you." : "The Claude app runs in Apple's app sandbox, so it can read less than this.")
                         .foregroundColor(.secondary).padding(.bottom, 6)
                     ForEach([Level.real, .hint], id: \.rawValue) { level in
                         let part = model.all.filter { $0.level == level && !$0.repeated }
@@ -240,6 +240,10 @@ func option(_ name: String) -> String? { CommandLine.arguments.first { $0 == nam
         if option("--test") != nil { exit(test() ? 0 : 1) }
         if option("--text") != nil {      // in Terminal
             Task { @MainActor in print(report(findings(await Facts.gather()), full: option("--full") != nil)); exit(0) }
+            RunLoop.main.run()
+        }
+        if option("--ways") != nil {      // one line for each way that was tried
+            Task { @MainActor in for w in await tryWays() { print("\(w.open ? "OPEN  " : "closed") \(w.group) / \(w.name)") }; exit(0) }
             RunLoop.main.run()
         }
         if option("--commands") != nil {      // all that the window would offer to copy

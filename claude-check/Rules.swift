@@ -36,6 +36,7 @@ func findings(_ f: Facts) -> [Finding] {
         let comparable = f.claudeSees.allSatisfy { s in yours.contains { $0.contains(":") == s.address.contains(":") } }
         if !vpn { add(.connection, .real, "What Claude's servers see", list(f.claudeSees), "No VPN is on here, so this is your own address, unless your router has a VPN.", fix: "Switch your VPN on. This looks again by itself.", short: "no VPN, \(land)") }
         else if !bad.isEmpty { add(.connection, .real, "What Claude's servers see", list(f.claudeSees), "\(bad.count == f.claudeSees.count ? "This is" : "One of these is") your own address, so Claude goes past your VPN.", fix: "In your VPN app, send claude.ai, claude.com and anthropic.com through the VPN.", short: "own address, \(land)") }
+        else if f.wall, f.claudeSees.allSatisfy({ f.confirmed.contains($0.address) }) { add(.connection, .fine, "What Claude's servers see", list(f.claudeSees), "The address of your VPN, as you confirmed it. Your own could not be found out from in here.", short: "VPN, \(land)") }
         else if comparable { add(.connection, .fine, "What Claude's servers see", list(f.claudeSees), "Not your own address, so your VPN does its work.", short: "VPN, \(land)") }
         else { add(.connection, .hint, "What Claude's servers see", list(f.claudeSees), "Probably your VPN's address, but your own could not be found out to compare.", fix: "To be sure, switch the VPN off, wait for this to look again, and switch it back on. Quit Claude first, or it sees your address meanwhile. Yours is only remembered until you close this.", short: "probably VPN, \(land)") }
     }
@@ -90,6 +91,8 @@ func findings(_ f: Facts) -> [Finding] {
         add(.cards, level, "\(a.card) \(a.six ? "IPv6" : "IPv4")\(name.map { ", \($0)" } ?? "")", a.address, why, fix: level == .hint && k == .inside ? "Goes away when IPv6 is switched off for this connection." : nil, short: what)
     }
 
+    if f.wall, f.cards.isEmpty { add(.cards, .fine, "Every address", "cannot be read", "macOS refuses to list the network cards behind the wall, so en0, utun4 and the others are not there for Claude.", short: "cannot be read") }
+
     // ---------- VPN and router ----------
     if vpn {
         let signs = f.tunnels + f.vpnNames + [f.proxy].compactMap { $0 }
@@ -108,6 +111,14 @@ func findings(_ f: Facts) -> [Finding] {
     if let name = f.wifiName { add(.network, .hint, "Wi-Fi name", name, "Wi-Fi names are on public maps, so a name can lead to a home.", short: "readable") }
     else if f.hasWifi { add(.network, .fine, "Wi-Fi name", "hidden by macOS", "Apps only get it if you allow them your location.", short: "hidden") }
     if let country = f.wifiCountry, !country.isEmpty { add(.network, .hint, "Wi-Fi country", country, "The country your Wi-Fi is set to, which it takes from the routers around you.", short: country) }
+
+    // ---------- every way, tried one by one ----------
+    for group in Way.Group.allCases {
+        let tried = f.ways.filter { $0.group == group }, open = tried.filter(\.open).map(\.name); if tried.isEmpty { continue }
+        if open.isEmpty { add(.wall, .fine, group.rawValue, "all \(tried.count) closed", f.wall ? "Each of these was tried from behind the wall, and refused: \(tried.map(\.name).joined(separator: ", "))." : "Each of these was tried, and none worked: \(tried.map(\.name).joined(separator: ", ")).", short: "all \(tried.count) closed") }
+        else if f.wall { add(.wall, .real, group.rawValue, "\(open.count) of \(tried.count) still open", "The wall has a gap here: these worked from behind it.", fix: "Do not start Claude this way until this is repaired.", short: "OPEN: \(open.joined(separator: ", "))", tags: open) }
+        else { add(.wall, .hint, group.rawValue, "\(open.count) of \(tried.count) open", "Normal for an app that is not behind a wall, so the Claude app can use them too.", short: "\(open.count) of \(tried.count) open, no wall", tags: open) }
+    }
 
     // ---------- Claude ----------
     if let c = f.claude {

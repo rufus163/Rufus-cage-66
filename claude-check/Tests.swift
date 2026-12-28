@@ -50,6 +50,12 @@ func test() -> Bool {
     f = onlyRouter; f.calls = ["198.51.100.24"]; expect("calls go past the VPN", red(f).contains("Calls go past the VPN")); f.calls = ["203.0.113.50"]; expect("calls over another server", level(f, "Address of calls") == .hint)
     f = demo; f.six = "2001:db8:10:20:1a2b:3c4d:5e6f:7081"; expect("IPv6 goes past the VPN", red(f).contains("IPv6 goes past the VPN")); f.six = "2001:db8:9::1"; expect("IPv6 through the VPN", level(f, "IPv6 through the VPN") == .fine)
     f = demo; f.dns = ["2001:db8:10:20::1"]; expect("the router's public address as name server", level(f, "Name servers") == .real); f.dns = ["203.0.113.53"]; expect("a provider's name server", level(f, "Name servers") == .hint); f.dns = ["2606:4700:4700::1111"]; expect("a name server for all", level(f, "Name servers") == .fine)
+    // behind the wall
+    f = Facts(); f.wall = true; f.proxy = "127.0.0.1:7890"; f.confirmed = ["203.0.113.7"]; f.claudeSees = demo.claudeSees; f.othersSee = [Seen(site: "1.1.1.1", address: "203.0.113.7", country: "NL")]
+    expect("behind the wall", red(f).isEmpty && level(f, seen) == .fine && level(f, "Every address") == .fine)
+    f.ways = [Way(group: .out, name: "IPv6", open: false), Way(group: .read, name: "routes", open: false)]; expect("every way closed", red(f).isEmpty && level(f, Way.Group.out.rawValue) == .fine)
+    f.ways[0] = Way(group: .out, name: "IPv6", open: true); expect("a gap in the wall", red(f) == [Way.Group.out.rawValue] && verdict(findings(f)) == "One thing to fix"); f.wall = false; expect("the same without a wall", level(f, Way.Group.out.rawValue) == .hint); f.wall = true; f.ways = []; f.claudeSees[0] = Seen(site: "claude.ai", address: "198.51.100.24", country: "DE"); expect("an address that nobody confirmed", level(f, seen) == .hint)
+    f = demo; f.wall = true; expect("a wall that lets addresses be read", red(f).contains("Public IPv6 address"))
     // no VPN, no network
     f = demo; f.tunnels = []; f.proxy = nil; f.cards.removeAll { $0.card == "utun4" }; f.claudeSees = f.claudeSees.map { Seen(site: $0.site, address: "198.51.100.24", country: "DE") }
     expect("no VPN", red(f) == [seen, "Public IPv6 address"] && level(f, "VPN is on") == nil && level(f, now) == .hint)

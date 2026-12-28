@@ -7,18 +7,18 @@ enum Level: Int, CaseIterable, Comparable {
     var title: String { switch self { case .real: return "Fix this"; case .hint: return "Might be a risk"; case .fine: return "Not a risk" } }
 }
 enum Category: String, CaseIterable, Identifiable {
-    case connection, cards, network, claude, files, person, place, mac
+    case connection, cards, network, wall, claude, files, person, place, mac
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .connection: return "Your Real Address"; case .cards: return "Every Network Address"; case .network: return "VPN & Router"; case .claude: return "Claude on This Mac"
+        case .connection: return "Your Real Address"; case .cards: return "Every Network Address"; case .network: return "VPN & Router"; case .wall: return "Ways In and Out"; case .claude: return "Claude on This Mac"
         case .files: return "Keys & Private Files"; case .person: return "Name & Accounts"; case .place: return "Language & Region"; case .mac: return "This Mac"
         }
     }
     var subtitle: String {
         switch self {
         case .connection: return "Every way Claude could learn it"; case .cards: return "en0, utun, awdl0 and the rest, one by one"; case .network: return "What gives away your VPN, provider or home"
-        case .claude: return "Is it genuine, and what may it do?"; case .files: return "What Claude can open without asking"; case .person: return "Your name and e-mail addresses"
+        case .wall: return "Each one tried, not just looked up"; case .claude: return "Is it genuine, and what may it do?"; case .files: return "What Claude can open without asking"; case .person: return "Your name and e-mail addresses"
         case .place: return "Ordinary settings that hint at where you are from"; case .mac: return "Serial number, model and apps"
         }
     }
@@ -34,7 +34,7 @@ struct Finding: Identifiable {
     var repeated: Bool { category == .cards && level == .real }      // the same is in Your Real Address, so it counts once
 }
 func verdict(_ all: [Finding]) -> String {
-    let red = all.filter { $0.level == .real && !$0.repeated }, address = red.allSatisfy { $0.category != .claude }
+    let red = all.filter { $0.level == .real && !$0.repeated }, address = red.allSatisfy { $0.category != .claude && $0.category != .wall }
     switch red.count {
     case 0: return "Nothing gives away your real address"
     case 1: return address ? "One thing gives away your real address" : "One thing to fix"
@@ -58,6 +58,10 @@ struct CardAddress: Equatable { let card: String, address: String; var six: Bool
 struct Seen: Equatable { let site: String, address: String, country: String }
 struct Service: Equatable { let name: String, card: String, six: Bool }      // one line of System Settings > Network, and whether IPv6 is on there
 struct Link: Equatable { let from: String, to: String, toPort: Int }          // one open connection of the Claude app
+struct Way: Equatable {      // one way to read something or to get out, and whether it worked
+    enum Group: String, CaseIterable { case read = "Ways to learn your address", out = "Ways online past your VPN", files = "Private files", start = "Ways to start something outside" }
+    let group: Group, name: String, open: Bool
+}
 struct Claude {
     var app = false, version = "", genuine = false, sandboxed = false, mayAsk: [String] = [], running = false, links: [Link] = []
     var tools: [String] = [], toolsWithKeys: [String] = [], code = false, noQuestions = false, free: [String] = [], projectTools = false, chats = 0, browsers: [String] = []
@@ -66,6 +70,7 @@ struct Facts {
     var cards: [CardAddress] = [], names: [String: String] = [:], services: [Service] = [], card: String?
     var claudeSees: [Seen] = [], othersSee: [Seen] = [], around: [Seen] = [], before: [String] = [], six: String?, calls: [String] = [], routerSays: String?
     var routerHardware: String?, dns: [String] = [], domains: [String] = [], tunnels: [String] = [], proxy: String?, vpnNames: [String] = []
+    var wall = false, confirmed: [String] = [], ways: [Way] = []      // started behind the wall: your VPN's addresses that you confirmed, and every way that was tried
     var hasWifi = false, wifiName: String?, wifiCountry: String?, zone = "", region = "", languages: [String] = [], keyboards: [String] = []
     var apple: String?, fullName = "", userName = "", git: String?
     var openKeys: [String] = [], secretLines = 0, history = false, shellKeys: [String] = [], logins: [String] = [], browsing: [String] = []
