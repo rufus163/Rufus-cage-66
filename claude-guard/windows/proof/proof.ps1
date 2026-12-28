@@ -2,7 +2,7 @@
 param([string]$Option, [switch]$App)
 $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; $here = $PSScriptRoot; $numbers = @{ none = 1; box = 2; account = 3; firewall = 4; empty = 5; guard = 6; guardjob = 7; why = 8 }; $set = $numbers[$Option]
 New-Item -ItemType Directory -Force C:\cg | Out-Null; $src = Split-Path $here; $net = "$env:windir\Microsoft.NET\Framework64\v4.0.30319"
-& "$net\csc.exe" /nologo /optimize+ /codepage:65001 /platform:x64 /out:C:\cg\Proof.exe /lib:"$net\WPF" /r:System.Management.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll (Get-ChildItem $src\*.cs, $here\*.cs | ForEach-Object FullName); if ($LASTEXITCODE) { exit 1 }
+& "$net\csc.exe" /nologo /optimize+ /codepage:65001 /platform:x64 /out:C:\cg\Proof.exe /lib:"$net\WPF" /r:System.Management.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll ('Account', 'Desktop', 'Doors', 'Firewall', 'Network', 'Passage', 'Reach', 'Ways', 'Win' | ForEach-Object { "$src\$_.cs" }) "$here\Proof.cs"; if ($LASTEXITCODE) { exit 1 }
 icacls C:\cg /grant '*S-1-5-32-545:(OI)(CI)RX' /q | Out-Null
 [Environment]::OSVersion.Version.ToString(); (Get-CimInstance Win32_OperatingSystem).Caption; "session $((Get-Process -Id $PID).SessionId), $env:PROCESSOR_ARCHITECTURE"
 

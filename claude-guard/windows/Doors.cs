@@ -16,18 +16,22 @@ using Microsoft.Win32.SafeHandles;
 class Doors {
     /// Groups that Claude's programs are no longer counted among: who sits at this PC. Many services only answer those
     public static readonly string[] Groups = { "S-1-5-4", "S-1-2-1", "S-1-2-0" };
-    readonly SecurityIdentifier sid; readonly string[] open; readonly StringBuilder said = new StringBuilder();
+    readonly SecurityIdentifier sid; string[] open; readonly StringBuilder said = new StringBuilder();
     /// `open`: folders of this PC that Claude may use, besides its own
     public Doors(SecurityIdentifier sid, params string[] open) { this.sid = sid; this.open = open; }
     void Say(string s) { lock (said) said.AppendLine(s); }
 
     /// Everything, once. Returns what it did
     public string Shut(bool on) {
-        said.Clear(); foreach (string k in Settings) { bool below = k.EndsWith("*"); int n = Key(k.TrimEnd('*', '\\'), on, below); Say((on ? "closed " : "opened ") + k + ": " + n); }
-        Helpers(on); Folders(on); Again(on); return said.ToString();
+        said.Clear(); if ((Part & 1) != 0) foreach (string k in Settings) { bool below = k.EndsWith("*"); int n = Key(k.TrimEnd('*', '\\'), on, below); Say((on ? "closed " : "opened ") + k + ": " + n); }
+        if ((Part & 2) != 0) Helpers(on); if ((Part & 4) != 0) Folders(on); Again(on); return said.ToString();
     }
+    /// Other folders than before may be used
+    public void Use(params string[] now) { open = now; Folders(false); Folders(true); Devices(false); Devices(true); }
     /// What Windows forgets
-    public void Again(bool on) { Devices(on); Services(on); }
+    public void Again(bool on) { if ((Part & 8) != 0) Devices(on); if ((Part & 16) != 0) Services(on); }
+    /// Only for tests: some of it. 1 registry, 2 helpers, 4 folders, 8 devices, 16 services
+    public int Part = 31; public string But;
 
     // ---------- the registry ----------
     // with * at the end: everything below it too. Not below Tcpip\Parameters: network programming starts there
@@ -47,7 +51,7 @@ class Doors {
 
     // ---------- programs of Windows that start for whoever asks (COM): WMI, downloads, devices at home, and hundreds more ----------
     void Helpers(bool on) {
-        using (var k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Ole", true)) foreach (string v in new[] { "MachineLaunchRestriction", "MachineAccessRestriction" }) {
+        using (var k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Ole", true)) foreach (string v in new[] { "MachineLaunchRestriction" }) {
             var was = k.GetValue(v) as byte[]; if (was == null) { Say("no " + v); continue; } var b = Win.Refuse(was, sid, on ? 0x1F : 0); if (b != null) k.SetValue(v, b, RegistryValueKind.Binary); Say((on ? "closed " : "opened ") + v + (b == null ? ", was so already" : ""));
         }
     }
@@ -92,7 +96,7 @@ class Doors {
     /// Whether a service started or ended since the last time
     public bool Changed { get { return !Running().Keys.OrderBy(x => x).SequenceEqual(last); } }
     void Services(bool on) {
-        var all = Running(); last = all.Keys.OrderBy(x => x).ToArray(); var ids = new HashSet<int>(all.Where(p => !p.Value.Any(s => Basic.Contains(s) || Basic.Contains(Regex.Replace(s, "_[0-9a-f]+$", "")))).Select(p => p.Key));
+        var all = Running(); last = all.Keys.OrderBy(x => x).ToArray(); var ids = new HashSet<int>(all.Where(p => !p.Value.Any(s => s == But || Basic.Contains(s) || Basic.Contains(Regex.Replace(s, "_[0-9a-f]+$", "")))).Select(p => p.Key));
         int n = Ports.Shut(ids, sid, on), pipes = 0; var there = new HashSet<string>(Win.Pipes(), StringComparer.OrdinalIgnoreCase);
         foreach (string p in Pipes) if (there.Contains(p)) using (var h = Win.Object(@"\Device\NamedPipe\" + p, false)) { var was = h == null ? null : Win.Security(h); var b = was == null ? null : Win.Refuse(was, sid, on ? 0x1F01FF : 0); if (b != null && Win.Security(h, b)) pipes++; }
         Say((on ? "closed " : "opened ") + n + " ports of " + ids.Count + " programs of services, " + pipes + " pipes; not these: " + string.Join(" ", all.Where(p => !ids.Contains(p.Key)).SelectMany(p => p.Value)));

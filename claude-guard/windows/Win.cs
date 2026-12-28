@@ -104,7 +104,15 @@ static class Win {
     public static SafeFileHandle Job() { var job = CreateJobObject(IntPtr.Zero, null); Check(!job.IsInvalid, "job"); var b = new byte[144]; BitConverter.GetBytes(0x2000).CopyTo(b, 16); Check(SetInformationJobObject(job, 9, b, 144), "job, its end"); return job; }
 
     /// Whatever is in it cannot sign you out, or change the screen's or Windows' settings
-    public static void Limit(SafeHandle job) { Check(SetInformationJobObject(job, 4, BitConverter.GetBytes(0x98), 4), "job, its limits"); }
+    public static void Limit(SafeHandle job, bool alone) {
+        Check(SetInformationJobObject(job, 4, BitConverter.GetBytes(alone ? 0x99 : 0x98), 4), "job, its limits"); if (!alone) return;
+        // `alone`: nor can it do anything with windows that are not its own, not even read them. Only with the taskbar, for its icon there
+        foreach (string kind in new[] { "Shell_TrayWnd", "NotifyIconOverflowWindow", "TopLevelWindowForOverflowXamlIsland" }) { IntPtr w = FindWindow(kind, null); if (w == IntPtr.Zero) continue; UserHandleGrantAccess(w, job, true); EnumChildWindows(w, (c, x) => { UserHandleGrantAccess(c, job, true); return true; }, IntPtr.Zero); }
+    }
+    delegate bool Each(IntPtr w, IntPtr x);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string kind, string title);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr w, Each f, IntPtr x);
+    [DllImport("user32.dll", SetLastError = true)] static extern bool UserHandleGrantAccess(IntPtr w, SafeHandle job, bool on);
 
     // ---------- permissions of anything that has a handle ----------
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetKernelObjectSecurity(SafeHandle h, int what, byte[] sd, int n, out int need);
@@ -116,8 +124,8 @@ static class Win {
     [DllImport("ntdll.dll")] static extern int NtOpenDirectoryObject(out SafeFileHandle h, int access, IntPtr attributes);
     [DllImport("ntdll.dll")] static extern int NtQueryDirectoryObject(SafeHandle h, IntPtr buffer, int size, bool one, bool again, ref int at, out int need);
     /// Something of the kernel by its own name, to change who may use it. Null if it is not there
-    public static SafeFileHandle Object(string name, bool folder) { using (var n = new NtName(name)) { SafeFileHandle h; int rc = folder ? NtOpenDirectoryObject(out h, 0x60001, n.At) : NtOpenFile(out h, 0x160000, n.At, new IntPtr[2], 7, 0x20); return rc < 0 ? null : h; } }
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Found { public int attributes; public long a, b, c; public int high, low, r0, r1; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string name; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 14)] public string old; }
+    public static SafeFileHandle Object(string name, bool folder, bool change = true) { using (var n = new NtName(name)) { SafeFileHandle h; int rc = folder ? NtOpenDirectoryObject(out h, change ? 0x60001 : 1, n.At) : NtOpenFile(out h, 0x160000, n.At, new IntPtr[2], 7, 0x20); return rc < 0 ? null : h; } }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode, Pack = 4)] struct Found { public int attributes; public long a, b, c; public int high, low, r0, r1; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string name; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 14)] public string old; }
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindFirstFile(string what, out Found f);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool FindNextFile(IntPtr h, out Found f);
     [DllImport("kernel32.dll")] static extern bool FindClose(IntPtr h);
@@ -125,7 +133,7 @@ static class Win {
     public static List<string> Pipes() { var all = new List<string>(); Found f; IntPtr h = FindFirstFile(@"\\.\pipe\*", out f); if (h == (IntPtr)(-1)) return all; do all.Add(f.name); while (FindNextFile(h, out f)); FindClose(h); return all; }
     /// What is in a folder of the kernel: name and kind
     public static List<KeyValuePair<string, string>> Objects(string folder) {
-        var all = new List<KeyValuePair<string, string>>(); using (var h = Object(folder, true)) { if (h == null) return all; IntPtr p = Marshal.AllocHGlobal(4096); int at = 0, need;
+        var all = new List<KeyValuePair<string, string>>(); using (var h = Object(folder, true, false)) { if (h == null) return all; IntPtr p = Marshal.AllocHGlobal(4096); int at = 0, need;
             try { while (NtQueryDirectoryObject(h, p, 4096, true, false, ref at, out need) == 0) all.Add(new KeyValuePair<string, string>(Marshal.PtrToStringUni(Marshal.ReadIntPtr(p, 8), (ushort)Marshal.ReadInt16(p) / 2), Marshal.PtrToStringUni(Marshal.ReadIntPtr(p, 24), (ushort)Marshal.ReadInt16(p, 16) / 2))); } finally { Marshal.FreeHGlobal(p); } }
         return all;
     }

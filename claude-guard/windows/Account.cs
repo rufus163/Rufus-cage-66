@@ -12,16 +12,16 @@ using Microsoft.Win32.SafeHandles;
 
 static class Account {
     public static SecurityIdentifier Sid(string name) { try { return (SecurityIdentifier)new NTAccount(Environment.MachineName, name).Translate(typeof(SecurityIdentifier)); } catch (IdentityNotMappedException) { return null; } }
-    /// Makes it, or gives it a new password if it is there. Returns the password
-    public static string Make(string name, string about) {
-        var r = new byte[24]; using (var g = RandomNumberGenerator.Create()) g.GetBytes(r); string password = "aA1!" + Convert.ToBase64String(r);
+    public static string Password() { var r = new byte[24]; using (var g = RandomNumberGenerator.Create()) g.GetBytes(r); return "aA1!" + Convert.ToBase64String(r); }
+    /// Makes it. If it is there it keeps its password, unless that is `anew`: what programs of the account keep encrypted, such as a sign-in, would be lost with it
+    public static void Make(string name, string about, string password, bool anew) {
         if (Sid(name) == null) {
             var u = new User { name = name, password = password, priv = 1, comment = about, flags = 0x10241 }; int bad; Win.Zero(NetUserAdd(null, 1, ref u, out bad), "account");
             string users = new SecurityIdentifier("S-1-5-32-545").Translate(typeof(NTAccount)).Value.Split('\\').Last(); IntPtr s = Win.Pointer(Sid(name)); IntPtr at = Marshal.AllocHGlobal(8); Marshal.WriteIntPtr(at, s); int rc = NetLocalGroupAddMembers(null, users, 0, at, 1); Marshal.FreeHGlobal(at); Marshal.FreeHGlobal(s); if (rc != 0 && rc != 1378) Win.Zero(rc, "group");
-        } else { var p = new Password { password = password }; int bad; Win.Zero(NetUserSetInfo(null, name, 1003, ref p, out bad), "password"); }
+        } else if (anew) { var p = new Password_ { password = password }; int bad; Win.Zero(NetUserSetInfo(null, name, 1003, ref p, out bad), "password"); }
         // nobody signs in with it, at the start screen or over the network, and nothing runs by itself in its name
         using (var k = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList")) k.SetValue(name, 0, RegistryValueKind.DWord);
-        Rights(Sid(name), true, "SeDenyBatchLogonRight", "SeDenyServiceLogonRight", "SeDenyNetworkLogonRight", "SeDenyRemoteInteractiveLogonRight"); return password;
+        Rights(Sid(name), true, "SeDenyBatchLogonRight", "SeDenyServiceLogonRight", "SeDenyNetworkLogonRight", "SeDenyRemoteInteractiveLogonRight");
     }
     public static void Remove(string name) {
         var sid = Sid(name); using (var k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList", true)) if (k != null) k.DeleteValue(name, false); if (sid == null) return;
@@ -40,11 +40,11 @@ static class Account {
         try { if (add) foreach (string r in rights) { var u = new Lsa { a = (short)(r.Length * 2), b = (short)(r.Length * 2 + 2), text = r }; Win.Nt(LsaAddAccountRights(h, s, ref u, 1), r); } else LsaRemoveAccountRights(h, s, true, IntPtr.Zero, 0); } finally { LsaClose(h); Marshal.FreeHGlobal(s); }
     }
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct User { public string name, password; public int age, priv; public string home, comment; public int flags; public string script; }
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Password { public string password; }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Password_ { public string password; }
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Profile { public int size, flags; public string name, path, standard, server, policy; public IntPtr hive; }
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Lsa { public short a, b; public string text; }
     [DllImport("netapi32.dll", CharSet = CharSet.Unicode)] static extern int NetUserAdd(string server, int level, ref User u, out int bad);
-    [DllImport("netapi32.dll", CharSet = CharSet.Unicode)] static extern int NetUserSetInfo(string server, string name, int level, ref Password p, out int bad);
+    [DllImport("netapi32.dll", CharSet = CharSet.Unicode)] static extern int NetUserSetInfo(string server, string name, int level, ref Password_ p, out int bad);
     [DllImport("netapi32.dll", CharSet = CharSet.Unicode)] static extern int NetUserDel(string server, string name);
     [DllImport("netapi32.dll", CharSet = CharSet.Unicode)] static extern int NetLocalGroupAddMembers(string server, string group, int level, IntPtr members, int count);
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool LogonUser(string name, string domain, string password, int kind, int provider, out SafeFileHandle token);
