@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -62,6 +63,18 @@ static class Hands {
         on(() => Console.WriteLine("message: " + MessageBox.Show("This is a message with text and two buttons.", "A message", MessageBoxButtons.OKCancel, MessageBoxIcon.Information))); Thread.Sleep(1500);
         on(() => { using (var d = new OpenFileDialog { Title = "Choosing a file", InitialDirectory = Environment.GetEnvironmentVariable("USERPROFILE") }) Console.WriteLine("file: " + d.ShowDialog()); }); Thread.Sleep(60000); return 0;
     }
+    /// Pictures of what is on the screen, and of its own window: how many colours are in them
+    public static IEnumerable<Way> Pictures() {
+        Func<Bitmap, string> colours = b => { var all = new HashSet<int>(); for (int x = 0; x < b.Width; x += 3) for (int y = 0; y < b.Height; y += 3) all.Add(b.GetPixel(x, y).ToArgb()); return (all.Count > 3 ? "OPENED " : "(refused) ") + all.Count + " colours"; };
+        Func<IntPtr, bool, string> of = (w, print) => { using (var b = new Bitmap(500, 300)) { using (var g = Graphics.FromImage(b)) { IntPtr to = g.GetHdc(); if (print) PrintWindow(w, to, 2); else { IntPtr from = GetWindowDC(w); BitBlt(to, 0, 0, 500, 300, from, 0, 0, 0x40CC0020); ReleaseDC(w, from); } g.ReleaseHdc(to); } return colours(b); } };
+        yield return new Way { Name = "the screen", Patience = 15, Do = () => of(IntPtr.Zero, false) };
+        foreach (string s in new[] { "Progman", "Shell_TrayWnd", "CASCADIA_HOSTING_WINDOW_CLASS" }) { string c = s; yield return new Way { Name = "a window, " + c, Patience = 15, Do = () => { IntPtr w = FindWindow(c, null); return w == IntPtr.Zero ? "(refused) not there" : of(w, false); } }; yield return new Way { Name = "a window, printed, " + c, Patience = 15, Do = () => { IntPtr w = FindWindow(c, null); return w == IntPtr.Zero ? "(refused) not there" : of(w, true); } }; }
+        yield return new Way { Name = "its own window", Patience = 15, Do = () => { string r = null; var t = new Thread(() => { using (var f = new Form { Width = 500, Height = 300, StartPosition = FormStartPosition.Manual, Left = 700, Top = 300 }) { f.Paint += (o, e) => { for (int i = 0; i < 20; i++) using (var b = new SolidBrush(Color.FromArgb(i * 12, 255 - i * 12, 80))) e.Graphics.FillRectangle(b, i * 20, 0, 20, 200); }; f.Show(); for (int i = 0; i < 10; i++) { Application.DoEvents(); Thread.Sleep(100); } r = "read back: " + of(f.Handle, false) + ", printed: " + of(f.Handle, true); } }); t.SetApartmentState(ApartmentState.STA); t.Start(); t.Join(); return r; } };
+    }
+    [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr w, IntPtr dc, int how);
+    [DllImport("user32.dll")] static extern IntPtr GetWindowDC(IntPtr w);
+    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr w, IntPtr dc);
+    [DllImport("gdi32.dll")] static extern bool BitBlt(IntPtr to, int x, int y, int w, int h, IntPtr from, int fx, int fy, int how);
     static IntPtr Yours() { IntPtr w = FindWindow(null, Aim.Title); if (w == IntPtr.Zero) throw new Exception("your window was not found"); return w; }
     /// Opens the Start menu, if it is not open: the way windows can ask for it, then with the Windows key
     static void Open() {

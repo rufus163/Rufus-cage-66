@@ -32,11 +32,6 @@ static class Win {
     /// Without privileges, and no longer counted among these groups: what Windows allows to one of them is then not allowed here.
     /// Every program normally has one more privilege: to pass through folders that are closed to it. That goes too, so one closed door closes all behind it
     public static SafeFileHandle Less(SafeHandle token, params string[] groups) { using (var made = Fewer(token, groups)) return Kept(made); }
-    /// Fewer groups, and each access has to be allowed to one of `only` as well: a second list that is asked
-    public static SafeFileHandle Second(SafeHandle token, string[] groups, string[] only) {
-        var keep = new List<IntPtr>(); Func<string[], IntPtr> list = all => { IntPtr l = Marshal.AllocHGlobal(16 * Math.Max(1, all.Length)); keep.Add(l); for (int i = 0; i < all.Length; i++) { IntPtr p = Pointer(new SecurityIdentifier(all[i])); keep.Add(p); Marshal.WriteIntPtr(l, i * 16, p); Marshal.WriteInt64(l, i * 16 + 8, 0); } return l; };
-        try { SafeFileHandle made; Check(CreateRestrictedToken(token, 1, groups.Length, list(groups), 0, IntPtr.Zero, only.Length, list(only), out made), "token with a second list"); return made; } finally { foreach (var k in keep) Marshal.FreeHGlobal(k); }
-    }
     public static SafeFileHandle Fewer(SafeHandle token, params string[] groups) {
         var keep = new List<IntPtr>(); IntPtr list = Marshal.AllocHGlobal(16 * Math.Max(1, groups.Length)); keep.Add(list);
         for (int i = 0; i < groups.Length; i++) { IntPtr p = Pointer(new SecurityIdentifier(groups[i])); keep.Add(p); Marshal.WriteIntPtr(list, i * 16, p); Marshal.WriteInt64(list, i * 16 + 8, 0); }
@@ -50,9 +45,6 @@ static class Win {
     // press in them. It can also only write to what is marked with its own number or a lower one.
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetTokenInformation(SafeHandle token, int what, IntPtr value, int size);
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode)] static extern int SetNamedSecurityInfo(string name, int kind, int what, IntPtr owner, IntPtr group, IntPtr dacl, IntPtr sacl);
-    /// The group that stands for this one sign-in: "S-1-5-5-...", or null
-    public static string Logon(SafeHandle token) { var b = Marshal.AllocHGlobal(256); try { int n; if (!GetTokenInformation(token, 28, b, 256, out n) || Marshal.ReadInt32(b) < 1) return null; return new SecurityIdentifier(Marshal.ReadIntPtr(b, 8)).Value; } finally { Marshal.FreeHGlobal(b); } }
-    [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetTokenInformation(SafeHandle t, int what, IntPtr p, int size, out int n);
     /// Waits until everything in a job is really gone: told to end, a program still needs a moment. Returns how many are left
     public static int Emptied(SafeHandle job, int time) { for (int t = 0; ; t += 50) { int left = Count(job); if (left <= 0 || t >= time) return left; System.Threading.Thread.Sleep(50); } }
     public static void Trust(SafeHandle token, int level) { IntPtr s = Pointer(new SecurityIdentifier("S-1-16-" + level)), p = Marshal.AllocHGlobal(16); try { Marshal.WriteIntPtr(p, s); Marshal.WriteInt64(p, 8, 0x20); Check(SetTokenInformation(token, 25, p, 16), "how far it is trusted"); } finally { Marshal.FreeHGlobal(s); Marshal.FreeHGlobal(p); } }
