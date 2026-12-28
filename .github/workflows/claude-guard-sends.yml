@@ -1,0 +1,17 @@
+name: Claude Guard, what is sent
+# What Anthropic's servers get to know from the app and from Claude Code, listened to on a test PC. Only with "[sends]" in the message of a commit
+on:
+  workflow_dispatch:
+  push:
+    paths: [ 'claude-guard/windows/proof/sends.*', '.github/workflows/claude-guard-sends.yml' ]
+permissions: { contents: read }
+jobs:
+  sends:
+    if: "github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[sends]')"
+    strategy: { fail-fast: false, matrix: { part: [ app, code ] } }
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+      - shell: powershell
+        run: .\claude-guard\windows\proof\sends.ps1 -Part ${{ matrix.part }}
