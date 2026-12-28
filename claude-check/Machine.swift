@@ -107,7 +107,7 @@ extension Facts {
         if let router = stored("State:/Network/Service/[^/]+/IPv4").map(\.value).first(where: { !isTunnel($0["InterfaceName"] as? String ?? "utun") && $0["Router"] != nil })?["Router"] as? String {
             let said = run("/usr/sbin/arp", "-n", router); f.routerHardware = said.range(of: #"([0-9a-f]{1,2}:){5}[0-9a-f]{1,2}"#, options: .regularExpression).map { String(said[$0]) }.flatMap { $0.hasPrefix("2:0:0:0:") || $0.hasPrefix("02:00:00:00:") ? nil : $0 }
         }
-        f.gateways = gateways(); f.hasWifi = wifi != nil; f.wifiName = wifi?.ssid(); f.wifiCountry = wifi?.countryCode()
+        f.gateways = routerAddresses(); f.hasWifi = wifi != nil; f.wifiName = wifi?.ssid(); f.wifiCountry = wifi?.countryCode()
         f.zone = TimeZone.current.identifier; f.region = Locale.current.region?.identifier ?? "?"; f.languages = Locale.preferredLanguages
         f.apple = appleAccount(); f.fullName = NSFullUserName(); f.userName = NSUserName(); f.git = gitIdentity(text(".gitconfig")); f.computer = SCDynamicStoreCopyComputerName(nil, nil) as String? ?? sysctl("kern.hostname") ?? "?"
         f.openKeys = filesIn(".ssh").sorted().filter { text(".ssh/" + $0, most: 65536).flatMap(keyWithoutPassphrase) == true }

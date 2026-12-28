@@ -90,7 +90,7 @@ func realCard() async -> NWInterface? {
     }
 }
 /// The addresses of the router, which Apple's network functions tell every app. The wall cannot keep them back
-func gateways() -> [String] {
+func routerAddresses() -> [String] {
     let path = NWPathMonitor(); path.start(queue: DispatchQueue(label: "gateways")); usleep(300_000); defer { path.cancel() }
     return unique(path.currentPath.gateways.compactMap { if case .hostPort(let host, _) = $0 { return "\(host)" } else { return nil } })
 }
