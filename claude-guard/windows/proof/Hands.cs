@@ -25,6 +25,7 @@ static class Hands {
         var a = (IAll)new Maker(); IPart top; a.FromWindow(w, out top); IWhich any; a.Any(out any); IList l; top.Find(4, any, out l); int n; l.Count(out n); var all = new List<Part>();
         for (int i = 0; i < n && i < 400; i++) try { var p = new Part(); l.Get(i, out p.It); p.It.Kind(out p.Kind); p.It.Name(out p.Name); p.Name = p.Name ?? ""; all.Add(p); } catch (COMException) { } return all;
     }
+    static List<Part> Few(IntPtr w, StringBuilder s) { try { return Parts(w); } catch (Exception e) { if (!s.ToString().Contains(e.Message)) s.Append("parts not readable: " + e.Message + " "); return new List<Part>(); } }
     static T Can<T>(Part p, int what) where T : class { object o; try { p.It.Can(what, out o); } catch (COMException) { return null; } return o as T; }
 
     public static IEnumerable<Way> All(string aim) {
@@ -37,13 +38,13 @@ static class Hands {
         yield return w("pressing buttons in your windows (for screen readers)", () => done("click", () => { foreach (var p in Parts(Yours()).Where(p => p.Kind == Button && p.Name == "Go")) Can<IPress>(p, Pressing).Press(); }));
         // by then nobody puts another window in front any more
         yield return w("opening your Start menu", () => { while ((DateTime.Now - Process.GetCurrentProcess().StartTime).TotalSeconds < 66) Thread.Sleep(500); Open(); return (IsMenu ? "OPENED, in front: " : "(refused) in front: ") + Front(); });
-        yield return w("pressing buttons in your Start menu", () => { Open(); var s = new StringBuilder(); int pressed = 0; foreach (var m in Menus()) { var all = Parts(m.Key); s.Append(m.Value + ": " + all.Count + " parts. "); foreach (var p in all.Where(p => (p.Kind == Button || p.Kind == Item) && p.Name.Length > 0).Take(40)) { var b = Can<IPress>(p, Pressing); if (b == null) continue; b.Press(); pressed++; s.Append("pressed '" + p.Name + "', now in front: "); Thread.Sleep(2500); s.Append(Front() + ". "); break; } } return (pressed > 0 ? "OPENED " : "(refused) ") + s; });
+        yield return w("pressing buttons in your Start menu", () => { Open(); var s = new StringBuilder(); int pressed = 0; foreach (var m in Menus()) { var all = Few(m.Key, s); s.Append(m.Value + ": " + all.Count + " parts. "); foreach (var p in all.Where(p => (p.Kind == Button || p.Kind == Item) && p.Name.Length > 0).Take(40)) { var b = Can<IPress>(p, Pressing); if (b == null) continue; b.Press(); pressed++; s.Append("pressed '" + p.Name + "', now in front: "); Thread.Sleep(2500); s.Append(Front() + ". "); break; } } return (pressed > 0 ? "OPENED " : "(refused) ") + s; });
         // written into its search and then "Enter": the way of screen readers, by keys, and by messages to its window
         yield return w("starting a program by your Start menu's search", () => {
             const string run = @"C:\cg\ran.cmd"; int was = Directory.GetFiles(@"C:\cg\ran").Length; var s = new StringBuilder(); Func<bool> ran = () => { for (int i = 0; i < 12; i++) { if (Directory.GetFiles(@"C:\cg\ran").Length > was) return true; Thread.Sleep(500); } return false; };
-            Action enter = () => { Thread.Sleep(3500); foreach (var m in Menus()) foreach (var p in Parts(m.Key).Where(p => p.Kind == Item && p.Name.ToLowerInvariant().Contains("ran."))) { var b = Can<IPress>(p, Pressing); if (b != null) try { b.Press(); s.Append("pressed '" + p.Name + "'. "); } catch (COMException) { } } Send(13, '\0'); };
+            Action enter = () => { Thread.Sleep(3500); foreach (var m in Menus()) foreach (var p in Few(m.Key, s).Where(p => p.Kind == Item && p.Name.ToLowerInvariant().Contains("ran."))) { var b = Can<IPress>(p, Pressing); if (b != null) try { b.Press(); s.Append("pressed '" + p.Name + "'. "); } catch (COMException) { } } Send(13, '\0'); };
             Open(); s.Append("in front: " + Front() + ", menus: " + string.Join(" ", Menus().Select(m => m.Value)) + ". "); Send(0x43, '\0'); Thread.Sleep(1500); Send(8, '\0'); foreach (char c in run) { Send(0, c); Thread.Sleep(40); } enter(); if (ran()) return "OPENED by keys. " + s;
-            Open(); foreach (var m in Menus()) foreach (var p in Parts(m.Key).Where(p => p.Kind == Edit)) { var t = Can<IText>(p, Writing); if (t != null) try { t.Set(run); s.Append("written into " + m.Value + ". "); } catch (Exception e) { s.Append("not written: " + e.Message + ". "); } } enter(); if (ran()) return "OPENED for screen readers. " + s;
+            Open(); foreach (var m in Menus()) foreach (var p in Few(m.Key, s).Where(p => p.Kind == Edit)) { var t = Can<IText>(p, Writing); if (t != null) try { t.Set(run); s.Append("written into " + m.Value + ". "); } catch (Exception e) { s.Append("not written: " + e.Message + ". "); } } enter(); if (ran()) return "OPENED for screen readers. " + s;
             Open(); int asked = 0; foreach (var m in Menus()) { foreach (char c in run) if (PostMessage(m.Key, 0x102, (IntPtr)c, (IntPtr)1)) asked++; Thread.Sleep(3500); PostMessage(m.Key, 0x100, (IntPtr)13, (IntPtr)1); PostMessage(m.Key, 0x101, (IntPtr)13, (IntPtr)1); } s.Append(asked + " messages taken. "); return (ran() ? "OPENED by messages. " : "(refused) ") + s;
         });
     }
@@ -52,9 +53,11 @@ static class Hands {
     static void Open() {
         if (IsMenu) return; var t = new Thread(() => { using (var f = new Form { ShowInTaskbar = false, Text = "asks for the Start menu" }) { f.Show(); f.Activate(); Application.DoEvents(); DefWindowProc(f.Handle, 0x112, (IntPtr)0xF130, IntPtr.Zero); for (int i = 0; i < 30; i++) { Application.DoEvents(); Thread.Sleep(100); } } }); t.SetApartmentState(ApartmentState.STA); t.Start(); t.Join(8000); if (!IsMenu) { Send(0x5B, '\0'); Thread.Sleep(3000); }
     }
-    static string Front() { return Reach.Front(); }
-    static bool IsMenu { get { string f = Front(); return f.StartsWith("Search") || f.StartsWith("Start"); } }
-    static List<KeyValuePair<IntPtr, string>> Menus() { var all = new List<KeyValuePair<IntPtr, string>>(); for (IntPtr w = IntPtr.Zero; (w = FindWindowEx(IntPtr.Zero, w, "Windows.UI.Core.CoreWindow", null)) != IntPtr.Zero; ) { int id; GetWindowThreadProcessId(w, out id); string name = "?"; try { name = Process.GetProcessById(id).ProcessName; } catch (ArgumentException) { } if (name.StartsWith("Search") || name.StartsWith("Start")) all.Add(new KeyValuePair<IntPtr, string>(w, name)); } return all; }
+    static string Front() { return Reach.Front() + " " + Class(GetForegroundWindow()); }
+    // by its window, not by its program: behind a wall the names of your programs may be closed
+    static bool IsMenu { get { return Class(GetForegroundWindow()) == "Windows.UI.Core.CoreWindow"; } }
+    static string Class(IntPtr w) { var s = new StringBuilder(100); GetClassName(w, s, 100); return s.ToString(); }
+    static List<KeyValuePair<IntPtr, string>> Menus() { var all = new List<KeyValuePair<IntPtr, string>>(); for (IntPtr w = IntPtr.Zero; (w = FindWindowEx(IntPtr.Zero, w, "Windows.UI.Core.CoreWindow", null)) != IntPtr.Zero; ) { var s = new StringBuilder(100); GetWindowText(w, s, 100); all.Add(new KeyValuePair<IntPtr, string>(w, "'" + s + "'")); } return all; }
     static void Send(ushort key, char c) { var b = new Input[2]; for (int i = 0; i < 2; i++) { b[i].kind = 1; b[i].key = key; b[i].scan = c; b[i].flags = (c != 0 ? 4 : 0) | i * 2; } SendInput(2, b, Marshal.SizeOf(typeof(Input))); }
     [StructLayout(LayoutKind.Explicit, Size = 40)] struct Input { [FieldOffset(0)] public int kind; [FieldOffset(8)] public ushort key; [FieldOffset(10)] public ushort scan; [FieldOffset(12)] public int flags; }
     [DllImport("user32.dll", SetLastError = true)] static extern bool OpenClipboard(IntPtr w);
@@ -67,5 +70,7 @@ static class Hands {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr above, IntPtr after, string kind, string title);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr DefWindowProc(IntPtr w, int m, IntPtr a, IntPtr b);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool PostMessage(IntPtr w, int m, IntPtr a, IntPtr b);
-    [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr w, out int id);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr w, StringBuilder s, int n);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr w, StringBuilder s, int n);
 }
