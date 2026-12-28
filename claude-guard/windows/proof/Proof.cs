@@ -25,11 +25,10 @@ static class Proof {
         if (what == "try") return Try(a[1], int.Parse(a[2]), a[3]); if (what == "helpers") { Console.WriteLine(Ways.Helpers()); return 0; }
         // everything else needs the rights of Windows itself: start again with them, in the same session
         if (!WindowsIdentity.GetCurrent().IsSystem) {
-            using (var sys = Win.System_()) using (var job = Win.Job()) using (var log = File.Open(@"C:\cg\out.txt", FileMode.Create, FileAccess.Write, FileShare.ReadWrite)) {
-                Win.Session(sys, Process.GetCurrentProcess().SessionId); var v = Environment.GetEnvironmentVariables().Cast<System.Collections.DictionaryEntry>().ToDictionary(e => (string)e.Key, e => (string)e.Value); v["CG_HOME"] = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile); v["CG_USER"] = WindowsIdentity.GetCurrent().User.Value;
-                using (var p = Win.Start(sys, "\"" + Me + "\" " + string.Join(" ", a.Select(x => "\"" + x + "\"")), @"C:\cg", v, new SafeHandle[] { job }, new SafeFileHandle(log.SafeFileHandle.DangerousGetHandle(), false))) { bool well = p.Wait(900000); log.Flush(); Console.WriteLine(File_(@"C:\cg\out.txt")); return well ? p.Code : 3; }
-            }
+            var v = Environment.GetEnvironmentVariables().Cast<System.Collections.DictionaryEntry>().ToDictionary(e => (string)e.Key, e => (string)e.Value); v["CG_HOME"] = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile); v["CG_USER"] = WindowsIdentity.GetCurrent().User.Value;
+            using (var sys = Win.System_()) using (var p = Win.With(sys, "\"" + Me + "\" " + string.Join(" ", a.Select(x => "\"" + x.Replace("\"", "\\\"") + "\"")), @"C:\cg", v)) { bool well = p.Wait(900000); Console.WriteLine(File_(@"C:\cg\out.txt")); return well ? p.Code : 3; }
         }
+        Console.SetOut(new StreamWriter(new FileStream(@"C:\cg\out.txt", FileMode.Create, FileAccess.Write, FileShare.ReadWrite), new UTF8Encoding(false)) { AutoFlush = true });
         try { return Do(a); } catch (Exception e) { Console.WriteLine("BROKEN " + e); return 1; }
     }
     static string File_(string f) { using (var s = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) using (var r = new StreamReader(s, Encoding.UTF8)) return r.ReadToEnd(); }
@@ -41,7 +40,7 @@ static class Proof {
         using (var place = Place(option)) {
             if (line != null) {      // a program with a window: starts it, and looks after a while
                 foreach (string k in new[] { "HTTP_PROXY", "HTTPS_PROXY" }) place.Variables[k] = "http://127.0.0.1:" + place.Port;
-                line = line.Replace("PORT", "" + place.Port).Replace("DATA", place.Data); Console.WriteLine(line);
+                line = line.Replace('\'', '"').Replace("PORT", "" + place.Port).Replace("DATA", place.Data); Console.WriteLine(line);
                 using (var log = File.Open(@"C:\cg\app-" + option + ".txt", FileMode.Create, FileAccess.Write, FileShare.ReadWrite)) using (var p = Win.Start(place.Token, line, @"C:\cg", place.Variables, place.Jobs, new SafeFileHandle(log.SafeFileHandle.DangerousGetHandle(), false), place.Box, true)) {
                     for (int i = 0; i < 30 && !p.Wait(1000); i++) if (File.Exists(@"C:\cg\stop")) break; Console.WriteLine(p.Wait(0) ? "it ended with " + p.Code.ToString("x") : "it runs"); Windows(p.Id); Screen(@"C:\cg\app-" + option + ".jpg");
                 }

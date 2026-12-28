@@ -72,6 +72,14 @@ static class Win {
         } finally { DeleteProcThreadAttributeList(list); foreach (var k in keep) Marshal.FreeHGlobal(k); }
     }
 
+    /// The simple way, which an administrator may use too
+    public static Started With(SafeHandle token, string line, string folder, IDictionary<string, string> environment) {
+        IntPtr block = Marshal.StringToHGlobalUni(string.Concat(environment.OrderBy(e => e.Key, StringComparer.OrdinalIgnoreCase).Select(e => e.Key + "=" + e.Value + "\0")) + "\0"), desktop = Marshal.StringToHGlobalUni(@"winsta0\default");
+        try { var si = new Plain { cb = Marshal.SizeOf(typeof(Plain)), desktop = desktop }; Made p; Check(CreateProcessWithToken(token, 0, null, new StringBuilder(line), 0x08000400, block, folder, ref si, out p), "start"); CloseHandle(p.thread); return new Started { Process = new SafeFileHandle(p.process, true), Id = p.id }; } finally { Marshal.FreeHGlobal(block); Marshal.FreeHGlobal(desktop); }
+    }
+    [StructLayout(LayoutKind.Sequential)] struct Plain { public int cb; public IntPtr r1, desktop, title; public int x, y, w, h, cx, cy, fill, flags; public short show, r2; public IntPtr r3, stdin, stdout, stderr; }
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true, EntryPoint = "CreateProcessWithTokenW")] static extern bool CreateProcessWithToken(SafeHandle token, int how, string app, StringBuilder line, int flags, IntPtr environment, string folder, ref Plain si, out Made pi);
+
     // ---------- jobs ----------
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern SafeFileHandle CreateJobObject(IntPtr security, string name);
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetInformationJobObject(SafeHandle job, int what, byte[] value, int size);

@@ -19,7 +19,7 @@ if ($App) {
     Invoke-WebRequest "https://claude.ai/api/desktop/win32/$(if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' })/msix/latest/redirect" -OutFile C:\cg\Claude.msix -UseBasicParsing
     python -c "import zipfile,urllib.parse,os`nz=zipfile.ZipFile(r'C:\cg\Claude.msix')`nfor i in z.infolist():`n p=os.path.join(r'C:\cg\claude',urllib.parse.unquote(i.filename)); os.makedirs(os.path.dirname(p),exist_ok=True)`n if not i.is_dir(): open(p,'wb').write(z.read(i))"
     Get-ChildItem C:\cg\claude, C:\cg\claude\app | Format-Table Name, Length | Out-Host
-    foreach ($extra in '', ' --no-sandbox') { "---- $Option$extra"; C:\cg\Proof.exe $Option $set "`"C:\cg\claude\app\claude.exe`" --proxy-server=http://127.0.0.1:PORT --user-data-dir=`"DATA$($extra.Trim())`" --enable-logging=stderr$extra"
+    foreach ($extra in '', ' --no-sandbox') { "---- $Option$extra"; C:\cg\Proof.exe $Option $set "'C:\cg\claude\app\claude.exe' --proxy-server=http://127.0.0.1:PORT --user-data-dir='DATA$($extra.Trim())' --enable-logging=stderr$extra"
         $n = "$Option$($extra.Trim())"; if (Test-Path "C:\cg\app-$Option.jpg") { "PICTURE $n.jpg " + [Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\cg\app-$Option.jpg")) }; Remove-Item "C:\cg\app-$Option.*" }
     'through the proxy:'; Get-Content C:\cg\proxy.log -ErrorAction SilentlyContinue | Group-Object | Sort-Object Count -Descending | Select-Object -First 30 | ForEach-Object { "  $($_.Count) $($_.Name)" }; exit 0
 }
