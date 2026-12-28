@@ -9,7 +9,7 @@ permissions: { contents: read }
 jobs:
   use:
     if: "!contains(github.event.head_commit.message, '[why]') && !contains(github.event.head_commit.message, '[proof]') && !contains(github.event.head_commit.message, '[reach]') && !contains(github.event.head_commit.message, '[guard]') && !contains(github.event.head_commit.message, '[sends]')"
-    strategy: { fail-fast: false, matrix: { on: [ windows-2025 ], part: [ window, refuse, use, terminal, hands, upgrade, signin ], include: [ { on: windows-11-arm, part: refuse }, { on: windows-11-arm, part: use }, { on: windows-11-arm, part: terminal }, { on: windows-11-arm, part: hands }, { on: windows-11-arm, part: signin } ] } }
+    strategy: { fail-fast: false, matrix: { on: [ windows-2025 ], part: [ window, refuse, use, terminal, hands, drive, upgrade, signin ], include: [ { on: windows-11-arm, part: refuse }, { on: windows-11-arm, part: drive }, { on: windows-11-arm, part: use }, { on: windows-11-arm, part: terminal }, { on: windows-11-arm, part: hands }, { on: windows-11-arm, part: signin } ] } }
     runs-on: ${{ matrix.on }}
     timeout-minutes: 25
     defaults: { run: { shell: powershell } }
@@ -20,6 +20,8 @@ jobs:
           cmd /c "claude-guard\windows\build.cmd C:\out"; if ($LASTEXITCODE) { exit 1 }
           & 'C:\out\Claude Guard.exe' --test | Out-Host; exit $LASTEXITCODE
       - name: 'Try it, ${{ matrix.part }}'
+        # "[only drive]" in the message of a commit: just that part
+        if: "!contains(github.event.head_commit.message, '[only ') || contains(github.event.head_commit.message, format('[only {0}]', matrix.part))"
         run: |
           if (Get-Command Set-DisplayResolution -ErrorAction SilentlyContinue) { Set-DisplayResolution -Width 1920 -Height 1080 -Force }
           .\claude-guard\windows\test.ps1 -Exe 'C:\out\Claude Guard.exe' -Out "$env:RUNNER_TEMP\out" -Part ${{ matrix.part }}
