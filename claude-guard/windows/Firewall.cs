@@ -8,7 +8,7 @@ using System.Security.Principal;
 
 static class Firewall {
     static readonly Guid Ours = new Guid("6f2c8b0e-5d0b-4f0a-9d7e-2b1a7c61c0de"), Layer = new Guid("6f2c8b0e-5d0b-4f0a-9d7e-2b1a7c61c0df");
-    static readonly Guid User = new Guid("af043a0a-b34d-4f86-979c-c90371af6e66"), Flags = new Guid("632ce23b-5167-435c-86d7-e903684aa80c"), Compartment = new Guid("35a791ab-4ac8-4ff2-a6bb-da6cfac71806");
+    static readonly Guid User = new Guid("af043a0a-b34d-4f86-979c-c90371af6e66"), Flags = new Guid("632ce23b-5167-435c-86d7-e903684aa80c"), Compartment = new Guid("35a791ab-04ac-4ff2-a6bb-da6cfac71806");
     static readonly Guid[] Places = {      // connecting, being called and using a port at all; each for IPv4 and IPv6
         new Guid("c38d57d1-05a7-4c33-904f-7fbceee60e82"), new Guid("4a72393b-319f-44bc-84c3-ba54dcb3b6b4"), new Guid("e1cd9fe7-f4b5-4273-96c0-592e487b8650"), new Guid("a3b42c97-9f04-4672-b87e-cee9c483257f"), new Guid("1247d66d-0b60-4a15-8d44-7155d0f53a0c"), new Guid("55a650e1-5f0a-4eca-a653-88f53b26aa8c") };
     /// network 0: only refuse, whatever network it is in, except inside this PC

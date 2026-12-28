@@ -6,6 +6,9 @@ New-Item -ItemType Directory -Force C:\cg | Out-Null; $src = Split-Path $here; $
 icacls C:\cg /grant '*S-1-5-32-545:(OI)(CI)RX' /q | Out-Null
 [Environment]::OSVersion.Version.ToString(); (Get-CimInstance Win32_OperatingSystem).Caption; "session $((Get-Process -Id $PID).SessionId), $env:PROCESSOR_ARCHITECTURE"
 
+# the numbers in Firewall.cs, against Windows' own list of them
+$h = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Include\*\um\fwpmu.h' -ErrorAction SilentlyContinue | Select-Object -Last 1; if ($h) { $ids = [regex]::Matches((Get-Content $src\Firewall.cs -Raw), 'new Guid\("([0-9a-f-]{36})"') | ForEach-Object { $_.Groups[1].Value }; $text = (Get-Content $h.FullName -Raw) -replace '\s', ''; foreach ($i in $ids) { $m = [regex]::Match($text, "//$i`DEFINE_GUID\((\w+)"); "  $i $($m.Groups[1].Value)" } }
+
 # an address and a route that look like a home's: made up, for documents only
 $route = Get-NetRoute -DestinationPrefix 0.0.0.0/0 | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1; $card = $route.InterfaceAlias; $adapter = Get-NetAdapter -Name $card
 Enable-NetAdapterBinding -Name $card -ComponentID ms_tcpip6 -ErrorAction SilentlyContinue

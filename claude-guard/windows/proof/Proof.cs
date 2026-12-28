@@ -24,6 +24,7 @@ static class Proof {
         Console.OutputEncoding = new UTF8Encoding(false); string what = a[0];
         if (what == "try") return Try(a[1], int.Parse(a[2]), a[3]); if (what == "helpers") { Console.WriteLine(Ways.Helpers()); return 0; }
         // everything else needs the rights of Windows itself: start again with them, in the same session
+        if (what == "box") { Environment.SetEnvironmentVariable("CG_HOME", Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)); try { return Do(a); } catch (Exception e) { Console.WriteLine("BROKEN " + e); return 1; } }
         if (!WindowsIdentity.GetCurrent().IsSystem) {
             var v = Environment.GetEnvironmentVariables().Cast<System.Collections.DictionaryEntry>().ToDictionary(e => (string)e.Key, e => (string)e.Value); v["CG_HOME"] = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile); v["CG_USER"] = WindowsIdentity.GetCurrent().User.Value;
             using (var sys = Win.System_()) using (var p = Win.With(sys, "\"" + Me + "\" " + string.Join(" ", a.Select(x => "\"" + x.Replace("\"", "\\\"") + "\"")), @"C:\cg", v)) { bool well = p.Wait(900000); Console.WriteLine(File_(@"C:\cg\out.txt")); return well ? p.Code : 3; }
@@ -58,10 +59,10 @@ static class Proof {
         int vpn = 7890, session = Process.GetCurrentProcess().SessionId; var w = new Where { Jobs = new SafeHandle[] { Win.Job() }, Port = vpn }; SafeFileHandle t;
         if (option == "none" || option == "box") {
             // you: from a program of yours that is running here
-            var mine = Process.GetProcesses().Where(p => p.SessionId == session).Select(p => { IntPtr h = Win.OpenProcess(0x1000, false, p.Id); SafeFileHandle x = null; if (h != IntPtr.Zero) { Win.OpenProcessToken(h, 0xE, out x); Win.CloseHandle(h); } return x; }).First(x => { if (x == null || x.IsInvalid) return false; using (var who = new WindowsIdentity(x.DangerousGetHandle())) return who.User.Value == Environment.GetEnvironmentVariable("CG_USER"); });
+            SafeFileHandle mine; if (option == "box") Win.Check(Win.OpenProcessToken(Win.GetCurrentProcess(), 0x8F, out mine), "your token"); else mine = Process.GetProcesses().Where(p => p.SessionId == session).Select(p => { IntPtr h = Win.OpenProcess(0x1000, false, p.Id); SafeFileHandle x = null; if (h != IntPtr.Zero) { Win.OpenProcessToken(h, 0xE, out x); Win.CloseHandle(h); } return x; }).First(x => { if (x == null || x.IsInvalid) return false; using (var who = new WindowsIdentity(x.DangerousGetHandle())) return who.User.Value == Environment.GetEnvironmentVariable("CG_USER"); });
             Win.Check(Win.DuplicateTokenEx(mine, 0x2000000, IntPtr.Zero, 2, 1, out t), "your token"); w.Token = option == "none" ? t : Win.Less(t, "S-1-5-32-544", "S-1-5-114"); w.Variables = Account.Variables(t);
             if (option == "box") {
-                IntPtr sid; Impersonate(t, () => { IntPtr s; int rc = CreateAppContainerProfile(Name, Name, Name, null, 0, out s); if (rc != 0 && rc != unchecked((int)0x800700B7)) throw new Win32Exception(rc); }); int d = DeriveAppContainerSidFromAppContainerName(Name, out sid); if (d != 0) throw new Win32Exception(d); w.Box = new SecurityIdentifier(sid);
+                IntPtr sid; { IntPtr s; int rc = CreateAppContainerProfile(Name, Name, Name, null, 0, out s); if (rc != 0 && rc != unchecked((int)0x800700B7)) throw new Win32Exception(rc); } int d = DeriveAppContainerSidFromAppContainerName(Name, out sid); if (d != 0) throw new Win32Exception(d); w.Box = new SecurityIdentifier(sid);
                 Console.WriteLine(Ways.Run(Path.Combine(Environment.SystemDirectory, "CheckNetIsolation.exe"), "LoopbackExempt -a -p=" + w.Box.Value).Trim()); w.Data = Path.Combine(w.Variables["LOCALAPPDATA"], "Packages", Name.ToLowerInvariant(), "AC", "data");
                 var acl = Directory.GetAccessControl(@"C:\cg"); acl.AddAccessRule(new FileSystemAccessRule(w.Box, FileSystemRights.ReadAndExecute, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow)); Directory.SetAccessControl(@"C:\cg", acl);
             }
@@ -81,7 +82,6 @@ static class Proof {
         if (part == "out") { Console.WriteLine("@@ through the passage"); string p = Environment.GetEnvironmentVariable("CG_PORT"); }
         Environment.Exit(0); return 0;
     }
-    static void Impersonate(SafeHandle t, Action what) { using (WindowsIdentity.Impersonate(t.DangerousGetHandle())) what(); }
 
     // ---------- looking at a window ----------
     delegate bool Each(IntPtr w, IntPtr x);
