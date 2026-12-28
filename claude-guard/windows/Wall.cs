@@ -55,9 +55,9 @@ class Wall : IDisposable {
         try { entered = Account.Enter(Name, password); } catch (System.ComponentModel.Win32Exception) { password = Account.Password(); Account.Make(Name, About, password, true); Kept.Secret("account", password); entered = Account.Enter(Name, password); }
         Sid = Account.Sid(Name); try {
             hive = Account.Load(entered, Name); Variables = Account.Variables(entered); Home = Variables["USERPROFILE"]; Win.Session(entered, session);
-            // it may pass through folders that are closed to it, or programs do not find out where a file really is; what lies in closed folders is closed itself. Less trust
-            // than your programs have counts for windows and keys, and not for files, or Claude could change none of yours
-            token = Win.Fewer(entered, Doors.Groups); Win.Trust(token, Trust); Win.Policy(token, 0); if (Kept.Text("marked") != Sid.Value) { Gently(Home); Win.Mark(Home, false, Trust); Win.Mark(@"USERS\" + Sid.Value, true, Trust); Win.Mark(@"USERS\" + Sid.Value + "_Classes", true, Trust); Kept.Text("marked", Sid.Value); }
+            // it may not pass through what is closed to it: otherwise Windows opens network folders for it, past the VPN. Less trust than your programs have counts for windows
+            // and keys, and not for files, or Claude could change none of yours
+            token = Win.Less(entered, Doors.Groups); Win.Trust(token, Trust); Win.Policy(token, 0); if (Kept.Text("marked") != Sid.Value) { Gently(Home); Win.Mark(Home, false, Trust); Win.Mark(@"USERS\" + Sid.Value, true, Trust); Win.Mark(@"USERS\" + Sid.Value + "_Classes", true, Trust); Kept.Text("marked", Sid.Value); }
             There(session, Sid, "on"); Desktop.Names(session, Sid, true);
             network = Old(); if (network == 0) { network = Network.Make("Claude Guard"); Kept.Text("network", network + "@" + Boot); } passage = new Passage(network, Door, vpn, open, allowed); Firewall.Shut(Sid, network, s => Said.AppendLine(s));
             doors = new Doors(Sid) { Loop = Network.Cards(network), Localhost = Options.Localhost }; doors.Was = Kept.Bytes("programs"); Said.Append(doors.Shut(true)); Kept.Text("programs", doors.Was == null ? null : Convert.ToBase64String(doors.Was)); Settings();

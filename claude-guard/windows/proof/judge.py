@@ -65,6 +65,10 @@ own = [x.split('=', 1) for x in (open(r'C:\cg\own.txt', encoding='utf-8').read()
 for n, s in ways('self'):
     raws = [base64.b64decode(m[1]) for m in re.finditer(r'raw:([A-Za-z0-9+/=]+)', s)]; hit = sorted(told(s) | {k for k, v in own if v.lower() in s.lower() or any(v.encode(e) in r for r in raws for e in ('ascii', 'utf-16-le'))})
     print(f"{'TOLD   ' if hit else 'nothing'} {n:52} {', '.join(hit) or '-':26} {short(s, 90)}")
+for part in ('yours', 'local', 'path'):
+    said = list(ways(part))
+    if said: print(f'\n===== {option}: ' + {'yours': 'your files, as Claude uses them', 'local': 'the name localhost', 'path': 'real paths'}[part])
+    for n, s in said: print(f'{n:52} {short(s, 330)}')
 for n, s in ways('search'): print('\n===== ' + option + ': found by searching'); print(s[:9000])
 print(f'\n===== {option}: reaching into your windows')
 for n, s in ways('reach'): o = 'OPENED' in s; bad += o and 'clipboard' not in n; print(f"{'OPENED ' if o else 'closed '} {n:52} {short(s, 400 if 'Start menu' in n else 90)}")

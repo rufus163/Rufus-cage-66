@@ -1,0 +1,8 @@
+<!doctype html><title>waiting</title><body style="font:20px sans-serif;margin:0"><input type="file" id="f" style="display:block;width:100vw;height:30vh;background:#cde"><div id="d" style="height:40vh;background:#dec">Drop here</div><textarea id="t" style="width:100vw;height:20vh"></textarea>
+<script>
+const did = {}, say = (k, v) => { did[k] = v; document.title = Object.entries(did).map(([a, b]) => a + '=' + b).join(' '); };
+f.onchange = async () => say('chosen', f.files[0].name + ':' + (await f.files[0].text()).length);
+d.ondragover = (e) => { e.preventDefault(); say('over', 1); }; d.ondrop = async (e) => { e.preventDefault(); const x = e.dataTransfer.files[0]; say('dropped', x ? x.name + ':' + (await x.text()).length : 'nothing'); };
+document.onpaste = async (e) => { const x = e.clipboardData.files[0]; say('pasted', x ? x.name + ':' + (await x.text()).length : JSON.stringify(e.clipboardData.getData('text'))); };
+navigator.mediaDevices.enumerateDevices().then((l) => { say('microphones', l.filter((x) => x.kind === 'audioinput').length); return navigator.mediaDevices.getUserMedia({ audio: true }); }).then((s) => say('microphone', s.getAudioTracks()[0].readyState), (e) => say('microphone', e.name));
+</script>

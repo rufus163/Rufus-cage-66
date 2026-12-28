@@ -18,9 +18,9 @@ jobs:
         run: .\claude-guard\windows\proof\proof.ps1 -Option ${{ matrix.option }}
   guard:
     if: "contains(github.event.head_commit.message, '[guard]')"
-    strategy: { fail-fast: false, matrix: { on: [ windows-2025, windows-11-arm ], option: [ none, guard ], parts: [ read reach, private out, works self, search yours local ] } }
+    strategy: { fail-fast: false, matrix: { on: [ windows-2025, windows-11-arm ], option: [ none, guard ], parts: [ read reach, private out, works self, search yours local path ] } }
     runs-on: ${{ matrix.on }}
-    timeout-minutes: 14
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - shell: powershell
