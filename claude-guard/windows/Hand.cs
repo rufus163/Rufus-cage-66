@@ -1,5 +1,5 @@
-// A small helper that runs with your own rights while Claude is open, for what Windows does not do between two accounts: it opens a folder in your Explorer when
-// Claude asks for that, hands over files that you drag onto Claude's window, and shows a notification when Claude wants to tell you something. It has no way to the internet for Claude, and starts nothing but Explorer with a folder.
+// A small helper that runs with your own rights while Claude is open, for what Windows does not do between two accounts: it opens a folder in your Explorer, and a document or
+// picture in your own program, when Claude asks for that, hands over files that you drag onto Claude's window, and shows a notification when Claude wants to tell you something. It has no way to the internet for Claude, and opens nothing that is or could contain a program.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -16,7 +16,7 @@ using Microsoft.Win32.SafeHandles;
 static class Hand {
     static string Pipe(int session) { return @"\\.\pipe\Claude Guard hand " + session; } static int Here { get { using (var p = Process.GetCurrentProcess()) return p.SessionId; } }
     // ---------- behind the wall ----------
-    /// `what`: "folder" with the path of one, or of a file that is to be marked in its folder. Or "notice", which the service asks for: its session is not yours, so it names yours
+    /// `what`: "open" with the path of a folder or file, or "folder" with the path of a folder, or of a file that is to be marked in its folder. Or "notice", which the service asks for: its session is not yours, so it names yours
     public static int Ask(string what, string about, int session = -1) {
         // only the right to write into it: the usual one for writing also asks to make such pipes, which Claude may not
         for (int i = 0; i < 20; i++) { using (var h = CreateFile(Pipe(session < 0 ? Here : session), 0x100082, 0, IntPtr.Zero, 3, 0, IntPtr.Zero)) if (!h.IsInvalid) { var b = Encoding.UTF8.GetBytes(what + "\t" + about.Trim().Trim('"') + "\n"); int n; return WriteFile(h, b, b.Length, out n, IntPtr.Zero) ? 0 : 1; } Thread.Sleep(100); } return 2;
@@ -31,7 +31,7 @@ static class Hand {
         IntPtr sd; int size; var sa = new Attributes(); Check(ConvertStringSecurityDescriptorToSecurityDescriptor("D:P(A;;0x12019b;;;" + sid + ")(A;;GA;;;OW)(A;;GA;;;SY)S:(ML;;NW;;;LW)", 1, out sd, out size)); sa.length = Marshal.SizeOf(typeof(Attributes)); sa.sd = sd;
         try { using (var p = CreateNamedPipe(Pipe(Here), 0x00000001, 0x8, 4, 4096, 4096, 0, ref sa)) {      // only towards here, and not from other PCs
             Check(!p.IsInvalid); if (!ConnectNamedPipe(p, IntPtr.Zero) && Marshal.GetLastWin32Error() != 535) return; var all = new MemoryStream(); var b = new byte[4096]; int n; while (all.Length < 70000 && ReadFile(p, b, b.Length, out n, IntPtr.Zero) && n > 0) all.Write(b, 0, n);
-            var q = Encoding.UTF8.GetString(all.ToArray()).TrimEnd('\n').Split('\t'); if (q[0] == "notice") { var t = teller; if (t != null) t.Tell(); } if (q.Length == 2 && q[0] == "folder") { string line = Explorer(q[1], Directory.Exists, File.Exists, Final); Note(line == null ? "a folder that is not opened" : "a folder is opened"); if (line != null) Process.Start(new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), line) { UseShellExecute = false }).Dispose(); }
+            var q = Encoding.UTF8.GetString(all.ToArray()).TrimEnd('\n').Split('\t'); if (q[0] == "notice") { var t = teller; if (t != null) t.Tell(); } if (q.Length == 2 && q[0] == "open" && Harmless(q[1], File.Exists, Final)) { Note("a file is opened"); Process.Start(new ProcessStartInfo(q[1]) { UseShellExecute = true, Verb = "open" }); } else if (q.Length == 2 && (q[0] == "folder" || q[0] == "open")) { string line = Explorer(q[1], Directory.Exists, File.Exists, Final); Note(line == null ? "a folder that is not opened" : "a folder is opened"); if (line != null) Process.Start(new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), line) { UseShellExecute = false }).Dispose(); }
         } } finally { LocalFree(sd); }
     }
     /// What Explorer is told, or null: only folders on this PC's own drives. A folder that leads to a network would be reached past the VPN. A file is never opened, only marked
@@ -39,6 +39,10 @@ static class Hand {
         if (path == null || path.Length > 1000 || !Regex.IsMatch(path, @"^[A-Za-z]:\\[^""<>|*?/:\x00-\x1f]*$")) return null; bool f = folder(path); if (!f && !file(path)) return null; string at = final(path); if (at == null || !Regex.IsMatch(at, @"^(\\\\\?\\)?[A-Za-z]:\\")) return null;
         return f ? (path.EndsWith("\\") ? path.Length == 3 ? path : "\"" + path.TrimEnd('\\') + "\"" : "\"" + path + "\"") : "/select,\"" + path + "\"";
     }
+    /// Kinds of files that open in your own program, as they are only looked at or listened to. No web pages, no scripts, nothing with macros: those stay behind the wall
+    public static readonly string[] Kinds = ".png .jpg .jpeg .gif .webp .bmp .tif .tiff .heic .txt .md .log .csv .tsv .json .pdf .docx .xlsx .pptx .odt .ods .odp .mp3 .wav .m4a .ogg .flac .mp4 .mov .webm .mkv .zip".Split(' ');
+    /// Also what a link or another name leads to in the end has to be of such a kind, and on a drive of this PC
+    public static bool Harmless(string path, Func<string, bool> file, Func<string, string> final) { return Explorer(path, x => false, file, final) != null && new[] { path, final(path) }.All(p => Kinds.Contains(Path.GetExtension(p.Replace('\\', '/')), StringComparer.OrdinalIgnoreCase)); }
     static string Final(string path) { using (var h = CreateFile(path, 0, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero)) { if (h.IsInvalid) return null; var s = new StringBuilder(2000); return GetFinalPathNameByHandle(h, s, 2000, 0) > 0 ? s.ToString() : null; } }
     /// A line for what the service writes down, without names of files
     static void Note(string what) { ThreadPool.QueueUserWorkItem(x => Talk.Say(new Dictionary<string, string> { { "do", "note" }, { "what", what } }, 1000)); }

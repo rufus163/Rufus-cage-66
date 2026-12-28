@@ -24,6 +24,7 @@ app.whenReady().then(async () => {
   const n = new Notification({ title: 'A test of notifications', body: 'From an app like Claude' }); keep.push(n); n.on('show', () => { did.notified = 'shown'; put(); }); n.on('failed', (e, why) => { did.notified = 'failed: ' + why; put(); }); n.show(); await wait(3000);
   const folder = path.normalize(process.env.FEATURES_FOLDER); put(); for (let i = 0; i < 600 && !fs.existsSync(out + '.go'); i++) await wait(500);
   await one('open a folder', () => shell.openPath(folder).then((e) => e || 'opened')); await wait(12000);
-  await one('show a file in its folder', () => { shell.showItemInFolder(path.join(folder, 'letter.txt')); return 'asked'; }); await wait(7000); did.done = true; put();
+  await one('show a file in its folder', () => { shell.showItemInFolder(path.join(folder, 'letter.txt')); return 'asked'; }); await wait(7000);
+  await one('open a text', () => shell.openPath(path.join(folder, 'letter.txt')).then((e) => e || 'opened')); await one('open a picture', () => shell.openPath(path.join(folder, 'drawing.png')).then((e) => e || 'opened')); await wait(6000); did.done = true; put();
   await wait(+(process.env.FEATURES_WAIT || 60) * 1000); app.exit(0);
 }).catch((e) => { did.error = '' + e; put(); app.exit(1); });

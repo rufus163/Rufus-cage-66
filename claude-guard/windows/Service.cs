@@ -202,7 +202,7 @@ class Service : ServiceBase {
             if (wall == null || Claude.Exe == null || state.Busy) return; if (shut != null) { state.Good = false; state.Problem = "Claude was not started: " + Gate.Text(gate.State) + "."; return; } if (Others().Count > 0) { state.Good = false; state.Problem = "Claude was not started: another Claude without protection is open."; return; }
             bool app = what == "claude"; try {
                 wall.Again(); wall.Ready(Options.Screen); string line, folder; if (app) { string exe = Claude.Exe; wall.Links(exe); if (!Runs("claude")) wall.Extensions(home); line = "\"" + exe + "\" " + Wall.Flags + (Options.Region ? "" : Shown.Speak(userSid)); folder = Path.GetDirectoryName(exe); } else { folder = Kept.Text("terminal") ?? home; if (!Directory.Exists(folder)) folder = home; line = Wall.Terminal; }
-                SafeFileHandle j; using (wall.Start(line, folder, null, true, out j)) { runs.Add(new Run { Job = j, Kind = what }); state.Running = true; state.Problem = ""; Say(what + " started"); }
+                SafeFileHandle j; using (wall.Start(line, folder, null, true, out j, app ? wall.Tells() : null)) { runs.Add(new Run { Job = j, Kind = what }); state.Running = true; state.Problem = ""; Say(what + " started"); }
                 if (app && !Runs("links")) try { SafeFileHandle k; using (wall.Start("\"" + Program.Exe + "\" --links", Program.Folder, null, false, out k)) runs.Add(new Run { Job = k, Kind = "links" }); } catch (Exception e) { Say("links: " + e.Message); }
                 if (!Runs("hand")) try { SafeFileHandle you; if (WTSQueryUserToken(session, out you)) using (you) { var k = Win.Job(); runs.Add(new Run { Job = k, Kind = "hand" }); using (Win.Start(you, "\"" + Program.Exe + "\" --hand " + wall.Sid.Value, Program.Folder, Account.Variables(you), new SafeHandle[] { k })) { } } } catch (Exception e) { Say("the helper for folders and dragging: " + e.Message); }
                 if (owners == null) owners = new Owners(new[] { home }.Concat(Wall.Drives(true).Where(d => !home.StartsWith(d, StringComparison.OrdinalIgnoreCase)).Select(d => d + "\\")), wall.Sid, new SecurityIdentifier(userSid));
@@ -218,9 +218,9 @@ class Service : ServiceBase {
         // an address that was not seen before could be a new one of your own provider's: yours are found out anew
         if (now == Why.New || now == Why.Real) Task.Run(() => { try { Show(); if (now == Why.New) { Known(); gate.Look(); } } catch (Exception e) { Say("window: " + e.Message); } });
     }
-    /// The Claude app wants to tell you something, and Windows does not do that for it: the helper does
+    /// The Claude app wants to tell you something, or to show you a file in its folder, and Windows does not do that for it: the helper does
     void Ring() {
-        Bell b = null; while (!over) { Thread.Sleep(b == null ? 2000 : 1000); try { Wall w = wall; if (w == null || !state.Running) { b = null; continue; } if (b == null) b = new Bell(w.Home); else if (!frozen && b.Look() > 0) Hand.Ask("notice", "", session); } catch (Exception e) { Say("notifications: " + e.Message); Thread.Sleep(10000); } }
+        Bell b = null; while (!over) { Thread.Sleep(b == null ? 2000 : 500); try { Wall w = wall; if (w == null || !state.Running) { b = null; continue; } if (b == null) b = new Bell(w.Home); else if (!frozen) { List<string> files; if (b.Look(out files) > 0) Hand.Ask("notice", "", session); foreach (string f in files) Hand.Ask("folder", f, session); } } catch (Exception e) { Say("notifications: " + e.Message); Thread.Sleep(10000); } }
     }
     /// Brings up the window, as you, to say why Claude is paused
     void Show() { SafeFileHandle t; if (!WTSQueryUserToken(session, out t)) return; using (t) using (Win.Start(t, "\"" + Program.Exe + "\"", Program.Folder, Account.Variables(t), new SafeHandle[0], null, null, true)) { } }

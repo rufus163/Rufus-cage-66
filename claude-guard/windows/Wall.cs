@@ -107,6 +107,8 @@ class Wall : IDisposable {
         using (var k = Registry.Users.CreateSubKey(Sid.Value + @"\Software\Microsoft\Windows\CurrentVersion\Internet Settings")) { k.SetValue("ProxyEnable", 1); k.SetValue("ProxyServer", "127.0.0.1:" + Door); k.SetValue("ProxyOverride", "localhost;127.0.0.1;[::1]"); k.DeleteValue("AutoConfigURL", false); k.SetValue("AutoDetect", 0); }
         // a folder that Claude opens comes up in your own Explorer (see Hand.cs), as the Explorer of another account shows nothing
         foreach (string kind in new[] { "Directory", "Drive" }) using (var k = Registry.Users.CreateSubKey(Sid.Value + @"_Classes\" + kind + @"\shell")) { k.SetValue("", "open"); using (var c = k.CreateSubKey(@"open\command")) { c.SetValue("", "\"" + Program.Exe + "\" --open \"%1\""); c.SetValue("DelegateExecute", ""); } }
+        // and a document or picture in your own program. Its name and icon in the dialogs stay as they are
+        foreach (string kind in Hand.Kinds) { string was = Words(kind, ""), ours = "ClaudeGuard" + kind; using (var k = Registry.Users.CreateSubKey(Sid.Value + @"_Classes\" + ours)) { k.SetValue("", (was == null ? null : Words(was, "")) ?? kind.Substring(1).ToUpperInvariant() + " file"); string icon = was == null ? null : Words(was + @"\DefaultIcon", ""); if (icon != null) using (var i = k.CreateSubKey("DefaultIcon")) i.SetValue("", icon, RegistryValueKind.ExpandString); using (var c = k.CreateSubKey(@"shell\open\command")) c.SetValue("", "\"" + Program.Exe + "\" --open \"%1\""); } using (var k = Registry.Users.CreateSubKey(Sid.Value + @"_Classes\" + kind)) k.SetValue("", ours); }
         using (var k = Registry.Users.CreateSubKey(Sid.Value + @"\Software\Policies\Microsoft\Edge")) { k.SetValue("HideFirstRunExperience", 1); k.SetValue("StartupBoostEnabled", 0); k.SetValue("BackgroundModeEnabled", 0); k.SetValue("WebRtcLocalhostIpHandling", "disable_non_proxied_udp"); }
         Microphone(Options.Microphone);
         // the terminal: a letter that has the signs Claude Code uses, drawn in a way that borrows missing ones from other letters
@@ -128,6 +130,9 @@ class Wall : IDisposable {
     } }
     public const string Flags = "--proxy-server=http://127.0.0.1:7171 --force-webrtc-ip-handling-policy=disable_non_proxied_udp";
 
+    static string Words(string key, string name) { using (var k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Classes\" + key)) { var s = k == null ? null : k.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string; return string.IsNullOrEmpty(s) ? null : s; } }
+    /// The app is to write down what Windows refuses it, such as showing a file in its folder: see Bell.cs. It begins this file anew at each start
+    public Dictionary<string, string> Tells() { return new Dictionary<string, string> { { "ELECTRON_ENABLE_LOGGING", "file" }, { "ELECTRON_LOG_FILE", Bell.Engine(Home) } }; }
     /// The extensions of your own Claude app, each once. Only while the app in here is closed
     public void Extensions(string yours) { if (Options.Keys) Kept.List("extensions", Habits.Extensions(entered, yours, Home, Kept.List("extensions"))); }
 
