@@ -79,11 +79,12 @@ static class Hands {
     [DllImport("gdi32.dll")] static extern bool BitBlt(IntPtr to, int x, int y, int w, int h, IntPtr from, int fx, int fy, int how);
     /// Opens a website the way programs do it: in the browser of whoever they run as
     public static int Link() {
-        Func<ProcessStartInfo, string> start = i => { try { using (var p = Process.Start(i)) return "started " + (p == null ? "by somebody else" : p.ProcessName); } catch (Exception e) { return e.Message + " " + (e is System.ComponentModel.Win32Exception ? "" + ((System.ComponentModel.Win32Exception)e).NativeErrorCode : ""); } };
-        Console.WriteLine("https: " + start(new ProcessStartInfo("https://example.org/") { UseShellExecute = true })); Console.WriteLine("mailto: " + start(new ProcessStartInfo("mailto:a@example.org") { UseShellExecute = true }));
-        string f = Path.Combine(Environment.GetEnvironmentVariable("USERPROFILE"), "page"); foreach (string e in new[] { ".html", ".txt" }) { File.WriteAllText(f + e, "x"); Console.WriteLine(e + ": " + start(new ProcessStartInfo(f + e) { UseShellExecute = true })); }
-        Thread.Sleep(2000); Console.WriteLine("Edge: " + Process.GetProcessesByName("msedge").Length + ", asks what to open it with: " + Process.GetProcessesByName("OpenWith").Length); Thread.Sleep(60000); return 0;
+        Func<string, string, string> start = (f, args) => { try { using (var p = Process.Start(new ProcessStartInfo(f, args) { UseShellExecute = true })) return "started " + (p == null ? "by somebody else" : p.ProcessName); } catch (Exception e) { return e.Message + " " + (e is System.ComponentModel.Win32Exception ? "" + ((System.ComponentModel.Win32Exception)e).NativeErrorCode : ""); } };
+        Func<int, string> ask = what => { var b = new StringBuilder(500); int n = 500; int rc = AssocQueryString(0x1000, what, "https", what == 20 ? null : "open", b, ref n); return rc == 0 ? "" + b : rc.ToString("X"); }; Console.WriteLine("kind: " + ask(20) + ", command: " + ask(1) + ", taken over by: " + ask(18));
+        using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https")) if (k != null) foreach (string n in k.GetSubKeyNames()) using (var c = k.OpenSubKey(n)) Console.WriteLine("chosen, " + n + ": " + string.Join(", ", c.GetValueNames().Select(v => v + "=" + c.GetValue(v))) + " " + string.Join(" ", c.GetSubKeyNames()));
+        Console.WriteLine("https: " + start("https://example.org/", "")); Thread.Sleep(3000); Console.WriteLine("Edge: " + Process.GetProcessesByName("msedge").Length + ", asks what to open it with: " + Process.GetProcessesByName("OpenWith").Length); Thread.Sleep(60000); return 0;
     }
+    [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)] static extern int AssocQueryString(int flags, int what, string kind, string more, StringBuilder b, ref int size);
     static IntPtr Yours() { IntPtr w = FindWindow(null, Aim.Title); if (w == IntPtr.Zero) throw new Exception("your window was not found"); return w; }
     /// Opens the Start menu, if it is not open: the way windows can ask for it, then with the Windows key
     static void Open() {
