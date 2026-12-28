@@ -4,8 +4,8 @@ const out = path.join(process.env.USERPROFILE, 'engine.log'), say = (s) => fs.ap
 app.whenReady().then(async () => {
   session.defaultSession.setPermissionRequestHandler((w, p, answer) => answer(true)); session.defaultSession.setPermissionCheckHandler(() => true);
   const w = new BrowserWindow({ width: 900, height: 700 }); await w.loadFile(path.join(__dirname, '..', 'hands.html'));
-  // "page": only the page, again and again, for a test that changes something meanwhile
-  if (process.argv.includes('page')) for (let n = 0; n < 60; n++) { w.reload(); await wait(5000); say('page: ' + w.getTitle()); }
+  // "page": only the page, again and again until it is closed, for a test that changes something meanwhile. Never a dialog, which would take the keys from the test
+  if (process.argv.includes('page')) { for (let n = 0; n < 600; n++) { w.reload(); await wait(5000); say('page: ' + w.getTitle()); } app.exit(0); return; }
   // "pick": the dialog for a file, as pages in the Claude app show it for attaching one. The test closes it
   if (process.argv.includes('pick')) {
     for (const n of [1, 2, 3]) { say('pick ' + n + ' ' + Date.now()); await w.webContents.executeJavaScript('new Promise((r) => { f.addEventListener("cancel", () => r(), { once: true }); f.click(); })', true); await wait(1500); }
