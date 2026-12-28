@@ -538,7 +538,7 @@ watch_vpn() {  # watch_vpn PIDFILE: freezes the app when your VPN is gone, and w
   }
   while sleep 1 & wait $!; kill -0 "$pid" 2>/dev/null; do
     if [ "$WHAT" = claude ] && [ -e "$CONF/stop" ]; then      # from Claude Guard: end it, also when it is frozen
-      rm -f "$CONF/stop"; say stopping ''; all="$(tree "$pid")"; kill -CONT $all 2>/dev/null; kill -TERM "$pid" 2>/dev/null
+      rm -f "$CONF/stop"; say stopping ''; all="$(tree "$pid")"; echo $all > "$1.all"; kill -CONT $all 2>/dev/null; kill -TERM "$pid" 2>/dev/null
       for i in $(seq 30); do kill -0 "$pid" 2>/dev/null || break; sleep 0.2; done; kill -KILL $all 2>/dev/null; continue; fi
     if [ "$WHAT" = claude ]; then      # a second one, started without the wall
       p="$(pgrep -f "^$APP/Contents/MacOS/" | grep -vxF "$(tree "$pid")")"; [ -z "$p" ] || { kill $p 2>/dev/null; tell "Claude was also started without the wall. That one was closed" & }; fi
@@ -557,8 +557,8 @@ watch_vpn() {  # watch_vpn PIDFILE: freezes the app when your VPN is gone, and w
         mine "$IP" || ! kept freeze || q=new ;;
       *) misses=$((misses + 1)); ! kept freeze || [ $misses -lt 2 ] || t="Your VPN does not answer" ;;
     esac
-    if [ -n "$t" ]; then hold "$t"
-    elif [ "$q" = new ]; then hold "$SITE now sees $IP ($LAND). If that is your VPN too, run in Terminal: bash onlyvpn.sh vpn" new
+    if [ "$q" = new ]; then hold "$SITE now sees $IP ($LAND). If that is your VPN too, run in Terminal: bash onlyvpn.sh vpn" new
+    elif [ -n "$t" ]; then hold "$t"
     elif [ $misses -gt 0 ] && kept freeze; then :      # asked once more before anything happens
     else next=$((SECONDS + EVERY)); known="$(listening)"
       if [ $paused = 1 ]; then kill -CONT $GATEPID $(tree "$pid") 2>/dev/null; paused=0; why=''; tell "All is well again" & fi; say running ''; fi
@@ -570,7 +570,9 @@ start() {  # start COMMAND...
   watch_vpn "$pidfile" </dev/null >/dev/null 2>&1 & w=$!; [ "$WHAT" != claude ] || echo $w > "$CONF/watch"
   trap : INT HUP TERM                            # these are for the app; the watch goes on until it has ended
   walled /bin/sh -c 'echo $$ >&9; exec 9>&-; exec "$@"' - "$@" 9>"$pidfile" 8>&-; rc=$?
-  kill $w 2>/dev/null; wait $w 2>/dev/null; rm -f "$pidfile"; [ "$WHAT" != claude ] || rm -f "$CONF/watch" "$CONF/state"; return $rc
+  # Ended from Claude Guard: what Claude has started ends with it
+  [ ! -s "$pidfile.all" ] || { sleep 1; kill -KILL $(cat "$pidfile.all") 2>/dev/null; }
+  kill $w 2>/dev/null; wait $w 2>/dev/null; rm -f "$pidfile" "$pidfile.all"; [ "$WHAT" != claude ] || rm -f "$CONF/watch" "$CONF/state"; return $rc
 }
 
 find_app() {  # find_app NAME...: sets APP and BIN, and FLAGS for how it is told about the proxy
