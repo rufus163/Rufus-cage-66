@@ -23,7 +23,7 @@ class Doors {
 
     /// Everything, once. Returns what it did
     public string Shut(bool on) {
-        said.Clear(); if ((Part & 1) != 0) foreach (string k in Settings) { if (Only != null && k != Only) continue; bool below = k.EndsWith("*"); int n = Key(k.TrimEnd('*', '\\'), on, below, k.EndsWith("**")); Say((on ? "closed " : "opened ") + k + ": " + n); }
+        said.Clear(); if ((Part & 1) != 0) foreach (string k in Settings.Concat(Numbers || !on ? Identity : new string[0])) { if (Only != null && k != Only || Except.Contains(k)) continue; bool below = k.EndsWith("*"); int n = Key(k.TrimEnd('*', '\\'), on, below, k.EndsWith("**")); Say((on ? "closed " : "opened ") + k + ": " + n); }
         if ((Part & 2) != 0) Helpers(on); if ((Part & 4) != 0) Folders(on); Again(on); return said.ToString();
     }
     /// Other folders than before may be used
@@ -31,9 +31,13 @@ class Doors {
     /// What Windows forgets
     public void Again(bool on) { if ((Part & 8) != 0) Devices(on); if ((Part & 16) != 0) Services(on); }
     /// Only for tests: some of it. 1 registry, 2 helpers, 4 folders, 8 devices, 16 services
-    public int Part = 31; public string But, Only;
+    public int Part = 31; public string But, Only; public string[] Except = { };
     /// The loopback in the network of its own. Programs that ask for the list of network cards look up its settings, and there is nothing in them
     public string[] Loop = { };
+
+    /// Also close what tells this PC from others: its name and numbers in the registry, and its disks. `Cards`: and the list of network cards
+    public bool Numbers, Cards;
+    static readonly string[] Identity = { @"SYSTEM\CurrentControlSet\Control\ComputerName\*", @"SYSTEM\HardwareConfig\*", @"SYSTEM\CurrentControlSet\Control\SystemInformation", @"SOFTWARE\Microsoft\SQMClient\*", @"SOFTWARE\Microsoft\Cryptography", @"SYSTEM\CurrentControlSet\Enum\USBSTOR\*", @"SYSTEM\CurrentControlSet\Enum\USB\*", @"SYSTEM\CurrentControlSet\Enum\BTHENUM\*" };
 
     // ---------- the registry ----------
     // with * at the end: everything below it too; with **: only that. Not below Tcpip\Parameters: network programming starts there
@@ -98,9 +102,9 @@ class Doors {
     static readonly HashSet<int> Kinds = new HashSet<int> { 0x05, 0x06, 0x10, 0x12, 0x13, 0x14, 0x17, 0x1B, 0x21, 0x28, 0x2B, 0x2E, 0x35, 0x36, 0x38 };
     static readonly Regex Open = new Regex(@"^(Afd|Nsi|NamedPipe|Null|MountPointManager)$", RegexOptions.IgnoreCase);
     void Devices(bool on) {
-        var keep = new HashSet<string>(new[] { Root }.Concat(open).Select(d => Target(Path.GetPathRoot(d).TrimEnd('\\'))), StringComparer.OrdinalIgnoreCase); var well = new List<string>(); var not = new List<string>();
-        foreach (string folder in new[] { @"\Device", @"\Device\NPCAP" }) foreach (var o in Win.Objects(folder)) {
-            string name = folder + "\\" + o.Key; if (o.Value != "Device" || keep.Contains(name) || Open.IsMatch(o.Key)) continue; bool named = Closed.IsMatch(o.Key) || folder != @"\Device";
+        var keep = new HashSet<string>(new[] { Root }.Concat(open).Select(d => Target(Path.GetPathRoot(d).TrimEnd('\\'))), StringComparer.OrdinalIgnoreCase); if (Numbers) keep.Clear(); var well = new List<string>(); var not = new List<string>();
+        foreach (string folder in new[] { @"\Device", @"\Device\NPCAP" }.Concat(Numbers ? Enumerable.Range(0, 16).Select(i => @"\Device\Harddisk" + i) : new string[0])) foreach (var o in Win.Objects(folder)) {
+            string name = folder + "\\" + o.Key; if (o.Value != "Device" || keep.Contains(name) || Open.IsMatch(o.Key) && !(Cards && o.Key == "Nsi")) continue; bool named = Cards && o.Key == "Nsi" || Closed.IsMatch(o.Key) || folder.Contains("NPCAP") || Numbers && Regex.IsMatch(name, @"\\Harddisk\d+\\DR\d+$");
             using (var h = Win.Object(name, false)) { if (!named && (h == null || !Kinds.Contains(Win.Device(h)))) continue; var was = h == null ? null : Win.Security(h); if (was == null) { not.Add(o.Key); continue; } var b = Win.Refuse(was, sid, on ? 0x1F01FF : 0); if (b != null && !Win.Security(h, b)) not.Add(o.Key); else well.Add(o.Key); }
         }
         Say((on ? "closed" : "opened") + " devices: " + string.Join(" ", well) + (not.Count > 0 ? "; NOT: " + string.Join(" ", not) : ""));

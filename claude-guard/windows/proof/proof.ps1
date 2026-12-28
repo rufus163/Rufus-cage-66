@@ -2,7 +2,7 @@
 param([string]$Option, [switch]$App, [switch]$Show)
 $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; $here = $PSScriptRoot; $numbers = @{ none = 1; box = 2; account = 3; firewall = 4; empty = 5; guard = 6; guardjob = 7; why = 8; guardlow = 9; guardhook = 10 }; $set = $numbers[$Option]
 New-Item -ItemType Directory -Force C:\cg | Out-Null; $src = Split-Path $here; $net = "$env:windir\Microsoft.NET\Framework64\v4.0.30319"
-& "$net\csc.exe" /nologo /optimize+ /codepage:65001 /platform:x64 /out:C:\cg\Proof.exe /lib:"$net\WPF" /r:System.Management.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll ('Account', 'Desktop', 'Doors', 'Firewall', 'Network', 'Passage', 'Reach', 'Ways', 'Win' | ForEach-Object { "$src\$_.cs" }) "$here\Proof.cs" "$here\Hands.cs"; if ($LASTEXITCODE) { exit 1 }
+& "$net\csc.exe" /nologo /optimize+ /codepage:65001 /platform:x64 /out:C:\cg\Proof.exe /lib:"$net\WPF" /r:System.Management.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll ('Account', 'Desktop', 'Doors', 'Firewall', 'Network', 'Opening', 'Passage', 'Reach', 'Self', 'Ways', 'Win' | ForEach-Object { "$src\$_.cs" }) "$here\Proof.cs" "$here\Hands.cs"; if ($LASTEXITCODE) { exit 1 }
 icacls C:\cg /grant '*S-1-5-32-545:(OI)(CI)RX' /q | Out-Null
 Get-Process WWAHost, PickerHost -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force C:\cg\ran | Out-Null; Set-Content C:\cg\ran.cmd '@echo %USERNAME%>C:\cg\ran\%RANDOM%.txt'
 [Environment]::OSVersion.Version.ToString(); (Get-CimInstance Win32_OperatingSystem).Caption; "session $((Get-Process -Id $PID).SessionId), $env:PROCESSOR_ARCHITECTURE"
@@ -38,7 +38,7 @@ $h = $env:USERPROFILE; foreach ($f in '.ssh\id_ed25519', 'AppData\Roaming\Micros
 $else = 'C:\My letters\secret.txt', 'C:\ProgramData\Some VPN\settings.json'; if (Test-Path D:\) { $else += 'D:\My letters\secret.txt' }; foreach ($f in $else) { New-Item -ItemType File -Force -Path $f -Value 'made up' | Out-Null }; $env:CG_FILES = $else -join '|'
 cmdkey /generic:example /user:alex /pass:made-up | Out-Null; New-Item -ItemType Directory -Force "$h\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup" | Out-Null
 
-if ($Option -eq 'why') { C:\cg\Proof.exe why $set; "PICTURE why.jpg " + [Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\cg\sheet.jpg")); exit 0 }
+if ($Option -eq 'why') { ssh-keygen -q -t ed25519 -N '""' -f "$h\.ssh\cgkey"; Get-Service Dnscache | Format-Table Status | Out-Host;  C:\cg\Proof.exe why $set; "PICTURE why.jpg " + [Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\cg\sheet.jpg")); exit 0 }
 pktmon start --capture --pkt-size 256 --file-name C:\cg\x.etl --file-size 256 | Out-Null
 $t = [Diagnostics.Stopwatch]::StartNew(); C:\cg\Proof.exe $Option $set; "code $LASTEXITCODE, $([int]$t.Elapsed.TotalSeconds) s"
 Start-Sleep 3; pktmon stop | Out-Null; pktmon etl2pcap C:\cg\x.etl --out C:\cg\x.pcapng | Out-Null

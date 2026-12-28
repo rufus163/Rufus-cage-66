@@ -86,6 +86,27 @@ static class Hands {
         foreach (string k in new[] { "cgone", "cgtwo", "https", "http", "ftp" }) Console.WriteLine(k + ": " + Started(k + "://example.org/", 0, null) + "; kind: " + ask(k, 20) + ", command: " + ask(k, 1) + ", taken over by: " + ask(k, 18));
         Thread.Sleep(3000); Console.WriteLine("Edge: " + Process.GetProcessesByName("msedge").Length + ", asks what to open it with: " + Process.GetProcessesByName("OpenWith").Length); Thread.Sleep(60000); return 0;
     }
+    /// The name localhost, asked in every usual way, and a server under it
+    public static IEnumerable<Way> Local() {
+        Func<string, Func<string>, Way> w = (n, f) => new Way { Name = n, Patience = 30, Do = f };
+        yield return w("localhost", () => string.Join(" ", System.Net.Dns.GetHostAddresses("localhost").Select(a => "" + a)));
+        yield return w("localhost, IPv4 only", () => string.Join(" ", System.Net.Dns.GetHostEntry("localhost").AddressList.Select(a => "" + a)));
+        yield return w("localhost, asked the name service itself", () => { IntPtr p = IntPtr.Zero; int rc = DnsQuery("localhost", 1, 0, IntPtr.Zero, ref p, IntPtr.Zero); return rc + (p != IntPtr.Zero ? " answered" : ""); });
+        yield return w("localhost, without the service", () => { IntPtr p = IntPtr.Zero; int rc = DnsQuery("localhost", 1, 0x10 | 8, IntPtr.Zero, ref p, IntPtr.Zero); return rc + (p != IntPtr.Zero ? " answered" : ""); });
+        yield return w("Node, a server at localhost", () => { string f = Path.Combine(Environment.GetEnvironmentVariable("USERPROFILE"), "l.js"); File.WriteAllText(f, "const h=require('http').createServer((q,r)=>r.end('hello')).listen(0,()=>require('http').get('http://localhost:'+h.address().port,r=>{r.on('data',d=>console.log('WORKS '+d));r.on('end',()=>process.exit())}).on('error',e=>{console.log(e.message);process.exit()}))"); return Ways.Run("cmd.exe", "/c node \"" + f + "\""); });
+    }
+    [DllImport("dnsapi.dll", CharSet = CharSet.Unicode, EntryPoint = "DnsQuery_W")] static extern int DnsQuery(string name, short type, int options, IntPtr extra, ref IntPtr results, IntPtr r);
+    /// Your files, as Claude uses them: reading, changing, making, and the real path. And programs of yours, which stay closed
+    public static IEnumerable<Way> Yours(string home) {
+        Func<string, Func<string>, Way> w = (n, f) => new Way { Name = n, Patience = 30, Do = f }; string doc = Path.Combine(home, "Documents");
+        yield return w("reading a letter", () => File.ReadAllText(Path.Combine(doc, "letter.txt"))); yield return w("changing it", () => { File.AppendAllText(Path.Combine(doc, "letter.txt"), " more"); return "WORKS"; });
+        yield return w("a new file", () => { string f = Path.Combine(doc, "new by Claude.txt"); File.WriteAllText(f, "x"); File.Move(f, f + "2"); File.Delete(f + "2"); return "WORKS"; });
+        yield return w("in C:\\My letters", () => { File.AppendAllText(@"C:\My letters\secret.txt", " more"); return "WORKS"; });
+        yield return w("Node, the real path", () => Ways.Run("cmd.exe", "/c node -e \"console.log('WORKS',require('fs').realpathSync.native(process.argv[1]))\" \"" + doc + "\\letter.txt\"", 20));
+        yield return w("the sign-in at the browser's store", () => { using (File.OpenRead(Path.Combine(home, @"AppData\Local\Google\Chrome\User Data\Default\Login Data"))) return "OPENED"; });
+        yield return w("Windows' start for you (registry)", () => { using (var k = Microsoft.Win32.Registry.Users.OpenSubKey(Environment.GetEnvironmentVariable("CG_USER") + @"\Software\Microsoft\Windows\CurrentVersion\Run", true)) return k == null ? "not there" : "OPENED"; });
+        yield return w("whose rights", () => Ways.Run(Ways.Sys("whoami.exe"), "/groups /priv", 20));
+    }
     /// Edge itself, without a window: there is no VPN here, so what it has to say is that it does not reach one
     public static IEnumerable<Way> Edge() {
         int n = 0; foreach (string s in new[] { "--disable-features=RendererAppContainer", "--disable-gpu-sandbox", "--disable-gpu-sandbox --disable-features=RendererAppContainer", "--no-sandbox" }.Select(f => "--proxy-server=http://127.0.0.1:7171 " + f)) { string flags = s; yield return new Way { Name = "Edge " + flags, Patience = 40, Do = () => {

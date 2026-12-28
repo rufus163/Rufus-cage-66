@@ -50,6 +50,8 @@ static class Win {
     /// Waits until everything in a job is really gone: told to end, a program still needs a moment. Returns how many are left
     public static int Emptied(SafeHandle job, int time) { for (int t = 0; ; t += 50) { int left = Count(job); if (left <= 0 || t >= time) return left; System.Threading.Thread.Sleep(50); } }
     public static void Trust(SafeHandle token, int level) { IntPtr s = Pointer(new SecurityIdentifier("S-1-16-" + level)), p = Marshal.AllocHGlobal(16); try { Marshal.WriteIntPtr(p, s); Marshal.WriteInt64(p, 8, 0x20); Check(SetTokenInformation(token, 25, p, 16), "how far it is trusted"); } finally { Marshal.FreeHGlobal(s); Marshal.FreeHGlobal(p); } }
+    /// Whether that number counts for files, the registry and so on (1: may not write to what has a higher one). For windows and keys it always does
+    public static void Policy(SafeHandle token, int policy) { IntPtr p = Marshal.AllocHGlobal(4); try { Marshal.WriteInt32(p, policy); Check(SetTokenInformation(token, 27, p, 4), "what trust counts for"); } finally { Marshal.FreeHGlobal(p); } }
     /// A folder, or a part of the registry (USERS\...), that programs of this trust may write to, with everything below it. 0: as others
     public static void Mark(string name, bool registry, int level) {
         var sid = new SecurityIdentifier("S-1-16-" + (level == 0 ? 8192 : level)); var acl = new byte[28]; acl[0] = 2; acl[2] = 28; acl[4] = 1; acl[8] = 0x11; acl[9] = 3; acl[10] = 20; acl[12] = 1; sid.GetBinaryForm(acl, 16); if (level == 0) { acl = new byte[] { 2, 0, 8, 0, 0, 0, 0, 0 }; }
@@ -159,7 +161,7 @@ static class Win {
         if (access != 0) { int at = 0; while (at < acl.Count && (acl[at].AceFlags & AceFlags.Inherited) == 0) at++; acl.InsertAce(at, new CommonAce(AceFlags.None, AceQualifier.AccessAllowed, access, sid, false, null)); }
         return Changed(sd, before);
     }
-    static byte[] Changed(RawSecurityDescriptor sd, byte[] before) {
+    public static byte[] Changed(RawSecurityDescriptor sd, byte[] before) {
         var acl = sd.DiscretionaryAcl; var after = new byte[acl.BinaryLength]; acl.GetBinaryForm(after, 0); if (before != null && before.SequenceEqual(after)) return null;
         // without being asked to, Windows forgets that the rest came from the folder above
         if ((sd.ControlFlags & ControlFlags.DiscretionaryAclAutoInherited) != 0) sd.SetFlags(sd.ControlFlags | ControlFlags.DiscretionaryAclAutoInheritRequired); var b = new byte[sd.BinaryLength]; sd.GetBinaryForm(b, 0); return b;
