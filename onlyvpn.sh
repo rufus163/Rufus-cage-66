@@ -255,7 +255,7 @@ EOF
 walled() {  # walled COMMAND...
   local p="http://127.0.0.1:$DOOR" no="localhost,127.0.0.1,::1,.local"
   ONLYVPN_PORT="$DOOR" ONLYVPN_OPEN="$OPENED" ONLYVPN_VPN="$([ "$WHAT" != claudecheck ] || paste -sd, - < "$CONF/addresses")" HTTP_PROXY="$p" HTTPS_PROXY="$p" ALL_PROXY="$p" http_proxy="$p" https_proxy="$p" all_proxy="$p" NO_PROXY="$no" no_proxy="$no" NODE_USE_ENV_PROXY=1 PATH="$([ $FREE = 0 ] || echo "$HELP:")$PATH" BROWSER="$([ $FREE = 0 ] && echo "${BROWSER:-}" || echo "$HELP/open")" \
-    $(on servers && echo "sudo -n -E -C 10 -u $ME_USER -g $GROUP --") "$SANDBOX" -p "$WALL" -D "HOME=$HOMEDIR" -D "FOLDER=$(pwd -P)" -D "SELF=$ME" "$@"
+    $(on servers && echo "sudo -n -E -C 10 -u $ME_USER -g $GROUP --") "$SANDBOX" -p "$WALL" -D "HOME=$HOMEDIR" -D "FOLDER=$(pwd -P)" -D "SELF=$ME" /usr/bin/env -u SUDO_COMMAND -u SUDO_USER -u SUDO_UID -u SUDO_GID "$@"
 }
 
 # ---------- servers on this Mac, but not for your network ----------
