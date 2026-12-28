@@ -11,6 +11,10 @@ xcrun swift icon.swift "$tmp/AppIcon.iconset" && iconutil -c icns "$tmp/AppIcon.
 for job in $(jobs -p); do wait "$job"; done
 lipo -create "$tmp/arm64" "$tmp/x86_64" -output "$app/Contents/MacOS/$bin"; strip -x "$app/Contents/MacOS/$bin"
 cp "$list" "$app/Contents/Info.plist"; [ $bin = ClaudeCheck ] || cp ../onlyvpn.sh "$app/Contents/Resources/"; cp LICENSE-Loupe.txt "$app/Contents/Resources/"; plutil -lint -s "$app/Contents/Info.plist"
+if [ $bin = ClaudeGuard ]; then      # what looks from behind the wall: the same program, but macOS shows no icon in the Dock for it
+  look="$app/Contents/Helpers/Check.app"; mkdir -p "$look/Contents/MacOS"; cp "$app/Contents/MacOS/$bin" "$look/Contents/MacOS/"; cp "$app/Contents/Info.plist" "$look/Contents/"
+  plutil -replace CFBundleIdentifier -string local.claudeguard.check "$look/Contents/Info.plist"; plutil -insert LSUIElement -bool true "$look/Contents/Info.plist"; codesign --force --sign - "$look" 2>/dev/null
+fi
 codesign --force --sign - "$app" 2>/dev/null; codesign --verify --strict "$app"
 ln -s /Applications "$tmp/disk/Applications"
 for try in 1 2 3; do hdiutil create -quiet -ov -volname "$name" -srcfolder "$tmp/disk" -format UDZO "$to/$name.dmg" && break; sleep 2; done

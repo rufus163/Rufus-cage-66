@@ -820,7 +820,7 @@ protections; ! kept serial || MACID=0; [ $FREE = 0 ] || at_home; [ "$WHAT" != co
 
 find_port; if [ $FREE = 1 ]; then open_gate; else DOOR="$PORT"; fi
 case "$WHAT" in
-  claude) find_app Claude ;; claudecheck) if [ $QUIET = 1 ]; then BIN="$ONLYVPN_GUARD"; else find_app "Claude Check"; fi ;; chatgpt) find_app ChatGPT Codex ;;
+  claude) find_app Claude ;; claudecheck) if [ $QUIET = 1 ]; then BIN="${ONLYVPN_GUARD%/MacOS/*}/Helpers/Check.app/Contents/MacOS/ClaudeGuard"; [ -x "$BIN" ] || BIN="$ONLYVPN_GUARD"; else find_app "Claude Check"; fi ;; chatgpt) find_app ChatGPT Codex ;;
   code) BIN="$(command -v claude)" || BIN="$(ls "$HOME/.local/bin/claude" "$HOME/.claude/local/claude" 2>/dev/null | head -1)"; [ -n "$BIN" ] || die "Claude Code is not installed." ;;
   run) BIN="$(command -v "$1")" || die "There is no $1."; shift ;;
   codex) BIN="$(command -v codex)" || die "Codex is not installed."
