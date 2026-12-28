@@ -105,6 +105,8 @@ enum Wall {
     @Published private(set) var address = ""
     @Published private(set) var parts = (behind: 0, all: 0)
     @Published private(set) var ended: String?      // why it is over, if you did not end it
+    @Published private(set) var updating = false
+    @Published private(set) var updateSaid: String?
     private var watch: Int32?, store: SCDynamicStore?, mine = false, following = false
 
     // ---------- page 1 ----------
@@ -169,8 +171,15 @@ enum Wall {
         for _ in 0..<40 { if NSRunningApplication.runningApplications(withBundleIdentifier: claudeApp).isEmpty { break }; try? await Task.sleep(nanoseconds: 200_000_000) }
         objectWillChange.send()
     }
+    /// Claude cannot update itself behind the wall, so the new one is fetched here, through the VPN, and only taken if it is genuine and newer
+    func update() async {
+        guard claude == .off, !updating else { return }
+        updating = true; updateSaid = "Asking Anthropic for a newer Claude..."; defer { updating = false }
+        let got = await Wall.ask("update", "app"), lines = got.said.components(separatedBy: CharacterSet(charactersIn: "\r\n")).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && !$0.contains("%") && !$0.contains("#") }
+        updateSaid = lines.last ?? "Anthropic did not answer."
+    }
     func launch() {
-        guard claude == .off else { return }
+        guard claude == .off, !updating else { return }
         claude = .starting; ended = nil; mine = true; parts = (0, 0)
         let started = Wall.startClaude { code in Task { @MainActor in self.over(code) } }
         if started { follow() } else { over(1) }
@@ -398,6 +407,12 @@ struct LaunchPage: View {
                     HStack { Label("Claude is already open, without protection.", systemImage: "exclamationmark.triangle").foregroundColor(.orange); Spacer(); Button("Quit Claude") { Task { await g.quitTheOther() } } }
                         .padding(14).background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
+                if g.claude == .off {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(g.updateSaid ?? "Behind the wall, Claude cannot update itself. A new one is fetched through your VPN, and only taken if it is really from Anthropic.").font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                        Spacer(); if g.updating { ProgressView().controlSize(.small) }; Button("Update Claude") { Task { await g.update() } }.disabled(g.updating || g.openWithoutUs)
+                    }.padding(14).background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
                 if g.claude != .off && g.claude != .starting {
                     VStack(alignment: .leading, spacing: 9) {
                         line("network", "Claude's servers see", g.address.isEmpty ? "..." : g.address)
@@ -412,7 +427,7 @@ struct LaunchPage: View {
             if g.claude == .off { Button("Back") { g.step = .choose } }
             Spacer()
             if g.claude != .off { Button("Stop Protection", role: .destructive) { Task { await g.stop() } }.controlSize(.large).disabled(g.claude == .stopping).help("Also quits Claude") }
-            if g.claude == .off { Button("Launch Claude") { g.launch() }.keyboardShortcut(.defaultAction).controlSize(.large).disabled(g.openWithoutUs) }
+            if g.claude == .off { Button("Launch Claude") { g.launch() }.keyboardShortcut(.defaultAction).controlSize(.large).disabled(g.openWithoutUs || g.updating) }
         }
     }
     private var frozen: Bool { switch g.claude { case .paused, .new, .stopping: return true; default: return false } }

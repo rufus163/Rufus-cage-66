@@ -42,10 +42,10 @@ is_port() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; [ "$1" -ge 1 ] && [ "$1"
 is_ip()   { echo "$1" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}$|^[0-9a-fA-F]*:[0-9a-fA-F:]+$'; }
 via()     { curl -s -m "${2:-8}" --noproxy '' -x "http://127.0.0.1:$PORT" "$1" 2>/dev/null; }
 seen()    { local t; t="$(via "https://$SITE/cdn-cgi/trace")"; IP="$(echo "$t" | sed -n 's/^ip=//p')"; LAND="$(echo "$t" | sed -n 's/^loc=//p')"; is_ip "$IP"; }      # where the service itself sees you
-tunnel() {  # the network card that your VPN app made, if it has one. While it is there, the VPN is connected
+tunnel() {  # the network card that your VPN app made, if it has one. While it is there, the VPN is connected. If it is not clear which one, all
   local c all; c="$(route -n get 1.1.1.1 2>/dev/null | awk '/interface:/{print $2}')"
   all="$(ifconfig 2>/dev/null | awk '/^[a-z]/{n = $1; sub(/:.*/, "", n)} $1 == "inet" && n ~ /^(utun|ipsec|ppp|tun|tap)[0-9]/ && !had[n]++ {print n}')"
-  if echo "$all" | grep -qxF "${c:-none}"; then echo "$c"; elif [ "$(echo "$all" | grep -c .)" = 1 ]; then echo "$all"; fi
+  if echo "$all" | grep -qxF "${c:-none}"; then echo "$c"; elif [ -n "$all" ]; then echo "$all" | paste -sd, -; fi
 }
 mine()    { grep -qxF "$1" "$CONF/addresses" 2>/dev/null; }
 
@@ -404,11 +404,13 @@ update_app() {
   if ! codesign --verify --deep --strict -R="$MAKER and identifier \"com.anthropic.claudefordesktop\"" "$app" || ! spctl -a -t exec "$app" || ! newer "$(version "$app")" "$have"; then
     rm -rf "$dir"; die "What came is not a newer, genuine Claude that Apple has checked. It was thrown away, and Claude stays as it is."; fi
   old="$CONF/previous"; rm -rf "$old"; mkdir -p "$old"
-  mv "$APP" "$old/" && { mv "$app" "$APP" || { mv "$old/Claude.app" "$APP"; rm -rf "$dir"; die "Could not put the new one in place. Claude stays as it is."; }; }
+  mv "$APP" "$old/" 2>/dev/null || { rm -rf "$dir"; die "macOS did not let the new Claude be put in place. Allow it in System Settings > Privacy & Security > App Management, then try again."; }
+  { mv "$app" "$APP" || { mv "$old/Claude.app" "$APP"; rm -rf "$dir"; die "Could not put the new one in place. Claude stays as it is."; }; }
   rm -rf "$dir"; echo "Claude is now $(version "$APP"). The old one is in $old."
 }
 update() {
   find_port; confirm; open_gate; ID="$(identity 2>/dev/null)"; what_is_open >/dev/null; ONLY=1; servers_ready >/dev/null; WALL="$(profile)"
+  [ "${1:-}" != app ] || { update_app; return; }
   ( update_app ); BIN="$(command -v claude)" || return 0
   echo; echo "Claude Code:"; walled "$BIN" update
 }
@@ -435,7 +437,7 @@ sub home { my $h = lc shift; $h =~ s/^\[|\]$//g; $h =~ s/%.*//; $h =~ s/\.+$//; 
   if ($h =~ /^(0x[0-9a-f]*|[0-9]+)(\.(0x[0-9a-f]*|[0-9]+)){0,3}$/) { my $a = inet_aton($h) or return 1; return four($a) }
   $h !~ /\./ || $h =~ /(^|\.)(local|lan|home|internal|intranet|localdomain|home\.arpa|in-addr\.arpa|nip\.io|sslip\.io|xip\.io|localtest\.me|lvh\.me|fritz\.box|tplogin\.cn|tplinkwifi\.net|tplinklogin\.net|miwifi\.com|router\.asus\.com|asusrouter\.com|routerlogin\.(net|com)|melogin\.cn|falogin\.cn|leike\.cc|orbilogin\.(net|com)|myrouter\.io|zte\.home|huaweimobilewifi\.com|hiwifi\.com|phicomm\.me|my\.keenetic\.net|speedport\.ip|livebox\.home)$/ }
 sub head { my $s = shift; my $b = ""; while ($b !~ /\r?\n\r?\n/) { return if length $b > 262144 || !sysread($s, $b, 65536, length $b) } $b =~ /^(.*?\r?\n)\r?\n(.*)$/s; ($1, $2) }
-sub up { open(my $t, "<", $tun) or return 1; my $n = <$t>; close $t; return 1 unless ($n // "") =~ /^([a-z]+[0-9]+)$/; `/sbin/ifconfig $1 2>/dev/null` =~ /^\s+inet /m }
+sub up { open(my $t, "<", $tun) or return 1; my $n = <$t>; close $t; for my $c (split /,/, $n // "") { return 0 if $c =~ /^([a-z]+[0-9]+)\s*$/ && `/sbin/ifconfig $1 2>/dev/null` !~ /^\s+inet /m } 1 }
 sub all { my ($s, $b) = @_; while (length $b) { my $n = syswrite($s, $b) or return 0; substr($b, 0, $n) = "" } 1 }
 my $l; socket($l, PF_INET, SOCK_STREAM, 0) && bind($l, pack_sockaddr_in(0, INADDR_LOOPBACK)) && listen($l, 256) or exit 1; open(my $f, ">", "$file.new") or exit 1; print $f +(unpack_sockaddr_in(getsockname $l))[0]; close $f; rename "$file.new", $file;
 my $door = IO::Select->new($l); while (getppid == $boss) { next unless $door->can_read(2); accept(my $c, $l) or next; my $p = fork; if ($p) { close $c; next } exit 0 unless defined $p; close $l;
@@ -553,7 +555,7 @@ watch_vpn() {  # watch_vpn PIDFILE: freezes the app when your VPN is gone, and w
       p="$(pgrep -f "^$APP/Contents/MacOS/" | grep -vxF "$(tree "$pid")")"; [ -z "$p" ] || { kill $p 2>/dev/null; tell "Claude was also started without the wall. That one was closed" & }; fi
     q=''
     if [ $HADTUN = 1 ]; then t="$(tunnel)"
-      if [ -z "$t" ]; then q="Your VPN is not connected"; elif [ "$t" != "$TUN" ]; then TUN="$t"; echo "$t" > "$TUNFILE"; fresh=1; misses=1; fi
+      if [ -z "$t" ]; then q="Your VPN is not connected"; elif [ "$t" != "$TUN" ]; then TUN="$t"; echo "$t" > "$TUNFILE"; fresh=1; misses=1; ! kept freeze || hold "Your VPN has changed, so it is looked at again"; fi
     elif ! nc -z -w 1 127.0.0.1 "$PORT" >/dev/null 2>&1; then q="Your VPN app does not answer"; fi
     if [ -n "$q" ] && kept freeze; then hold "$q"; misses=1; fresh=1; [ -z "$job" ] || kill $job 2>/dev/null; job=''; rm -f "$r"; continue; fi
     if [ $fresh = 1 ] || { [ -n "$job" ] && [ $((SECONDS - since)) -gt 60 ]; }; then [ -z "$job" ] || kill $job 2>/dev/null; job=''; rm -f "$r"; next=0; fresh=0; fi
@@ -640,7 +642,7 @@ case "$WHAT" in
   forbid) forbid "${1:-}"; exit ;;
   guard-setup) guard_setup "${1:-}"; exit ;;
   servers) [ "${1:-}" != off ] || { guard_off; exit; }; rm -f "$CONF/no-servers"; OPENED=''; servers_ready; on servers && echo "Claude can start servers on this Mac, and your network cannot reach them."; exit ;;
-  update) KIND=app; LABEL=Claude; update; exit ;;
+  update) KIND=app; LABEL=Claude; update "${1:-}"; exit ;;
   port) is_port "${1:-}" || die "Which port? For example: bash $0 port 7890"; echo "$1" > "$CONF/port"; echo "Remembered."; exit ;;
   vpn) find_port; for SITE in claude.ai chatgpt.com; do if seen; then confirm; echo "$SITE sees $IP ($LAND), your VPN."; else echo "$SITE does not answer through port $PORT."; fi; done; exit ;;
   *) sed -n '2,20p' "$ME" | sed 's/^# \{0,1\}//'; exit ;;
