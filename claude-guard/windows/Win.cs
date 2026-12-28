@@ -1,0 +1,114 @@
+// The parts of Windows that .NET has no words for: tokens, jobs, the empty network, and starting a program with all of them.
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Text;
+using Microsoft.Win32.SafeHandles;
+
+static class Win {
+    public static void Check(bool well, string what) { if (!well) { var e = new Win32Exception(); throw new Win32Exception(e.NativeErrorCode, what + ": " + e.Message + " (" + e.NativeErrorCode + ")"); } }
+    public static void Zero(int rc, string what) { if (rc != 0) throw new Win32Exception(rc, what + ": " + new Win32Exception(rc).Message + " (" + rc + ")"); }
+    public static void Nt(int rc, string what) { if (rc != 0) Zero(RtlNtStatusToDosError(rc), what); }
+    [DllImport("ntdll.dll")] public static extern int RtlNtStatusToDosError(int status);
+    [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr h);
+    [DllImport("kernel32.dll")] public static extern IntPtr GetCurrentProcess();
+
+    [StructLayout(LayoutKind.Sequential, Pack = 4)] struct One { public int count; public long luid; public int attributes; }
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode)] static extern bool LookupPrivilegeValue(string system, string name, out long luid);
+    [DllImport("advapi32.dll")] static extern bool AdjustTokenPrivileges(IntPtr token, bool none, ref One now, int size, IntPtr was, IntPtr n);
+    public static void Privilege(params string[] names) { foreach (string name in names) { var p = new One { count = 1, attributes = 2 }; LookupPrivilegeValue(null, name, out p.luid); using (var me = WindowsIdentity.GetCurrent(TokenAccessLevels.AdjustPrivileges | TokenAccessLevels.Query)) AdjustTokenPrivileges(me.Token, false, ref p, 0, IntPtr.Zero, IntPtr.Zero); } }
+
+    // ---------- tokens ----------
+    [DllImport("advapi32.dll", SetLastError = true)] public static extern bool OpenProcessToken(IntPtr process, int access, out SafeFileHandle token);
+    [DllImport("advapi32.dll", SetLastError = true)] public static extern bool DuplicateTokenEx(SafeHandle from, int access, IntPtr security, int level, int type, out SafeFileHandle made);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetTokenInformation(SafeHandle token, int what, ref int value, int size);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool CreateRestrictedToken(SafeHandle token, int flags, int without, IntPtr sids, int privileges, IntPtr luids, int only, IntPtr restrict, out SafeFileHandle made);
+    public static void Session(SafeHandle token, int session) { Check(SetTokenInformation(token, 12, ref session, 4), "session of the token"); }
+    /// Without privileges, and no longer counted among these groups: what Windows allows to one of them is then not allowed here
+    public static SafeFileHandle Less(SafeHandle token, params string[] groups) {
+        var keep = new List<IntPtr>(); IntPtr list = Marshal.AllocHGlobal(16 * Math.Max(1, groups.Length)); keep.Add(list);
+        for (int i = 0; i < groups.Length; i++) { IntPtr p = Pointer(new SecurityIdentifier(groups[i])); keep.Add(p); Marshal.WriteIntPtr(list, i * 16, p); Marshal.WriteInt64(list, i * 16 + 8, 0); }
+        try { SafeFileHandle made; Check(CreateRestrictedToken(token, 1, groups.Length, list, 0, IntPtr.Zero, 0, IntPtr.Zero, out made), "smaller token"); return made; } finally { foreach (var k in keep) Marshal.FreeHGlobal(k); }
+    }
+    public static IntPtr Pointer(SecurityIdentifier sid) { var b = new byte[sid.BinaryLength]; sid.GetBinaryForm(b, 0); IntPtr p = Marshal.AllocHGlobal(b.Length); Marshal.Copy(b, 0, p, b.Length); return p; }
+    /// The rights of Windows itself, from one of its own programs in this session. Needs an administrator
+    public static SafeFileHandle System_() {
+        Privilege("SeDebugPrivilege"); int here = System.Diagnostics.Process.GetCurrentProcess().SessionId;
+        foreach (var p in System.Diagnostics.Process.GetProcessesByName("winlogon").OrderBy(p => p.SessionId == here ? 0 : 1)) {
+            IntPtr h = OpenProcess(0x1000, false, p.Id); if (h == IntPtr.Zero) continue; SafeFileHandle t, made; bool well = OpenProcessToken(h, 0xE, out t); CloseHandle(h); if (!well) continue;
+            using (t) { Check(DuplicateTokenEx(t, 0x2000000, IntPtr.Zero, 2, 1, out made), "token of Windows"); return made; }
+        }
+        throw new Win32Exception(5, "no program of Windows could be asked");
+    }
+    [DllImport("kernel32.dll", SetLastError = true)] public static extern IntPtr OpenProcess(int access, bool inherit, int id);
+
+    // ---------- starting ----------
+    [StructLayout(LayoutKind.Sequential)] struct Made { public IntPtr process, thread; public int id, tid; }
+    [StructLayout(LayoutKind.Sequential)] struct How { public int cb; public IntPtr r1, desktop, title; public int x, y, w, h, cx, cy, fill, flags; public short show, r2; public IntPtr r3, stdin, stdout, stderr, list; }
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateProcessAsUser(SafeHandle token, string app, StringBuilder line, IntPtr a, IntPtr b, bool inherit, int flags, IntPtr environment, string folder, ref How si, out Made pi);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool InitializeProcThreadAttributeList(IntPtr list, int count, int flags, ref IntPtr size);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool UpdateProcThreadAttribute(IntPtr list, int flags, IntPtr what, IntPtr value, IntPtr size, IntPtr a, IntPtr b);
+    [DllImport("kernel32.dll")] static extern void DeleteProcThreadAttributeList(IntPtr list);
+    [DllImport("kernel32.dll")] static extern bool SetHandleInformation(SafeHandle h, int mask, int flags);
+
+    /// Starts a program with this token, in these jobs and perhaps in an AppContainer. `output`: where what it says goes, or null
+    public static Started Start(SafeHandle token, string line, string folder, IDictionary<string, string> environment, SafeHandle[] jobs, SafeHandle output = null, SecurityIdentifier container = null, bool window = false) {
+        var keep = new List<IntPtr>(); Func<int, IntPtr> room = n => { IntPtr p = Marshal.AllocHGlobal(n); keep.Add(p); return p; };
+        IntPtr size = IntPtr.Zero; InitializeProcThreadAttributeList(IntPtr.Zero, 3, 0, ref size); IntPtr list = room((int)size); Check(InitializeProcThreadAttributeList(list, 3, 0, ref size), "list");
+        Action<int, IntPtr, int> add = (what, value, n) => Check(UpdateProcThreadAttribute(list, 0, (IntPtr)what, value, (IntPtr)n, IntPtr.Zero, IntPtr.Zero), "attribute " + what.ToString("x"));
+        try {
+            if (jobs != null && jobs.Length > 0) { IntPtr j = room(IntPtr.Size * jobs.Length); for (int i = 0; i < jobs.Length; i++) Marshal.WriteIntPtr(j, i * IntPtr.Size, jobs[i].DangerousGetHandle()); add(0x2000D, j, IntPtr.Size * jobs.Length); }
+            if (container != null) { IntPtr s = Pointer(container); keep.Add(s); IntPtr c = room(24); Marshal.WriteIntPtr(c, s); Marshal.WriteInt64(c, 8, 0); Marshal.WriteInt64(c, 16, 0); add(0x20009, c, 24); }
+            var si = new How(); si.cb = Marshal.SizeOf(typeof(How)); si.list = list; si.desktop = Marshal.StringToHGlobalUni(@"winsta0\default"); keep.Add(si.desktop);
+            if (output != null) { SetHandleInformation(output, 1, 1); IntPtr h = room(IntPtr.Size); Marshal.WriteIntPtr(h, output.DangerousGetHandle()); add(0x20002, h, IntPtr.Size); si.flags = 0x100; si.stdout = si.stderr = output.DangerousGetHandle(); }
+            IntPtr block = Marshal.StringToHGlobalUni(string.Concat(environment.OrderBy(e => e.Key, StringComparer.OrdinalIgnoreCase).Select(e => e.Key + "=" + e.Value + "\0")) + "\0"); keep.Add(block);
+            Made p; Check(CreateProcessAsUser(token, null, new StringBuilder(line), IntPtr.Zero, IntPtr.Zero, output != null, 0x80400 | (window ? 0 : 0x08000000), block, folder, ref si, out p), "start"); CloseHandle(p.thread);
+            return new Started { Process = new SafeFileHandle(p.process, true), Id = p.id };
+        } finally { DeleteProcThreadAttributeList(list); foreach (var k in keep) Marshal.FreeHGlobal(k); }
+    }
+
+    // ---------- jobs ----------
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern SafeFileHandle CreateJobObject(IntPtr security, string name);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetInformationJobObject(SafeHandle job, int what, byte[] value, int size);
+    [DllImport("kernel32.dll")] public static extern bool TerminateJobObject(SafeHandle job, int code);
+    /// Everything started in it stays in it and ends with it
+    public static SafeFileHandle Job() { var job = CreateJobObject(IntPtr.Zero, null); Check(!job.IsInvalid, "job"); var b = new byte[144]; BitConverter.GetBytes(0x2000).CopyTo(b, 16); Check(SetInformationJobObject(job, 9, b, 144), "job, its end"); return job; }
+
+    // ---------- permissions of anything that has a handle ----------
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetKernelObjectSecurity(SafeHandle h, int what, byte[] sd, int n, out int need);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetKernelObjectSecurity(SafeHandle h, int what, byte[] sd);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern SafeFileHandle CreateFile(string name, uint access, int share, IntPtr security, int how, int flags, IntPtr template);
+    public static byte[] Security(SafeHandle h) { int n; GetKernelObjectSecurity(h, 4, null, 0, out n); var b = new byte[n]; return n > 0 && GetKernelObjectSecurity(h, 4, b, n, out n) ? b : null; }
+    public static bool Security(SafeHandle h, byte[] sd) { return SetKernelObjectSecurity(h, 4, sd); }
+    /// The same permissions, with this refused to one account at the very front (0: as before), and also for what is made below later. Null: nothing to change
+    public static byte[] Refuse(byte[] was, SecurityIdentifier sid, int access, bool below = false) {
+        var sd = new RawSecurityDescriptor(was, 0); var acl = sd.DiscretionaryAcl; if (acl == null) { if (access == 0) return null; acl = new RawAcl(2, 2); acl.InsertAce(0, new CommonAce(AceFlags.None, AceQualifier.AccessAllowed, 0x1F01FF, new SecurityIdentifier("S-1-1-0"), false, null)); sd.DiscretionaryAcl = acl; sd.SetFlags(sd.ControlFlags | ControlFlags.DiscretionaryAclPresent); }
+        for (int i = acl.Count - 1; i >= 0; i--) { var a = acl[i] as CommonAce; if (a != null && a.SecurityIdentifier == sid && a.AceQualifier == AceQualifier.AccessDenied && (a.AceFlags & AceFlags.Inherited) == 0) acl.RemoveAce(i); }
+        if (access != 0) acl.InsertAce(0, new CommonAce(below ? AceFlags.ContainerInherit : AceFlags.None, AceQualifier.AccessDenied, access, sid, false, null));
+        var b = new byte[sd.BinaryLength]; sd.GetBinaryForm(b, 0); return b.SequenceEqual(was) ? null : b;
+    }
+}
+
+class Started : IDisposable {
+    public SafeFileHandle Process; public int Id;
+    public bool Wait(int ms) { return WaitForSingleObject(Process, ms) == 0; }
+    public int Code { get { int c; GetExitCodeProcess(Process, out c); return c; } }
+    public void Dispose() { Process.Dispose(); }
+    [DllImport("kernel32.dll")] static extern int WaitForSingleObject(SafeHandle h, int ms);
+    [DllImport("kernel32.dll")] static extern bool GetExitCodeProcess(SafeHandle h, out int code);
+}
+
+/// A name in the form the kernel takes it: an OBJECT_ATTRIBUTES around a UNICODE_STRING. (From Claude Cage)
+class NtName : IDisposable {
+    readonly IntPtr text, name, attributes; public IntPtr At { get { return attributes; } }
+    public NtName(string s) {
+        text = Marshal.StringToHGlobalUni(s); name = Marshal.AllocHGlobal(16); attributes = Marshal.AllocHGlobal(48); for (int i = 0; i < 16; i += 4) Marshal.WriteInt32(name, i, 0); for (int i = 0; i < 48; i += 4) Marshal.WriteInt32(attributes, i, 0);
+        Marshal.WriteInt16(name, (short)(s.Length * 2)); Marshal.WriteInt16(name, 2, (short)(s.Length * 2 + 2)); Marshal.WriteIntPtr(name, 8, text); Marshal.WriteInt32(attributes, 48); Marshal.WriteIntPtr(attributes, 16, name); Marshal.WriteInt32(attributes, 24, 0x40);
+    }
+    public void Dispose() { Marshal.FreeHGlobal(text); Marshal.FreeHGlobal(name); Marshal.FreeHGlobal(attributes); }
+}

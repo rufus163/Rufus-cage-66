@@ -1,0 +1,26 @@
+name: Claude Guard for Windows
+# Compares ways to put a wall around the native Claude app, on a real Windows. "[app]" in the message of a commit: only the app part
+on:
+  workflow_dispatch:
+  push:
+    paths: [ 'claude-guard/windows/**', '.github/workflows/claude-guard-windows.yml', '!**.md' ]
+concurrency: { group: 'claude-guard-${{ github.ref }}', cancel-in-progress: true }
+permissions: { contents: read }
+jobs:
+  proof:
+    if: "!contains(github.event.head_commit.message, '[app]')"
+    strategy: { fail-fast: false, matrix: { on: [ windows-2025 ], option: [ none, box, account, firewall, empty, guard ], include: [ { on: windows-11-arm, option: none }, { on: windows-11-arm, option: guard } ] } }
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v5
+      - shell: powershell
+        run: .\claude-guard\windows\proof\proof.ps1 -Option ${{ matrix.option }}
+  app:
+    strategy: { fail-fast: false, matrix: { on: [ windows-2025 ], option: [ box, account, empty, guard ], include: [ { on: windows-11-arm, option: guard } ] } }
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+      - shell: powershell
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction SilentlyContinue; .\claude-guard\windows\proof\proof.ps1 -Option ${{ matrix.option }} -App

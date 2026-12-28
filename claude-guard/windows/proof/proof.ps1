@@ -1,0 +1,34 @@
+# Runs every way in and out behind one option, and says from outside what got through. Changes the PC it runs on: only for test machines.
+param([string]$Option, [switch]$App)
+$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; $here = $PSScriptRoot; $numbers = @{ none = 1; box = 2; account = 3; firewall = 4; empty = 5; guard = 6 }; $set = $numbers[$Option]
+New-Item -ItemType Directory -Force C:\cg | Out-Null; $src = Split-Path $here; $net = "$env:windir\Microsoft.NET\Framework64\v4.0.30319"
+& "$net\csc.exe" /nologo /optimize+ /codepage:65001 /platform:x64 /out:C:\cg\Proof.exe /lib:"$net\WPF" /r:System.Management.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll (Get-ChildItem $src\*.cs, $here\*.cs | ForEach-Object FullName); if ($LASTEXITCODE) { exit 1 }
+icacls C:\cg /grant '*S-1-5-32-545:(OI)(CI)RX' /q | Out-Null
+[Environment]::OSVersion.Version.ToString(); (Get-CimInstance Win32_OperatingSystem).Caption; "session $((Get-Process -Id $PID).SessionId), $env:PROCESSOR_ARCHITECTURE"
+
+# an address and a route that look like a home's: made up, for documents only
+$route = Get-NetRoute -DestinationPrefix 0.0.0.0/0 | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1; $card = $route.InterfaceAlias; $adapter = Get-NetAdapter -Name $card
+Enable-NetAdapterBinding -Name $card -ComponentID ms_tcpip6 -ErrorAction SilentlyContinue
+netsh interface ipv6 add address "$card" 2001:db8:10:20:1a2b:3c4d:5e6f:7081/64 store=active; netsh interface ipv6 add neighbors "$card" fe80::1234 02-00-5e-10-00-fe store=active; netsh interface ipv6 add route 2001:db8:77::/48 "$card" fe80::1234 store=active
+Start-Sleep 3; $v4 = (Get-NetIPAddress -InterfaceAlias $card -AddressFamily IPv4).IPAddress | Select-Object -First 1; $mac = $adapter.MacAddress; $dns = (Get-DnsClientServerAddress -InterfaceAlias $card -AddressFamily IPv4).ServerAddresses
+$env:CG_KNOWN = @($v4, '2001:db8:10:20:1a2b:3c4d:5e6f:7081', $route.NextHop, $mac, $mac.Replace('-', ':'), $mac.Replace('-', '')) -join ' '; $env:CG_DNS = $dns -join ' '; $env:CG_ROUTER = $route.NextHop; $env:PYTHONUTF8 = '1'
+# a VPN app's port, for the passage
+Start-Process python -ArgumentList "`"$here\proxy.py`" 7890 C:\cg\proxy.log" -WindowStyle Hidden; Start-Sleep 2
+
+if ($App) {
+    Invoke-WebRequest "https://claude.ai/api/desktop/win32/$(if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' })/msix/latest/redirect" -OutFile C:\cg\Claude.msix -UseBasicParsing
+    python -c "import zipfile,urllib.parse,os`nz=zipfile.ZipFile(r'C:\cg\Claude.msix')`nfor i in z.infolist():`n p=os.path.join(r'C:\cg\claude',urllib.parse.unquote(i.filename)); os.makedirs(os.path.dirname(p),exist_ok=True)`n if not i.is_dir(): open(p,'wb').write(z.read(i))"
+    Get-ChildItem C:\cg\claude, C:\cg\claude\app | Format-Table Name, Length | Out-Host
+    foreach ($extra in '', ' --no-sandbox') { "---- $Option$extra"; C:\cg\Proof.exe $Option $set "`"C:\cg\claude\app\claude.exe`" --proxy-server=http://127.0.0.1:PORT --user-data-dir=`"DATA$($extra.Trim())`" --enable-logging=stderr$extra"
+        $n = "$Option$($extra.Trim())"; if (Test-Path "C:\cg\app-$Option.jpg") { "PICTURE $n.jpg " + [Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\cg\app-$Option.jpg")) }; Remove-Item "C:\cg\app-$Option.*" }
+    'through the proxy:'; Get-Content C:\cg\proxy.log -ErrorAction SilentlyContinue | Group-Object | Sort-Object Count -Descending | Select-Object -First 30 | ForEach-Object { "  $($_.Count) $($_.Name)" }; exit 0
+}
+
+# private things of the made-up person at this PC
+$h = $env:USERPROFILE; foreach ($f in '.ssh\id_ed25519', 'AppData\Roaming\Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt', '.git-credentials', '.aws\credentials', 'AppData\Roaming\GitHub CLI\hosts.yml', '.docker\config.json', '.kube\config', 'AppData\Local\Google\Chrome\User Data\Default\History', 'AppData\Local\Google\Chrome\User Data\Default\Login Data', 'AppData\Local\Microsoft\Edge\User Data\Default\History', 'AppData\Roaming\Mozilla\Firefox\profiles.ini', 'AppData\Local\Microsoft\Credentials\x', 'Documents\letter.txt', 'Downloads\x.txt') { $p = "$h\$f"; if (-not (Test-Path -LiteralPath $p)) { New-Item -ItemType File -Force -Path $p -Value 'made up' | Out-Null } }
+cmdkey /generic:example /user:alex /pass:made-up | Out-Null; New-Item -ItemType Directory -Force "$h\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup" | Out-Null
+
+pktmon start --capture --pkt-size 256 --file-name C:\cg\x.etl --file-size 256 | Out-Null
+$t = [Diagnostics.Stopwatch]::StartNew(); C:\cg\Proof.exe $Option $set; "code $LASTEXITCODE, $([int]$t.Elapsed.TotalSeconds) s"
+Start-Sleep 3; pktmon stop | Out-Null; pktmon etl2pcap C:\cg\x.etl --out C:\cg\x.pcapng | Out-Null
+python "$here\judge.py" $Option $set

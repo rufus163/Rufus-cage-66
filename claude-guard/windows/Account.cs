@@ -1,0 +1,60 @@
+// The account that Claude runs in: an ordinary one without rights of its own, and with its own folders. Windows keeps accounts
+// apart by itself, so your files, logins and browsers are closed to it, and it cannot get into your programs.
+using System;
+using System.Collections.Generic;
+using System.Collections;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Security.Principal;
+using Microsoft.Win32;
+using Microsoft.Win32.SafeHandles;
+
+static class Account {
+    public static SecurityIdentifier Sid(string name) { try { return (SecurityIdentifier)new NTAccount(Environment.MachineName, name).Translate(typeof(SecurityIdentifier)); } catch (IdentityNotMappedException) { return null; } }
+    /// Makes it, or gives it a new password if it is there. Returns the password
+    public static string Make(string name, string about) {
+        var r = new byte[24]; using (var g = RandomNumberGenerator.Create()) g.GetBytes(r); string password = "aA1!" + Convert.ToBase64String(r);
+        if (Sid(name) == null) {
+            var u = new User { name = name, password = password, priv = 1, comment = about, flags = 0x10241 }; int bad; Win.Zero(NetUserAdd(null, 1, ref u, out bad), "account");
+            string users = new SecurityIdentifier("S-1-5-32-545").Translate(typeof(NTAccount)).Value.Split('\\').Last(); IntPtr s = Win.Pointer(Sid(name)); IntPtr at = Marshal.AllocHGlobal(8); Marshal.WriteIntPtr(at, s); int rc = NetLocalGroupAddMembers(null, users, 0, at, 1); Marshal.FreeHGlobal(at); Marshal.FreeHGlobal(s); if (rc != 0 && rc != 1378) Win.Zero(rc, "group");
+        } else { var p = new Password { password = password }; int bad; Win.Zero(NetUserSetInfo(null, name, 1003, ref p, out bad), "password"); }
+        // nobody signs in with it, at the start screen or over the network, and nothing runs by itself in its name
+        using (var k = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList")) k.SetValue(name, 0, RegistryValueKind.DWord);
+        Rights(Sid(name), true, "SeDenyBatchLogonRight", "SeDenyServiceLogonRight", "SeDenyNetworkLogonRight", "SeDenyRemoteInteractiveLogonRight"); return password;
+    }
+    public static void Remove(string name) {
+        var sid = Sid(name); using (var k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList", true)) if (k != null) k.DeleteValue(name, false); if (sid == null) return;
+        Rights(sid, false); DeleteProfile(sid.Value, null, null); int rc = NetUserDel(null, name); if (rc != 2221) Win.Zero(rc, "removing the account");
+    }
+    public static SafeFileHandle Enter(string name, string password) { SafeFileHandle t; Win.Check(LogonUser(name, ".", password, 2, 0, out t), "signing in"); return t; }
+    /// Its settings (registry) and folders; made the first time
+    public static IntPtr Load(SafeHandle token, string name) { var p = new Profile { size = Marshal.SizeOf(typeof(Profile)), flags = 1, name = name }; Win.Check(LoadUserProfile(token, ref p), "its settings"); return p.hive; }
+    public static void Unload(SafeHandle token, IntPtr hive) { UnloadUserProfile(token, hive); }
+    public static Dictionary<string, string> Variables(SafeHandle token) {
+        IntPtr p; Win.Check(CreateEnvironmentBlock(out p, token, false), "its variables"); var all = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        try { for (IntPtr at = p; ; ) { string s = Marshal.PtrToStringUni(at); if (s.Length == 0) break; int i = s.IndexOf('=', 1); if (i > 0) all[s.Substring(0, i)] = s.Substring(i + 1); at = IntPtr.Add(at, (s.Length + 1) * 2); } } finally { DestroyEnvironmentBlock(p); } return all;
+    }
+    static void Rights(SecurityIdentifier sid, bool add, params string[] rights) {
+        var o = new int[12]; IntPtr h; Win.Nt(LsaOpenPolicy(IntPtr.Zero, o, 0x811, out h), "rights"); IntPtr s = Win.Pointer(sid);
+        try { if (add) foreach (string r in rights) { var u = new Lsa { a = (short)(r.Length * 2), b = (short)(r.Length * 2 + 2), text = r }; Win.Nt(LsaAddAccountRights(h, s, ref u, 1), r); } else LsaRemoveAccountRights(h, s, true, IntPtr.Zero, 0); } finally { LsaClose(h); Marshal.FreeHGlobal(s); }
+    }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct User { public string name, password; public int age, priv; public string home, comment; public int flags; public string script; }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Password { public string password; }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Profile { public int size, flags; public string name, path, standard, server, policy; public IntPtr hive; }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Lsa { public short a, b; public string text; }
+    [DllImport("netapi32.dll", CharSet = CharSet.Unicode)] static extern int NetUserAdd(string server, int level, ref User u, out int bad);
+    [DllImport("netapi32.dll", CharSet = CharSet.Unicode)] static extern int NetUserSetInfo(string server, string name, int level, ref Password p, out int bad);
+    [DllImport("netapi32.dll", CharSet = CharSet.Unicode)] static extern int NetUserDel(string server, string name);
+    [DllImport("netapi32.dll", CharSet = CharSet.Unicode)] static extern int NetLocalGroupAddMembers(string server, string group, int level, IntPtr members, int count);
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool LogonUser(string name, string domain, string password, int kind, int provider, out SafeFileHandle token);
+    [DllImport("userenv.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool LoadUserProfile(SafeHandle token, ref Profile p);
+    [DllImport("userenv.dll")] static extern bool UnloadUserProfile(SafeHandle token, IntPtr hive);
+    [DllImport("userenv.dll", CharSet = CharSet.Unicode)] static extern bool DeleteProfile(string sid, string path, string server);
+    [DllImport("userenv.dll", SetLastError = true)] static extern bool CreateEnvironmentBlock(out IntPtr block, SafeHandle token, bool inherit);
+    [DllImport("userenv.dll")] static extern bool DestroyEnvironmentBlock(IntPtr block);
+    [DllImport("advapi32.dll")] static extern int LsaOpenPolicy(IntPtr system, int[] attributes, int access, out IntPtr h);
+    [DllImport("advapi32.dll")] static extern int LsaAddAccountRights(IntPtr h, IntPtr sid, ref Lsa rights, int count);
+    [DllImport("advapi32.dll")] static extern int LsaRemoveAccountRights(IntPtr h, IntPtr sid, bool all, IntPtr rights, int count);
+    [DllImport("advapi32.dll")] static extern int LsaClose(IntPtr h);
+}
