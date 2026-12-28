@@ -8,7 +8,8 @@ tun() { sudo python3 claude-guard/test/tunnel.py > /tmp/tun 2>&1 & sleep 1.5; };
 door() { cut -d' ' -f1 $C/gate.*.door | head -1; }; gate() { cut -d' ' -f2 $C/gate.*.door | head -1; }; st() { cut -f1 $C/state 2>/dev/null; }
 through() { curl -s -m "${1:-6}" -o /dev/null -w '%{http_connect}' --noproxy '' -x "http://127.0.0.1:$(door)" https://claude.ai/cdn-cgi/trace; }
 timed() { local t r; t="$(now)"; r="$(through 12)"; echo "$r $(since "$t")"; }
-held() { lsof -nP -iTCP -a -p "$(pgrep -P "$(gate)" | paste -sd, -)" 2>/dev/null | grep -c ESTABLISHED; }
+relays() { pgrep -P "$(gate)" | paste -sd, -; }      # the gate has one process for each connection that it passes on
+held() { local k; k="$(relays)"; [ -n "$k" ] || { echo 0; return; }; lsof -nP -iTCP -a -p "$k" 2>/dev/null | grep -c ESTABLISHED; }
 cpu() { ps -o time= -p "$1" 2>/dev/null | awk -F'[:.]' '{ print ($1 * 60 + $2) * 100 + $3 }'; }      # in hundredths of a second
 ended() { for i in $(seq 160); do pgrep -f 'ClaudeGuard --drive' > /dev/null || break; sleep 0.5; done; }
 untun 2>/dev/null; sleep 1; tun; bash /tmp/confirm; rm -f $C/stop
@@ -17,14 +18,15 @@ echo "--- the watch is stopped while a program runs behind the wall"
 (bash "$W" run /bin/sleep 70 > /tmp/w1 2>&1 &); for i in $(seq 80); do pgrep -f '^/bin/sleep 70' > /dev/null && ls $C/gate.*.beat > /dev/null 2>&1 && break; sleep 0.5; done; sleep 2
 watch="$(cat $C/gate.*.watch)"; echo "watch $watch, gate $(gate), door $(door)"; ps -o command= -p "$watch" | grep -q onlyvpn.sh || no "that is not the watch"
 [ "$(through)" = 200 ] && yes "with the watch, the gate lets a connection through" || no "the gate lets nothing through: $(through)"
-rm -f /tmp/held; (curl -s -m 70 --limit-rate 4k -o /dev/null --noproxy '' -x "http://127.0.0.1:$(door)" "https://speed.cloudflare.com/__down?bytes=5000000"; echo "curl ended with $?" > /tmp/held) > /dev/null 2>&1 &
-sleep 4; n="$(held)"; long=0; [ "$n" -ge 1 ] && [ ! -e /tmp/held ] && { long=1; yes "a download runs through the gate"; } || echo "note  no long download could be started ($n, $(cat /tmp/held 2>/dev/null)), so cutting it cannot be shown"
+rm -f /tmp/held; (curl -s -m 70 --limit-rate 100k -o /dev/null --noproxy '' -x "http://127.0.0.1:$(door)" "https://speed.cloudflare.com/__down?bytes=90000000"; echo "curl ended with $?" > /tmp/held) > /dev/null 2>&1 &
+sleep 4; n="$(held)"; kids="$(relays)"; long=0; [ "$n" -ge 1 ] && [ ! -e /tmp/held ] && { long=1; yes "a download runs through the gate (relay $kids)"; } || echo "note  no long download could be started ($n, $(cat /tmp/held 2>/dev/null)), so cutting it cannot be shown"
 sleep 4; kill -KILL "$watch"; t="$(now)"; sleep 1.5; r="$(through 3)"      # the last look is more than 3 seconds old by now, and nobody looks again
 [ "$r" != 200 ] && yes "2 seconds after the watch was stopped, no new connection gets through (answer: ${r:-none})" || no "a new connection still gets through without the watch"
 [ $long = 0 ] || [ ! -e /tmp/held ] || { long=0; echo "note  the download ended by itself"; }
 for i in $(seq 40); do r="$(through 2)"; [ "$r" = 502 ] && break; sleep 0.5; done
 [ "$r" = 502 ] && yes "$(since "$t") seconds after it, the gate refuses at once and by itself" || no "the gate still answers ${r:-nothing}"
-sleep 3; n="$(held)"; [ "$n" = 0 ] || no "$n connections are still open"; [ $long = 0 ] || { [ -e /tmp/held ] && yes "and the download that was running is cut: $(cat /tmp/held)" || no "the download still runs"; }; pkill -f '^/bin/sleep 70'; sleep 2
+sleep 1; n="$(held)"; [ -z "$(relays)" ] && [ "$n" = 0 ] && yes "and it has ended every connection that it was passing on" || no "$n connections are still open, by $(relays)"
+if [ $long = 1 ]; then for i in $(seq 20); do [ -e /tmp/held ] && break; sleep 0.5; done; [ -e /tmp/held ] && yes "the download that was running is cut: $(cat /tmp/held)" || no "the download still runs"; fi; pkill -f '^/bin/sleep 70'; sleep 2
 
 echo "--- what it costs while Claude sits idle"
 rm -f /tmp/cost; (ONLYVPN_COST=/tmp/cost "$G" --drive --for=88 > /tmp/d3 2>&1 &); for i in $(seq 120); do grep -q ' running ' /tmp/d3 && break; sleep 0.5; done; t="$(now)"; sleep 14
