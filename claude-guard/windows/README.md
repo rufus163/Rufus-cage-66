@@ -78,4 +78,17 @@ Between two looks at the address a few seconds can pass. Before each new connect
 
 `proof/` compares the ways to build such a wall: nothing, an AppContainer, an account, an account with filter rules, an empty network, and all of it together. Each way to read something or get out (`Ways.cs`) is tried in all of them, and packets that leave the PC are recorded from outside. `test.ps1` uses the finished app as a person would. Both change the PC they run on; GitHub runs them on Windows Server 2025 and Windows 11.
 
+The numbers of 28 December 2026, on Windows Server 2025. How many ways told the address, how many private files could be opened, and how many ways out sent something past the VPN:
+
+| | IPv4 | IPv6 | Router | Private files | Got out |
+|---|---|---|---|---|---|
+| No protection | 25 | 15 | 15 | 21 | 34 |
+| AppContainer (the Claude app does not start in it) | 14 | 10 | 8 | 0 | 1 |
+| Separate account | 26 | 15 | 14 | 3 | 31 |
+| Account and filter rules | 25 | 15 | 14 | 3 | 9 |
+| Account and empty network | 8 | 4 | 4 | 3 | 3 |
+| **Claude Guard**, also on Windows 11 | **0** | **0** | **0** | **0** | **0** |
+
+Some ways did not work without protection on these machines either, so there they prove nothing: Wi-Fi details, location, the list of networks, WSL (no Linux installed), Delivery Optimization, web folders, a program started by Explorer or as a service, a virtual machine's socket, and listening for announcements at home.
+
 Not made by Anthropic.
