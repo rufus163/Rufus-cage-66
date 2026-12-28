@@ -1,5 +1,6 @@
 # Uses the finished program as a person would, on a real Windows: only for test machines, as it changes the PC it runs on.
 #   window   what the window looks like, with made-up PCs
+#   refuse   no VPN, and one that lets out with the real address: Claude is not started
 #   use      set up, look, confirm the VPN, start Claude, change the address, lose the VPN, remove: with a picture or a look from outside each time
 #   signin   presses "Get started" in Claude, and hands a sign-in link back to it
 param([string]$Exe, [string]$Out, [string]$Part)
@@ -39,13 +40,14 @@ function Touched {
 $before = Touched; $before | Where-Object { $_ -match '^(accounts|users|service|rules)' }
 
 '---- set up'; $p = Start-Process $Exe -ArgumentList '--setup' -Wait -PassThru; Expect 'it sets itself up' ($p.ExitCode -eq 0 -and (Test-Path $app)); $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-if ($Part -eq 'use') {
+if ($Part -eq 'refuse') {
     '---- without a VPN'; Tell check | Out-Null; $s = Settle; Rows $s; "took $($s.Took) s"; Expect 'red: no VPN, and no Claude is fetched' ((Red $s) -match 'Your VPN' -and -not $s.Good -and -not $s.Version); Tell start | Out-Null; $s = Settle; Expect 'it does not start Claude' (-not $s.Running -and -not (Get-Process claude -ErrorAction SilentlyContinue))
     '---- with a "VPN" that lets out with the real address'; Vpn $true; Tell check | Out-Null; $s = Settle; Rows $s; "took $($s.Took) s"; Expect 'red: the real address' ((Red $s) -match "What Claude's servers would see"); Tell start | Out-Null; $s = Settle; Expect 'it does not start Claude' (-not $s.Running)
 }
+if ($Part -ne 'refuse') {
 # from here on Claude Guard cannot find out this PC's address on the internet, so that of the made-up VPN counts as another one
-New-NetFirewallRule -DisplayName test -Direction Outbound -Program $app -Action Block -RemoteAddress '1.0.0.0-126.255.255.255', '128.0.0.0-203.0.112.255', '203.0.114.0-223.255.255.255' | Out-Null; if ($Part -ne 'use') { Vpn $true }
-Restart-Service ClaudeGuard -ErrorAction SilentlyContinue; Tell check | Out-Null; $s = Settle; if ($Part -eq 'use') { Rows $s }; Expect 'red: an address that is not confirmed' ((Red $s) -match 'have not confirmed' -and -not $s.Good)
+New-NetFirewallRule -DisplayName test -Direction Outbound -Program $app -Action Block -RemoteAddress '1.0.0.0-126.255.255.255', '128.0.0.0-203.0.112.255', '203.0.114.0-223.255.255.255' | Out-Null; Vpn $true
+Tell check | Out-Null; $s = Settle; if ($Part -eq 'use') { Rows $s }; Expect 'red: an address that is not confirmed' ((Red $s) -match 'have not confirmed' -and -not $s.Good)
 foreach ($a in $s.New) { Tell confirm ($a -split ' ')[0] | Out-Null }; $s = Settle; '---- after confirming it'; Rows $s; "took $($s.Took) s, Claude $($s.Version)"; Expect 'all green, and Claude is there' ($s.Good -and $s.Version)
 if (-not $s.Good) { Log; exit 1 }
 $old = @(Get-Content $log).Count; function Asked { Get-Content $log | Select-Object -Skip $old }; Tell start | Out-Null; $t = Until 90 { param($s) $s.Running }; Expect "Claude starts ($t s)" ($t -ge 0); Start-Sleep 22; $c = Get-Process claude -ErrorAction SilentlyContinue; $w = $c | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1; Expect "its window is there: $($w.MainWindowTitle)" ([bool]$w)
@@ -68,6 +70,7 @@ if ($Part -eq 'signin') {
     # and the browser that Claude opens for "Continue with Google": it has to be behind the wall as well
     [W.U]::SetCursorPos([int](($r[0] + $r[2]) / 2), [int]($r[1] + ($r[3] - $r[1]) * 0.338)) | Out-Null; Start-Sleep 1; [W.U]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); [W.U]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero); Start-Sleep 18; Picture 'signin-2'; Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { "window: $($_.ProcessName): $($_.MainWindowTitle)" }; Get-CimInstance Win32_Process -Filter "Name='msedge.exe' or Name='chrome.exe' or Name='firefox.exe'" | Select-Object -First 3 | ForEach-Object { '   ' + $(if ($_.CommandLine) { $_.CommandLine.Substring(0, [Math]::Min(200, $_.CommandLine.Length)) }) + ' as ' + (Invoke-CimMethod -InputObject $_ -MethodName GetOwner).User }
     'asked for since:'; Asked | Group-Object | Sort-Object Count -Descending | Select-Object -First 25 | ForEach-Object { "   $($_.Count) $($_.Name)" }
+}
 }
 '---- remove'; Log; $t = [Diagnostics.Stopwatch]::StartNew(); $p = Start-Process $app -ArgumentList '--remove', '--quiet' -Wait -PassThru -RedirectStandardOutput "$Out\removed.txt"; Get-Content "$Out\removed.txt"; Expect "it removes itself after $([int]$t.Elapsed.TotalSeconds) s ($($p.ExitCode))" ($p.ExitCode -eq 0); $t = 0; while ((Test-Path 'C:\Program Files\Claude Guard') -and $t++ -lt 30) { Start-Sleep 1 }; Expect "its folder is gone after $t s" (-not (Test-Path 'C:\Program Files\Claude Guard')); if ($p.ExitCode) { Log }; Expect 'its data is gone' (-not (Test-Path 'C:\ProgramData\Claude Guard') -and -not (Test-Path 'HKLM:\SOFTWARE\Claude Guard') -and -not (Test-Path 'C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Claude Guard.lnk'))
 $after = Touched; $diff = Compare-Object $before $after; Expect 'Windows is as it was before' (-not $diff); $diff | ForEach-Object { "      $($_.SideIndicator) " + $_.InputObject.Substring(0, [Math]::Min(700, $_.InputObject.Length)) }
