@@ -124,6 +124,9 @@ static class Win {
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetKernelObjectSecurity(SafeHandle h, int what, byte[] sd);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern SafeFileHandle CreateFile(string name, uint access, int share, IntPtr security, int how, int flags, IntPtr template);
     public static byte[] Security(SafeHandle h) { int n; GetKernelObjectSecurity(h, 4, null, 0, out n); var b = new byte[n]; return n > 0 && GetKernelObjectSecurity(h, 4, b, n, out n) ? b : null; }
+    /// What kind of device it is, as its driver says
+    public static int Device(SafeHandle h) { var io = new IntPtr[2]; var b = new int[2]; return NtQueryVolumeInformationFile(h, io, b, 8, 4) == 0 ? b[0] : 0; }
+    [DllImport("ntdll.dll")] static extern int NtQueryVolumeInformationFile(SafeHandle h, [Out] IntPtr[] io, [Out] int[] b, int size, int what);
     public static bool Security(SafeHandle h, byte[] sd) { return SetKernelObjectSecurity(h, 4, sd); }
     [DllImport("ntdll.dll")] static extern int NtOpenFile(out SafeFileHandle h, int access, IntPtr attributes, IntPtr[] status, int share, int options);
     [DllImport("ntdll.dll")] static extern int NtOpenDirectoryObject(out SafeFileHandle h, int access, IntPtr attributes);
@@ -146,7 +149,7 @@ static class Win {
     public static byte[] Refuse(byte[] was, SecurityIdentifier sid, int access, bool below = false, bool later = false) {
         var sd = new RawSecurityDescriptor(was, 0); var acl = sd.DiscretionaryAcl; if (acl == null) { if (access == 0) return null; acl = new RawAcl(2, 2); acl.InsertAce(0, new CommonAce(AceFlags.None, AceQualifier.AccessAllowed, 0x1F01FF, new SecurityIdentifier("S-1-1-0"), false, null)); sd.DiscretionaryAcl = acl; sd.SetFlags(sd.ControlFlags | ControlFlags.DiscretionaryAclPresent); }
         for (int i = acl.Count - 1; i >= 0; i--) { var a = acl[i] as CommonAce; if (a != null && a.SecurityIdentifier == sid && a.AceQualifier == AceQualifier.AccessDenied) acl.RemoveAce(i); }
-        if (access != 0) acl.InsertAce(0, new CommonAce(later ? AceFlags.ContainerInherit | AceFlags.ObjectInherit | AceFlags.InheritOnly | AceFlags.NoPropagateInherit : below ? AceFlags.ContainerInherit : AceFlags.None, AceQualifier.AccessDenied, access, sid, false, null));
+        if (access != 0) acl.InsertAce(0, new CommonAce(later && below ? AceFlags.ContainerInherit | AceFlags.InheritOnly : later ? AceFlags.ContainerInherit | AceFlags.ObjectInherit | AceFlags.InheritOnly | AceFlags.NoPropagateInherit : below ? AceFlags.ContainerInherit : AceFlags.None, AceQualifier.AccessDenied, access, sid, false, null));
         var b = new byte[sd.BinaryLength]; sd.GetBinaryForm(b, 0); return b.SequenceEqual(was) ? null : b;
     }
 }

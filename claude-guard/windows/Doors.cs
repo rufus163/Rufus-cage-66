@@ -23,7 +23,7 @@ class Doors {
 
     /// Everything, once. Returns what it did
     public string Shut(bool on) {
-        said.Clear(); if ((Part & 1) != 0) foreach (string k in Settings) { if (Only != null && k != Only) continue; bool below = k.EndsWith("*"); int n = Key(k.TrimEnd('*', '\\'), on, below); Say((on ? "closed " : "opened ") + k + ": " + n); }
+        said.Clear(); if ((Part & 1) != 0) foreach (string k in Settings) { if (Only != null && k != Only) continue; bool below = k.EndsWith("*"); int n = Key(k.TrimEnd('*', '\\'), on, below, k.EndsWith("**")); Say((on ? "closed " : "opened ") + k + ": " + n); }
         if ((Part & 2) != 0) Helpers(on); if ((Part & 4) != 0) Folders(on); Again(on); return said.ToString();
     }
     /// Other folders than before may be used
@@ -36,16 +36,16 @@ class Doors {
     public string[] Loop = { };
 
     // ---------- the registry ----------
-    // with * at the end: everything below it too. Not below Tcpip\Parameters: network programming starts there
+    // with * at the end: everything below it too; with **: only that. Not below Tcpip\Parameters: network programming starts there
     public static readonly string[] Settings = {
-        @"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters", @"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\*", @"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\DNSRegisteredAdapters\*", @"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\PersistentRoutes", @"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\NsiObjectSecurity",
-        @"SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters", @"SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters\Interfaces\*", @"SYSTEM\CurrentControlSet\Services\NetBT\Parameters\*", @"SYSTEM\CurrentControlSet\Services\Dnscache\Parameters\*", @"SYSTEM\CurrentControlSet\Services\Dhcp\*", @"SYSTEM\CurrentControlSet\Services\NlaSvc\*",
+        @"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters", @"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\**", @"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\DNSRegisteredAdapters\*", @"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\PersistentRoutes", @"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\NsiObjectSecurity",
+        @"SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters", @"SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters\Interfaces\**", @"SYSTEM\CurrentControlSet\Services\NetBT\Parameters\*", @"SYSTEM\CurrentControlSet\Services\Dnscache\Parameters\*", @"SYSTEM\CurrentControlSet\Services\Dhcp\*", @"SYSTEM\CurrentControlSet\Services\NlaSvc\*",
         @"SYSTEM\CurrentControlSet\Services\iphlpsvc\*", @"SYSTEM\CurrentControlSet\Services\hns\*", @"SYSTEM\CurrentControlSet\Services\WinNat\*", @"SYSTEM\CurrentControlSet\Services\SharedAccess\*", @"SYSTEM\CurrentControlSet\Services\LanmanServer\*", @"SYSTEM\CurrentControlSet\Services\bam\*", @"SYSTEM\CurrentControlSet\Services\WlanSvc\*",
         @"SYSTEM\CurrentControlSet\Control\Nsi\*", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\NetworkList\*", @"SOFTWARE\Microsoft\WlanSvc\*", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Virtualization\*" };
-    int Key(string path, bool on, bool below) {
+    int Key(string path, bool on, bool below, bool only = false) {
         if (on && Loop.Any(l => path.EndsWith(l, StringComparison.OrdinalIgnoreCase))) return 0; SafeRegistryHandle k; int rc = RegOpenKeyEx((IntPtr)unchecked((int)0x80000002), path, 4, 0x60119, out k); if (rc != 0) return rc == 2 ? 0 : -rc; int n = 0;
         using (k) {
-            int size = 0; RegGetKeySecurity(k, 4, null, ref size); var b = new byte[size]; if (RegGetKeySecurity(k, 4, b, ref size) == 0) { b = Win.Refuse(b, sid, on ? 0xF003F : 0, below); if (b != null && RegSetKeySecurity(k, 4, b) == 0) n++; }
+            int size = 0; RegGetKeySecurity(k, 4, null, ref size); var b = new byte[size]; if (RegGetKeySecurity(k, 4, b, ref size) == 0) { b = Win.Refuse(b, sid, on ? 0xF003F : 0, below, only); if (b != null && RegSetKeySecurity(k, 4, b) == 0) n++; }
             for (int i = 0; below; i++) { var name = new StringBuilder(256); int length = 256; if (RegEnumKeyEx(k, i, name, ref length, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero) != 0) break; int m = Key(path + "\\" + name, on, true); if (m > 0) n += m; }
         }
         return n;
@@ -91,11 +91,14 @@ class Doors {
 
     // ---------- network folders, network cards and other drives, below what files and connections are ----------
     static readonly Regex Closed = new Regex(@"^(Mup|LanmanRedirector|LanmanDatagramReceiver|WebDavRedirector|MRxDAV|RdpDr|TSClient|P9Rdr|Netb.*|NPF.*|Ndis|Ndisuio|NdisWan.*|NDMP\d+|Tcp6?|Udp6?|RawIp6?|Ip6?|Tdx|\{[0-9A-F-]{36}\}|HarddiskVolume\d+|HarddiskVolumeShadowCopy\d+|Volume.*|CdRom\d+|Floppy\d+|VeraCrypt.*|TrueCrypt.*|ImDisk.*|VBox.*|hgfs|vmhgfs.*|vsock)$", RegexOptions.IgnoreCase);
+    // and whatever says that it has to do with networks, network folders or modems, except these two: programs talk to each other on this PC through them
+    static readonly HashSet<int> Kinds = new HashSet<int> { 0x05, 0x06, 0x10, 0x12, 0x13, 0x14, 0x17, 0x1B, 0x21, 0x28, 0x2B, 0x2E, 0x35, 0x36, 0x38 };
+    static readonly Regex Open = new Regex(@"^(Afd|Nsi|NamedPipe|Null)$", RegexOptions.IgnoreCase);
     void Devices(bool on) {
         var keep = new HashSet<string>(new[] { Root }.Concat(open).Select(d => Target(Path.GetPathRoot(d).TrimEnd('\\'))), StringComparer.OrdinalIgnoreCase); var well = new List<string>(); var not = new List<string>();
         foreach (string folder in new[] { @"\Device", @"\Device\NPCAP" }) foreach (var o in Win.Objects(folder)) {
-            string name = folder + "\\" + o.Key; if (o.Value != "Device" || !(Closed.IsMatch(o.Key) || folder != @"\Device") || keep.Contains(name)) continue;
-            using (var h = Win.Object(name, false)) { var was = h == null ? null : Win.Security(h); if (was == null) { not.Add(o.Key); continue; } var b = Win.Refuse(was, sid, on ? 0x1F01FF : 0); if (b != null && !Win.Security(h, b)) not.Add(o.Key); else well.Add(o.Key); }
+            string name = folder + "\\" + o.Key; if (o.Value != "Device" || keep.Contains(name) || Open.IsMatch(o.Key)) continue; bool named = Closed.IsMatch(o.Key) || folder != @"\Device";
+            using (var h = Win.Object(name, false)) { if (!named && (h == null || !Kinds.Contains(Win.Device(h)))) continue; var was = h == null ? null : Win.Security(h); if (was == null) { not.Add(o.Key); continue; } var b = Win.Refuse(was, sid, on ? 0x1F01FF : 0); if (b != null && !Win.Security(h, b)) not.Add(o.Key); else well.Add(o.Key); }
         }
         Say((on ? "closed" : "opened") + " devices: " + string.Join(" ", well) + (not.Count > 0 ? "; NOT: " + string.Join(" ", not) : ""));
     }
