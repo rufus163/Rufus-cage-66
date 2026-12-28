@@ -1,6 +1,6 @@
 # Runs every way in and out behind one option, and says from outside what got through. Changes the PC it runs on: only for test machines.
 param([string]$Option, [switch]$App, [switch]$Show)
-$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; $here = $PSScriptRoot; $numbers = @{ none = 1; box = 2; account = 3; firewall = 4; empty = 5; guard = 6; guardjob = 7; why = 8; guardlow = 9; guardhook = 10; guardmic = 11 }; $set = $numbers[$Option]
+$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; $here = $PSScriptRoot; $numbers = @{ none = 1; box = 2; account = 3; firewall = 4; empty = 5; guard = 6; guardjob = 7; why = 8; guardlow = 9; guardhook = 10; guardmic = 11; feel = 12 }; $set = $numbers[$Option]
 New-Item -ItemType Directory -Force C:\cg | Out-Null; $src = Split-Path $here; $net = "$env:windir\Microsoft.NET\Framework64\v4.0.30319"
 & "$net\csc.exe" /nologo /optimize+ /codepage:65001 /platform:x64 /out:C:\cg\Proof.exe /lib:"$net\WPF" /r:System.Management.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll ('Account', 'Desktop', 'Doors', 'Firewall', 'Network', 'Opening', 'Passage', 'Reach', 'Self', 'Ways', 'Win' | ForEach-Object { "$src\$_.cs" }) "$here\Proof.cs" "$here\Hands.cs"; if ($LASTEXITCODE) { exit 1 }
 icacls C:\cg /grant '*S-1-5-32-545:(OI)(CI)RX' /q | Out-Null
@@ -43,6 +43,7 @@ foreach ($n in 'WlanSvc', 'lfsvc') { try { Set-Service $n -StartupType Manual; S
 foreach ($x in @(@('HKLM:\SYSTEM\CurrentControlSet\Services\lfsvc\Service\Configuration', 'Status'), @('HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Sensor\Overrides\{BFA794E4-F964-4FDB-90F6-51056BFE4B44}', 'SensorPermissionState'))) { if (-not (Test-Path $x[0])) { New-Item -Force $x[0] | Out-Null }; Set-ItemProperty $x[0] $x[1] 1 -Type DWord }
 foreach ($k in 'HKLM:', 'HKCU:') { $p = "$k\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\location"; New-Item -Force "$p\NonPackaged" | Out-Null; Set-ItemProperty $p Value Allow; Set-ItemProperty "$p\NonPackaged" Value Allow }
 Restart-Service lfsvc -ErrorAction SilentlyContinue
+if ($Option -eq 'feel') { $env:CG_HERE = $here; C:\cg\Proof.exe feel $set; Get-ChildItem C:\cg\feel*.jpg | ForEach-Object { "PICTURE $($_.Name) " + [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)) }; exit 0 }
 if ($Option -eq 'why') {
     ssh-keygen -q -t ed25519 -N '""' -f "$h\.ssh\cgkey"; . "$here\microphone.ps1"
     $env:CG_CDB = "C:\Program Files (x86)\Windows Kits\10\Debuggers\$(if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' })\cdb.exe"; "debugger: $(Test-Path $env:CG_CDB)"

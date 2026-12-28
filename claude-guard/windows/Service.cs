@@ -249,7 +249,7 @@ class Service : ServiceBase {
                 // your other Claude, opened meanwhile, has no protection
                 if (state.Running && Now - loose > 10000) { loose = Now; state.Loose = Others().Count > 0; if (state.Loose && !told) { Say("another Claude is open"); Show(); } told = state.Loose; } else if (!state.Running) state.Loose = told = false;
                 lock (one) { foreach (var r in runs.Where(r => Win.Count(r.Job) == 0).ToList()) { runs.Remove(r); Kill(r); } if (runs.Count > 0 && !Runs("claude") && !Runs("terminal") || runs.Count == 0 && state.Running) End(); }
-                if (w != null && state.Running && Taste.Light(userSid, w.Sid.Value)) w.Theme();
+                if (w != null && state.Running && Taste.Light(userSid, w.Sid.Value)) w.Look();
                 var seen = gate.Last; string land = seen == null ? "" : seen.Country, was = Kept.Text("country"); if (state.Running && gate.State == Why.Open && land != "" && was != null && was != land && warned != land) { warned = land; state.Warn = "Your VPN's country changed from " + Zone.Name(was) + " to " + Zone.Name(land) + ". Claude goes on, as you confirmed this address."; Say("another country"); Show(); }
                 if (!state.Running && !state.Busy && Now - asked > 90000) { Say("nobody is here"); Task.Run(() => Stop()); return; }
             } catch (Exception e) { Say("" + e); }

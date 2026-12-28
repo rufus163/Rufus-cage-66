@@ -31,6 +31,14 @@ static class Desktop {
         IntPtr station = OpenWindowStation("winsta0", false, 0x60000), was = GetProcessWindowStation(); Win.Check(station != IntPtr.Zero, "screen"); SetProcessWindowStation(station);
         try { Allow(station, sid, onStation); IntPtr d = OpenDesktop("default", 0, false, 0x60000 | 0x81); Win.Check(d != IntPtr.Zero, "desktop"); try { Allow(d, sid, onDesktop); } finally { CloseDesktop(d); } } finally { SetProcessWindowStation(was); CloseWindowStation(station); }
     }
+    /// Tells Claude's windows that Windows looks different now, light or dark: Windows said it before Claude's account knew
+    public static void Look(SecurityIdentifier sid) {
+        EnumWindows((w, x) => { int id; GetWindowThreadProcessId(w, out id); IntPtr p = Win.OpenProcess(0x1000, false, id); if (p == IntPtr.Zero) return true; Microsoft.Win32.SafeHandles.SafeFileHandle t; bool his = false; if (Win.OpenProcessToken(p, 8, out t)) using (t) using (var who = new WindowsIdentity(t.DangerousGetHandle())) his = who.User == sid; Win.CloseHandle(p); IntPtr n; if (his) SendMessageTimeout(w, 0x1A, IntPtr.Zero, "ImmersiveColorSet", 2, 500, out n); return true; }, IntPtr.Zero);
+    }
+    delegate bool Each(IntPtr w, IntPtr x);
+    [DllImport("user32.dll")] static extern bool EnumWindows(Each f, IntPtr x);
+    [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr w, out int id);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr w, int m, IntPtr a, string b, int how, int ms, out IntPtr n);
     public static void Close(SecurityIdentifier sid) { Open(sid, 0, 0); }
     static void Allow(IntPtr h, SecurityIdentifier sid, int access) {
         int what = 4, n; GetUserObjectSecurity(h, ref what, null, 0, out n); var b = new byte[n]; Win.Check(GetUserObjectSecurity(h, ref what, b, n, out n), "permissions of the screen"); var sd = new RawSecurityDescriptor(b, 0); var acl = sd.DiscretionaryAcl; if (acl == null) return;

@@ -39,7 +39,7 @@ static class Proof {
         Win.Privilege("SeTcbPrivilege", "SeAssignPrimaryTokenPrivilege", "SeIncreaseQuotaPrivilege", "SeBackupPrivilege", "SeRestorePrivilege", "SeSecurityPrivilege", "SeTakeOwnershipPrivilege", "SeDebugPrivilege");
         if (a[0] == "clean") { Firewall.Open(false, Console.WriteLine); Account.Remove(Name); Console.WriteLine("clean"); return 0; }
         string option = a[0]; if (option == "guardlow") Level = 4000; int set = int.Parse(a[1]); string line = a.Length > 2 ? a[2] : null; Console.WriteLine("== " + option);
-        if (option == "why") return Why();
+        if (option == "why") return Why(); if (option == "feel") return Feel();
         using (var place = Place(option)) {
             if (line != null) {      // a program with a window: starts it, and looks after a while
                 foreach (string k in new[] { "HTTP_PROXY", "HTTPS_PROXY" }) place.Variables[k] = "http://127.0.0.1:" + place.Port;
@@ -107,6 +107,21 @@ static class Proof {
         }
         return 0;
     }
+
+    /// Notifications and folder windows in a second account: refused by Windows as such, or by one of the measures? From nothing but the account to all of them
+    static int Feel() {
+        SetErrorMode(3); string password = Account.Password(); Account.Make(Name, "Test of Claude Guard", password, true); var sid = Account.Sid(Name); var t = Account.Enter(Name, password); IntPtr hive = Account.Load(t, Name); var v = Account.Variables(t); int session = Process.GetCurrentProcess().SessionId; Win.Session(t, session); Desktop.Names(session, sid, true); string home = v["USERPROFILE"];
+        Desktop.Open(sid, false); int network = Network.Make("Claude Guard test"); var loop = Network.Cards(network); v["CG_HERE"] = Environment.GetEnvironmentVariable("CG_HERE"); int n = 0;
+        Action<string, SafeHandle, int, bool> one = (name, token, doors, apart) => {
+            var d = new Doors(sid) { Loop = loop, Part = doors }; if (doors != 0) d.Shut(true); try { foreach (string what in new[] { "toast", "folder", "select", "shell", "link" }) { string file = @"C:\cg\feel" + n++ + ".txt"; Console.WriteLine("-- " + name + ": " + what);
+                using (var log = File.Open(file, FileMode.Create, FileAccess.Write, FileShare.ReadWrite)) using (var job = Win.Job()) { if (apart) Network.Join(job, network); try { using (var p = Win.Start(token, "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"" + v["CG_HERE"] + "\\feel.ps1\" " + what, @"C:\cg", v, new SafeHandle[] { job }, new SafeFileHandle(log.SafeFileHandle.DangerousGetHandle(), false))) { Console.WriteLine("     " + (p.Wait(25000) ? "ended with " + p.Code.ToString("x") : "did not end")); Folders(); if (what == "toast") Screen(@"C:\cg\feel" + n + ".jpg"); } } catch (Exception e) { Console.WriteLine("     not started: " + e.Message); } }
+                foreach (string l in File_(file).Split('\n')) if (l.Trim() != "") Console.WriteLine("     " + (l.Length > 300 ? l.Substring(0, 300) : l).Trim()); } } finally { if (doors != 0) d.Shut(false); }
+        };
+        one("only another account", t, 0, false); using (var every = Win.Less(t)) { Win.Mark(home, false, Level); Win.Mark(@"USERS\" + sid.Value, true, Level); Win.Mark(@"USERS\" + sid.Value + "_Classes", true, Level); Win.Trust(every, Level); Win.Policy(every, 0); one("less trust", every, 0, false); one("less trust, network of its own", every, 0, true); one("less trust, services closed", every, 16, true); one("less trust, helpers closed", every, 2, true); one("less trust, all closed", every, 31, true); }
+        using (var free = Win.Less(t, Doors.Groups)) { Win.Trust(free, Level); Win.Policy(free, 0); one("as in the app", free, 31, true); } Desktop.Close(sid); return 0;
+    }
+    /// Folder windows, and whose they are
+    static void Folders() { EnumWindows((w, x) => { if (IsWindowVisible(w) && (Hands.Class(w) == "CabinetWClass" || Hands.Class(w) == "#32770" || Hands.Class(w).StartsWith("Chrome_WidgetWin") || Hands.Class(w) == "Windows.UI.Core.CoreWindow")) { var s = new StringBuilder(200); GetWindowText(w, s, 200); int id; GetWindowThreadProcessId(w, out id); string who = "?"; try { SafeFileHandle k; IntPtr h = Win.OpenProcess(0x1000, false, id); Win.OpenProcessToken(h, 8, out k); using (k) using (var i = new WindowsIdentity(k.DangerousGetHandle())) who = i.Name.Split('\\').Last() == Name ? "the second account" : "yours"; Win.CloseHandle(h); } catch (Exception) { } string p = "?"; try { p = Process.GetProcessById(id).ProcessName; } catch (Exception) { } Console.WriteLine("     window of " + who + ", " + p + ": " + s); if (Hands.Class(w) == "CabinetWClass" || who == "the second account") Hands.Close(w); } return true; }, IntPtr.Zero); }
 
     sealed class Where : IDisposable { public SafeHandle Token; public SafeHandle[] Jobs; public Dictionary<string, string> Variables; public SecurityIdentifier Box; public int Port; public string Data = @"C:\cg\data"; public Action End = delegate { }; public void Dispose() { foreach (var j in Jobs) { Win.TerminateJobObject(j, 0); j.Dispose(); } Thread.Sleep(500); End(); if (Token != null) Token.Dispose(); } }
     /// Your rights, from a program of yours that is running here

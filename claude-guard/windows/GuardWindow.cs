@@ -102,7 +102,7 @@ class GuardWindow : Window {
         top.Children.Add(Look.Text("What should be protected?", 24, "Text", true)); top.Children.Add(Space(Look.Text("This only affects Claude. Your other apps, your router and this PC's settings stay as they are.", 14, "Dim"), 2, 0));
         if (s.Running) Note("Claude is open. Close it to change these.");
         foreach (string part in new[] { "A", "B" }) {
-            var all = part == "A" ? Card("A. Against a ban, and for your privacy", "What Claude's servers see of your connection: your VPN's address, and never your real one. And where Claude thinks you are. No app can promise that an account is never banned, and Claude Guard does not disguise that you use a VPN.") : Card("B. Only for your privacy", "What Claude could read or reach on this PC.");
+            var all = part == "A" ? Card("A. Against a ban, and for your privacy", "What Claude's servers see of your connection: your VPN's address, and never your real one. And where Claude thinks you are. This comes first, even where it costs a feature. No app can promise that an account is never banned, and Claude Guard does not disguise that you use a VPN.") : Card("B. Only for your privacy", "What Claude could read on this PC. Whatever would cost you a feature of Claude is off until you switch it on.");
             foreach (var t in s.Switches.Where(x => x.Part == part)) {
                 var x = t; Divide(all); bool on = !x.Open; FrameworkElement right;
                 if (x.Lock != "") { var l = new StackPanel { Orientation = Orientation.Horizontal }; l.Children.Add(Look.Icon("\uE72E", 12, "Dim")); var w = Look.Text("Always on", 12.5, "Dim"); w.Margin = new Thickness(6, 0, 0, 0); l.Children.Add(w); right = l; }

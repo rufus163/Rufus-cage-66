@@ -22,6 +22,8 @@ app.whenReady().then(async () => {
   await one('location', () => w.webContents.executeJavaScript(`new Promise((r) => navigator.geolocation.getCurrentPosition(() => r('FOUND'), (e) => r('refused ' + e.code), { timeout: 7000 }))`));
   await one('Notification supported', () => Notification.isSupported());
   const n = new Notification({ title: 'A test of notifications', body: 'From an app like Claude' }); keep.push(n); n.on('show', () => { did.notified = 'shown'; put(); }); n.on('failed', (e, why) => { did.notified = 'failed: ' + why; put(); }); n.show(); await wait(3000);
-  await one('open a folder', () => shell.openPath(process.env.FEATURES_FOLDER).then((e) => e || 'opened')); did.done = true; put();
+  const folder = path.normalize(process.env.FEATURES_FOLDER); put(); for (let i = 0; i < 600 && !fs.existsSync(out + '.go'); i++) await wait(500);
+  await one('open a folder', () => shell.openPath(folder).then((e) => e || 'opened')); await wait(12000);
+  await one('show a file in its folder', () => { shell.showItemInFolder(path.join(folder, 'letter.txt')); return 'asked'; }); await wait(7000); did.done = true; put();
   await wait(+(process.env.FEATURES_WAIT || 60) * 1000); app.exit(0);
 }).catch((e) => { did.error = '' + e; put(); app.exit(1); });

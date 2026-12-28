@@ -32,7 +32,7 @@ static class Kept {
 /// is off until you switch it on (part B). What costs no feature is always on
 static class Options {
     static bool Is(string name, string other) { return Path.DirectorySeparatorChar == '\\' && Kept.Text(name) == other; }
-    public static bool Keys { get { return !Is("keys", "closed"); } } public static bool Screen { get { return !Is("screen", "closed"); } } public static bool Localhost { get { return !Is("localhost", "closed"); } } public static bool Microphone { get { return !Is("microphone", "closed"); } }
+    public static bool Keys { get { return !Is("keys", "closed"); } } public static bool Screen { get { return !Is("screen", "closed"); } } public static bool Localhost { get { return Is("localhost", "open"); } } public static bool Microphone { get { return !Is("microphone", "closed"); } }
     /// Whether Claude goes on with an address of your VPN's that you have not confirmed
     public static bool Unpaused { get { return Is("pause", "open"); } }
     /// Whether Claude sees this PC's own time zone and region, and not those of your home
@@ -45,15 +45,16 @@ static class Options {
             new Switch { Id = "zone", Part = "A", Open = Zone, Title = "Always show Los Angeles time", Text = "Claude, its pages and Claude Code see the time zone America/Los_Angeles, wherever you are. The time zone and the clock of this PC stay as they are.", Off = "Claude sees the time zone of this PC, and so roughly where you are." },
             new Switch { Id = "region", Part = "A", Open = Region, Title = "Always show the United States as region", Text = "Your languages and their order stay the same. Only their region is another one for Claude: English (Singapore) becomes English (United States).", Off = "Claude sees the region that is set on this PC, and dates and numbers as they are written there." },
             new Switch { Id = "location", Part = "A", Title = "Where I am, and my Wi-Fi", Text = "Claude can ask neither Windows' location service nor the Wi-Fi card, which shows the networks around you. Both could tell another place than Los Angeles.", Lock = "Always on" },
+            new Switch { Id = "localhost", Part = "A", Open = Localhost, Title = "Hide my name servers and my network's name", Text = "Away from home they can be those of a provider there, which would tell the country. Node, Python and browsers still know the name \"localhost\", some other programs do not. 127.0.0.1 always works.", Off = "Local servers work in every program by the name \"localhost\". Programs can then look up the addresses of your name servers and the name of your network." },
+            new Switch { Id = "vpnfiles", Part = "A", Title = "My VPN app's own files", Text = "Your servers and their passwords are in there, and lists of connections, some with your real address.", Lock = "Always on" },
+            new Switch { Id = "others", Part = "A", Title = "Ways around the wall through my other programs", Text = "Claude cannot look into your running programs, type into them or make something start with Windows. Those would run outside of the wall, and so past your VPN.", Lock = "Always on" },
             new Switch { Id = "keys", Open = Keys, Title = "Hide my keys, logins and history", Text = "SSH keys, saved logins in files, and the history of your browsers and terminal. Your other files stay open to Claude either way.", Off = "Claude can use them for you, for example for Git. What it reads can end up with Anthropic, and there can be passwords in it, or traces of your real address." },
             new Switch { Id = "microphone", Open = Microphone, Title = "Keep my microphone from Claude", Text = "Claude and the programs it starts cannot listen.", Off = "Speaking with Claude works. Claude and the programs it starts can listen, and what they hear can end up with Anthropic. Windows' own microphone setting has to be on as well. A change counts from the next start of Claude." },
             new Switch { Id = "screen", Open = Screen, Title = "Keep my screen from Claude", Text = "Claude cannot take a picture of your screen. But then Windows' own dialogs in Claude, such as choosing a file or a folder, stay black, and the terminal with Claude Code cannot be opened.", Off = "Screenshots, choosing files and folders, and the terminal work. Claude and the programs it starts could take a picture of your screen, with whatever is on it." },
-            new Switch { Id = "localhost", Open = Localhost, Title = "Hide my name servers and my network's name", Text = "Node, Python and browsers still know the name \"localhost\", other programs do not. 127.0.0.1 always works.", Off = "Local servers work in every program, by the name \"localhost\". Programs could look up the addresses of your name servers, which is often your router's, and the name of your network." },
-            new Switch { Id = "account", Title = "Passwords that Windows keeps, and my other programs", Text = "Claude runs in a Windows account of its own. It cannot read what Windows keeps for you in its Credential Manager, look into your running programs, type into them, or make something start with Windows.", Lock = "Always on" },
-            new Switch { Id = "vpnfiles", Title = "My VPN app's own files", Text = "Your servers and their passwords are in there, and lists of connections, some with your real address.", Lock = "Always on" } };
+            new Switch { Id = "account", Title = "Passwords that Windows keeps", Text = "Claude runs in a Windows account of its own and cannot read them. Only your sign-ins to Git and GitHub are given to it, and only while your keys and logins are open to Claude.", Lock = "Always on" } };
     }
     /// `begins`: whether it is open as long as you say nothing
-    public static void Set(string name, bool open) { bool begins = name == "keys" || name == "screen" || name == "microphone" || name == "localhost"; Kept.Text(name, open == begins ? null : open ? "open" : "closed"); }
+    public static void Set(string name, bool open) { bool begins = name == "keys" || name == "screen" || name == "microphone"; Kept.Text(name, open == begins ? null : open ? "open" : "closed"); }
 }
 
 class Wall : IDisposable {
@@ -82,7 +83,7 @@ class Wall : IDisposable {
     }
     /// The desktop belongs to your session, and a service is in one of its own: a helper over there opens it for the account, or takes that back
     static void There(int session, SecurityIdentifier sid, string how) {
-        if (System.Diagnostics.Process.GetCurrentProcess().SessionId == session) { if (how == "on") Desktop.Open(sid, true); else if (how == "see") Desktop.See(sid); else Desktop.Close(sid); return; }
+        if (System.Diagnostics.Process.GetCurrentProcess().SessionId == session) { if (how == "on") Desktop.Open(sid, true); else if (how == "see") Desktop.See(sid); else if (how == "look") Desktop.Look(sid); else Desktop.Close(sid); return; }
         SafeFileHandle me, there; Win.Check(Win.OpenProcessToken(Win.GetCurrentProcess(), 0xF01FF, out me), "own rights"); using (me) { Win.Check(Win.DuplicateTokenEx(me, 0x2000000, IntPtr.Zero, 2, 1, out there), "own rights"); using (there) { Win.Session(there, session); using (var p = Win.Start(there, "\"" + Program.Exe + "\" --desktop " + sid.Value + " " + how, Program.Folder, Account.Variables(there), new SafeHandle[0])) if (!p.Wait(20000) || p.Code != 0) throw new InvalidOperationException("Your desktop could not be opened for Claude (" + p.Code.ToString("x") + ")."); } }
     }
     /// Windows' own permission for desktop apps to listen, in Claude's account. It may read it and not change it
@@ -132,6 +133,8 @@ class Wall : IDisposable {
     /// What Claude needs for Windows' dialogs: how they look, and to see the screen (see Desktop.See), unless you keep it from Claude
     public void Ready(bool sees) { Theme(); There(Session, Sid, sees ? "see" : "on"); }
     public void Theme() { Desktop.Theme(Session, Sid, true); }
+    /// Light or dark was changed while Claude is open
+    public void Look() { Theme(); There(Session, Sid, "look"); }
     /// To be called again and again: Windows forgets a part of it when a service starts anew or a network card comes. Returns whether it had to do something
     public bool Again() { if (!doors.Changed) return false; doors.Again(true); return true; }
     /// Again only what services open to everybody when they start

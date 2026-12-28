@@ -29,8 +29,8 @@ At each check Claude Guard tries, behind the wall, whether your own folder, Desk
 | **No VPN** | Claude is not started. If the VPN drops while it is open, Claude has no internet until it is back |
 | **An address you have not confirmed** | Claude is not started, or is paused: its programs stand still and every connection is closed (unless you switched that off on the first page) |
 | **Something is red** | Claude is not started |
-| **Red** | gives away your real address, opens your private files, or is a gap in the protection |
-| **Orange** | might be a risk; Claude can still be started |
+| **Red** | gives away your real address or leads around the VPN |
+| **Orange** | might be a risk, or is private and open; Claude can still be started |
 | **Green** | not a risk |
 
 Closed to Claude: your real IPv4 and IPv6 address, your router, devices at home, Wi-Fi details, your location, other apps' connections, name servers, event logs, the folder of your VPN app, folders of other programs in `C:\ProgramData`, passwords that Windows or a browser keeps for you, and the places from which programs start with Windows.
@@ -39,6 +39,14 @@ Claude Guard also warns you, and changes nothing, when your VPN is suddenly in a
 
 ### The protections
 
+They are sorted by what they are for, in this order:
+
+1. **Against a ban** (section A): your real address, connections around the VPN, the VPN dropping, sleep and wake, time zone and region. These stay on even where they cost a feature or battery.
+2. **Claude's features**: as many as possible should work.
+3. **Other privacy** (section B): protected where that costs no feature. A protection that would cost one is off until you switch it on. None of these pauses Claude or keeps it from starting; Claude Guard only tells you.
+
+What counts is what the Claude app and Claude Code see by themselves, not what a command could find out. One thing holds for everything that Claude starts: its only way to the internet is your VPN.
+
 | | Protection | At first | What it means |
 |---|---|---|---|
 | A | **Only through my VPN** | always on | Claude's only way to the internet is your VPN app. This is the wall itself |
@@ -46,13 +54,14 @@ Claude Guard also warns you, and changes nothing, when your VPN is suddenly in a
 | A | **Pause Claude when my VPN's address changes** | on | Claude is only let out with addresses that you confirmed as your VPN's. Off, Claude goes on with whatever address your VPN app gives it, and the check says "safe, with less protection". With your real address it is stopped either way |
 | A | **Always show Los Angeles time** | on | The Claude app and Claude Code see the time zone America/Los_Angeles, wherever you are. This PC's own clock and time zone stay as they are |
 | A | **Always show the United States as region** | on | Your languages and their order stay the same, and only their region is another one for Claude: en-SG becomes en-US. Your own Windows settings stay as they are |
-| B | **Hide my keys, logins and history** | off | SSH keys, logins kept in files, and the history of your browsers and terminal. These can hold passwords, and traces of your real address or router. While they are open, SSH keys are given to Claude as copies: with one more reader, Windows' own ssh would refuse yours |
-| B | **Keep my microphone from Claude** | on | Off, Claude and the programs it starts can listen, for speaking with Claude. From its next start on, Claude's account then counts among those who sit at this PC, as the app's engine gets no microphone otherwise |
-| B | **Keep my screen from Claude** | off | Windows' own dialogs in Claude, such as the one for choosing a file or a folder, and the terminal's window are only drawn while the Claude app and that window may see the screen. Programs that Claude or Claude Code starts may not in any case |
-| B | **Hide my name servers and my network's name** | on | Node, Python and curl know the name `localhost` anyway. For other programs a setting of Windows has to be open that also holds your name server, which is often your router's address |
-| B | **Where I am, and my Wi-Fi** | always on | |
-| B | **Passwords that Windows keeps, and my other programs** | always on | Claude runs in a Windows account of its own |
-| B | **My VPN app's own files** | always on | |
+| A | **Where I am, and my Wi-Fi** | always on | Both could tell another place than Los Angeles |
+| A | **Hide my name servers and my network's name** | on | Away from home they can belong to a provider there, which would tell the country. Node, Python, curl and browsers know the name `localhost` anyway. For other programs a setting of Windows has to be open that also holds the name servers |
+| A | **My VPN app's own files** | always on | They can hold your real address |
+| A | **Ways around the wall through my other programs** | always on | Claude cannot type into your running programs, look into them, or make something start with Windows: all of that would run outside of the wall |
+| B | **Hide my keys, logins and history** | off | SSH keys, logins kept in files, your sign-ins to Git and GitHub, and the history of your browsers and terminal. While they are open, SSH keys and sign-ins are given to Claude as copies |
+| B | **Keep my microphone from Claude** | off | For speaking with Claude. Switched on, Claude and the programs it starts cannot listen. It counts from the next start of Claude |
+| B | **Keep my screen from Claude** | off | Windows' own dialogs in Claude, such as the one for choosing a file or a folder, the terminal's window and screenshots need it |
+| B | **Passwords that Windows keeps** | always on | Claude runs in a Windows account of its own. Only sign-ins to Git and GitHub are copied for it |
 
 No app can promise that an account is never banned. Claude Guard keeps your real address from Claude's servers; it does not disguise that you use a VPN.
 

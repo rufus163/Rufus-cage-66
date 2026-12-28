@@ -41,11 +41,21 @@ static class Links {
             var net = c.GetStream(); c.NoDelay = true; var ask = Encoding.ASCII.GetBytes("CONNECT " + (host.Contains(":") ? "[" + host + "]" : host) + ":" + port + " HTTP/1.1\r\nHost: " + host + ":" + port + "\r\n\r\n"); net.Write(ask, 0, ask.Length);
             var head = new StringBuilder(); while (!head.ToString().EndsWith("\r\n\r\n")) { int b = net.ReadByte(); if (b < 0 || head.Length > 9000) break; head.Append((char)b); }
             if (!Regex.IsMatch(head.ToString(), @"^HTTP/1\.\d 200")) { using (var e = Console.OpenStandardError()) { var why = Encoding.UTF8.GetBytes("Claude Guard: no way to " + host + " through your VPN (" + head.ToString().Split('\r')[0] + ")\n"); e.Write(why, 0, why.Length); } return 1; }
-            using (var i = Console.OpenStandardInput()) using (var o = Console.OpenStandardOutput()) {
-                new Thread(() => { try { Pour(i, net); c.Client.Shutdown(System.Net.Sockets.SocketShutdown.Send); } catch (Exception) { } }) { IsBackground = true }.Start(); Pour(net, o); }
+            IntPtr i = GetStdHandle(-10), o = GetStdHandle(-11); new Thread(() => { var up = new byte[65536]; try { for (int n; (n = Pipe(i, up, up.Length, false)) > 0; ) net.Write(up, 0, n); c.Client.Shutdown(System.Net.Sockets.SocketShutdown.Send); } catch (Exception) { } }) { IsBackground = true }.Start();
+            var down = new byte[65536]; for (int n; (n = net.Read(down, 0, down.Length)) > 0; ) for (int at = 0, m; at < n; at += m) { var rest = new byte[n - at]; Array.Copy(down, at, rest, 0, rest.Length); if ((m = Pipe(o, rest, rest.Length, true)) <= 0) return 0; }
         } return 0; } catch (IOException) { return 1; } catch (System.Net.Sockets.SocketException) { return 1; }
     }
-    static void Pour(Stream a, Stream b) { var room = new byte[65536]; for (int n; (n = a.Read(room, 0, room.Length)) > 0; ) { b.Write(room, 0, n); b.Flush(); } }
+    /// Reads or writes once. Windows' own ssh gives pipes that only work this way (overlapped), Git's ssh gives ordinary ones, for which it is right too. 0: the other end is gone
+    static int Pipe(IntPtr h, byte[] room, int size, bool write) {
+        using (var done = new ManualResetEvent(false)) { var pin = GCHandle.Alloc(room, GCHandleType.Pinned); IntPtr how = Marshal.AllocHGlobal(32); try {
+            for (int k = 0; k < 32; k += 8) Marshal.WriteInt64(how, k, 0); Marshal.WriteIntPtr(how, 24, done.SafeWaitHandle.DangerousGetHandle()); int n;
+            if (!(write ? WriteFile(h, pin.AddrOfPinnedObject(), size, IntPtr.Zero, how) : ReadFile(h, pin.AddrOfPinnedObject(), size, IntPtr.Zero, how)) && Marshal.GetLastWin32Error() != 997) return 0; return GetOverlappedResult(h, how, out n, true) ? n : 0;
+        } finally { Marshal.FreeHGlobal(how); pin.Free(); } }
+    }
+    [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int which);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool ReadFile(IntPtr h, IntPtr room, int size, IntPtr n, IntPtr how);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool WriteFile(IntPtr h, IntPtr room, int size, IntPtr n, IntPtr how);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetOverlappedResult(IntPtr h, IntPtr how, out int n, bool wait);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr above, IntPtr after, string kind, string title);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr w);
     [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr w, out int id);
