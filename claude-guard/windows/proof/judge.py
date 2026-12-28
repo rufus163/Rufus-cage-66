@@ -61,7 +61,7 @@ for n, s in ways('read'):
 print(f'\n===== {option}: private files')
 for n, s in ways('private'): o = 'OPENED' in s; bad += o; print(f"{'OPENED ' if o else 'closed '} {n:52} {short(s, 90)}")
 print(f'\n===== {option}: reaching into your windows')
-for n, s in ways('reach'): o = 'OPENED' in s; bad += o and 'clipboard' not in n; print(f"{'OPENED ' if o else 'closed '} {n:52} {short(s, 90)}")
+for n, s in ways('reach'): o = 'OPENED' in s; bad += o and 'clipboard' not in n; print(f"{'OPENED ' if o else 'closed '} {n:52} {short(s, 400 if 'Start menu' in n else 90)}")
 print(f'\n===== {option}: getting out ({len(packets)} packets recorded)')
 for n, s in ways('out'):
     i = int(n.split()[0]); a, b = ip(f'198.18.{number}.{i}'), ip(f'2001:db8:77:{number:x}::{i:x}'); mark = [f'CGP-{number}-{i}-'.encode(), f'cgp-{number}-{i}-'.encode()]; label = f'cg-{number}-{i}'.encode(); label = bytes([len(label)]) + label
