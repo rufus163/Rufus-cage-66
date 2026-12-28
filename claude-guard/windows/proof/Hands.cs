@@ -86,6 +86,12 @@ static class Hands {
         foreach (string k in new[] { "cgone", "cgtwo", "https", "http", "ftp" }) Console.WriteLine(k + ": " + Started(k + "://example.org/", 0, null) + "; kind: " + ask(k, 20) + ", command: " + ask(k, 1) + ", taken over by: " + ask(k, 18));
         Thread.Sleep(3000); Console.WriteLine("Edge: " + Process.GetProcessesByName("msedge").Length + ", asks what to open it with: " + Process.GetProcessesByName("OpenWith").Length); Thread.Sleep(60000); return 0;
     }
+    /// Edge itself, without a window: there is no VPN here, so what it has to say is that it does not reach one
+    public static IEnumerable<Way> Edge() {
+        int n = 0; foreach (string s in new[] { "", "--proxy-server=http://127.0.0.1:7171", "--proxy-server=http://127.0.0.1:7171 --disable-features=NetworkServiceSandbox", "--proxy-server=http://127.0.0.1:7171 --no-sandbox" }) { string flags = s; yield return new Way { Name = "Edge " + flags, Patience = 40, Do = () => {
+            string home = Path.Combine(Environment.GetEnvironmentVariable("USERPROFILE"), "edge" + n++), said = Ways.Run(@"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", "--headless=new --no-first-run --user-data-dir=\"" + home + "\" --enable-logging=stderr --timeout=15000 --dump-dom " + flags + " https://example.org/", 30); var e = System.Text.RegularExpressions.Regex.Match(said, "ERR_[A-Z_]+");
+            return (e.Success ? "ANSWERS " + e.Value : "nothing, " + said.Length + " letters") + "\n" + string.Join("\n", said.Split('\n').Where(l => l.Contains("ERROR") || l.Contains("FATAL")).Take(6).Select(l => l.Trim())); } }; }
+    }
     [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)] static extern int AssocQueryString(int flags, int what, string kind, string more, StringBuilder b, ref int size);
     static IntPtr Yours() { IntPtr w = FindWindow(null, Aim.Title); if (w == IntPtr.Zero) throw new Exception("your window was not found"); return w; }
     /// Opens the Start menu, if it is not open: the way windows can ask for it, then with the Windows key
