@@ -63,7 +63,7 @@ class Service : ServiceBase {
     static string Error(string s) { return Talk.Json.Serialize(new Dictionary<string, object> { { "error", s } }); }
     void Give(string folder, bool on) {
         var all = Kept.List("folders").Where(f => !Shared.Same(f, folder)).ToList(); if (on) all.Add(Path.GetFullPath(folder).TrimEnd('\\')); Kept.List("folders", all); var sid = Account.Sid(Wall.Name); if (sid == null) return; Rights();
-        if (on) Kept.List("given", Kept.List("given").Concat(new[] { all.Last() })); Opening.Allow(folder, sid, on ? Opening.Use : 0, null, null, new SecurityIdentifier(userSid)); if (on) Wall.Pass(folder, sid); if (!on) Kept.List("given", Kept.List("given").Where(f => !Shared.Same(f, folder)));
+        if (on) Kept.List("given", Kept.List("given").Concat(new[] { all.Last() })); Opening.Allow(folder, sid, on ? Opening.Use : 0, null, null, new SecurityIdentifier(userSid)); if (on) Wall.Pass(folder, sid); if (!on) { Kept.List("given", Kept.List("given").Where(f => !Shared.Same(f, folder))); Wall.Unpass(sid); }
     }
     static void Rights() { Win.Privilege("SeBackupPrivilege", "SeRestorePrivilege", "SeSecurityPrivilege", "SeTakeOwnershipPrivilege"); }
 

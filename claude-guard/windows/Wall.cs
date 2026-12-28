@@ -156,6 +156,8 @@ class Wall : IDisposable {
     }
     /// The folders above a given one let Claude pass, and that is written down for the day Claude Guard is removed
     public static void Pass(string folder, SecurityIdentifier sid) { var got = Opening.Above(folder, sid); if (got.Count > 0) Kept.List("passed", Kept.List("passed").Concat(got).Distinct(StringComparer.OrdinalIgnoreCase)); }
+    /// And no longer, where nothing that is given lies below any more
+    public static void Unpass(SecurityIdentifier sid) { var given = Kept.List("given").ToList(); var passed = Kept.List("passed").ToList(); var keep = passed.Where(p => given.Any(g => Inside(g, p))).ToList(); foreach (string p in passed.Except(keep)) Opening.NoPass(p, sid); if (keep.Count != passed.Count) Kept.List("passed", keep); }
     static bool Inside(string f, string d) { return (f.TrimEnd('\\') + "\\").StartsWith(d.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase); }
     static readonly string[] Places = { "Desktop", "Personal", "{374DE290-123F-4565-9164-39C4925E467B}", "My Pictures", "My Music", "My Video" }; const string Shell = @"\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders";
     static string Of(string userSid, string name, string yours) { using (var k = Registry.Users.OpenSubKey(userSid + Shell)) { string s = k == null ? null : k.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string; if (s == null) return null; s = Regex.Replace(s, "%USERPROFILE%", yours.Replace("$", "$$"), RegexOptions.IgnoreCase); return s.Contains("%") || s.StartsWith(@"\\") ? null : s; } }
