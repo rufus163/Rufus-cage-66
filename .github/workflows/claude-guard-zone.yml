@@ -14,5 +14,8 @@ jobs:
     defaults: { run: { shell: powershell } }
     steps:
       - uses: actions/checkout@v5
+      - name: Browsers, and other ways to say it
+        run: .\claude-guard\windows\proof\zone2.ps1
       - name: Ask each kind of program
+        if: "github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[second]')"
         run: .\claude-guard\windows\proof\zone.ps1
