@@ -167,6 +167,17 @@ jobs:
           bash claude-guard/test/leaky.sh; for i in $(seq 150); do [ -e /tmp/claude.done ] && break; sleep 1; done; ls -d /Applications/Claude.app
       - name: What a person does all day, without the wall and behind it
         run: bash claude-guard/test/feel.sh
+  guard-asks:
+    if: inputs.only == 'guard-asks'
+    strategy: { fail-fast: false, matrix: { os: [ xcode-27, macos-26 ] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        run: bash claude-check/build.sh /tmp/out guard > /tmp/b1 2>&1; ditto "/tmp/out/Claude Guard.app" "/Applications/Claude Guard.app"; bash claude-guard/test/leaky.sh
+      - name: What macOS asks a person, without the wall and behind it
+        run: bash claude-guard/test/asks.sh
   guard-sets:
     if: inputs.only == 'guard-app'
     strategy: { fail-fast: false, matrix: { os: [ xcode-27, macos-26 ] } }
