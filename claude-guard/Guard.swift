@@ -119,7 +119,7 @@ enum Wall {
     struct Reason: Identifiable, Equatable { let text: String, fix: String, command: String; var id: String { text }; var sentence: String { text.prefix(1).uppercased() + String(text.dropFirst()) + "." } }
     @Published private(set) var outside: [Reason]?      // why programs outside the wall could show the real address. Empty: they could not. Nil: not known yet
     @Published private(set) var looking = false
-    @Published private(set) var ready = Set<String>()      // what was set up once: servers, ssh, terminal
+    @Published private(set) var ready = Set<String>()      // what was set up once: servers, terminal
     @Published private(set) var checking = false
     @Published private(set) var doing = ""
     @Published private(set) var answer: Answer?
@@ -423,8 +423,7 @@ struct SetUp: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Set up once").font(.headline)
-            row("ssh", "SSH through your VPN. Git already goes that way; for other SSH, three lines at the end of ~/.ssh/config do it. They do nothing for other programs.", "Add Them") { g.setUp("ssh") }
-            row("terminal", "Claude Code in your Terminal. Type claude as usual, and it starts behind the wall by itself. A few lines in the settings of your Terminal do that.", "Turn On") { g.setUp("terminal") }
+            row("terminal", "For your Terminal: type claude as usual, and Claude Code starts behind the wall by itself. Links and SSH of commands then work in Claude too. This adds a few lines to the settings of your Terminal and of SSH.", "Turn On") { g.setUp("terminal") }
             if g.ready.contains("terminal") { HStack { Label("claude in a Terminal starts behind the wall.", systemImage: "checkmark.circle").font(.callout).foregroundColor(.secondary); Spacer(); Button("Turn Off") { g.setUp("terminal", "off") } } }
             row("servers", "Optional, for your privacy: keep your network away from the servers that Claude starts on this Mac, such as for a website it builds. macOS's own firewall does that. It takes your password once.", "Set Up...") { g.setUpServers() }
         }

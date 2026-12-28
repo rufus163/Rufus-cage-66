@@ -428,7 +428,7 @@ guard_off() { sudo /bin/sh -c "rm -f $RIGHTS $RULE; pfctl -a com.apple/onlyvpn -
 
 # ---------- SSH and Git over SSH ----------
 # ssh knows nothing about proxies. The helper named ssh sends it, and Git, through the VPN app's port. Programs that do not ask
-# for that one, such as scp, need these lines at the end of ~/.ssh/config: Claude Guard adds them, or bash onlyvpn.sh ssh. They only
+# for that one, such as scp, need these lines at the end of ~/.ssh/config: "terminal" adds them. They only
 # count for a program behind the wall, which has ONLYVPN_PORT, and only where you have not set another way yourself
 SSHLINES='# onlyvpn: behind the wall, SSH goes through the VPN app. Does nothing for other programs
 Match exec "test -n \"$ONLYVPN_PORT\"" !host localhost,127.0.0.1,::1
@@ -437,17 +437,20 @@ ssh_lines() { mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh" && printf '\n%s\n'
 
 # ---------- "claude" in a Terminal ----------
 # With these lines in the settings of your Terminal, claude starts behind the wall by itself, just as you type it. Behind the wall
-# they do nothing. Without this launcher they say so, and start nothing without protection
+# they put the helpers for links and SSH first again, as macOS sorts the places of programs anew in each Terminal. Without this
+# launcher they say so, and start nothing without protection
 shell_file() { case "${SHELL:-/bin/zsh}" in */zsh) echo "${ZDOTDIR:-$HOME}/.zshrc" ;; */bash) echo "$HOME/.bash_profile" ;; *) return 1 ;; esac; }
 terminal_set() { local f; f="$(shell_file)" && grep -q '^# onlyvpn: claude' "$f" 2>/dev/null; }
 quoted() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 terminal() {  # terminal, or terminal off
   local f; f="$(shell_file)" || die "Only zsh and bash are known here. Start Claude Code with: bash $ME code"
+  [ "${1:-}" != off ] || [ ! -e "$HOME/.ssh/config" ] || { awk '/^# onlyvpn: /{skip = 3} skip > 0 {skip--; next} {print}' "$HOME/.ssh/config" > "$CONF/ssh.new" && cat "$CONF/ssh.new" > "$HOME/.ssh/config"; rm -f "$CONF/ssh.new"; }
   if terminal_set; then sed '/^# onlyvpn: claude/,/^# onlyvpn: end/d' "$f" > "$CONF/shell.new" && cat "$CONF/shell.new" > "$f"; rm -f "$CONF/shell.new"; fi
   [ "${1:-}" != off ] || { echo "Removed. claude in a new Terminal window starts without the wall."; return; }
-  printf '%s\n' '# onlyvpn: claude starts behind the wall by itself. To start it without: command claude' 'unalias claude 2>/dev/null' 'function claude {' \
+  printf '%s\n' '# onlyvpn: claude starts behind the wall by itself. To start it without: command claude' 'unalias claude 2>/dev/null' '[ -z "${ONLYVPN_PORT:-}" ] || PATH="$HOME/Library/Caches/onlyvpn:$PATH"' 'function claude {' \
     "  local by=$(quoted "$ME")" '  if [ -n "${ONLYVPN_PORT:-}" ]; then command claude "$@"' "  elif [ -r \"\$by\" ]; then $([ -z "${ONLYVPN_GUARD:-}" ] || echo "ONLYVPN_GUARD=$(quoted "$ONLYVPN_GUARD") ")/bin/bash \"\$by\" code \"\$@\"" \
     '  else echo "Claude Guard is not where it was, so claude would start without protection. To do that all the same: command claude" >&2; return 1; fi' '}' '# onlyvpn: end' >> "$f"
+  grep -q '^# onlyvpn: ' "$HOME/.ssh/config" 2>/dev/null || ssh_lines
   echo "From the next Terminal window on, claude starts behind the wall."
 }
 
@@ -669,7 +672,7 @@ wake() {  # wake PID: it, all it has started, and the sudo above it, which stops
   kill -CONT $(tree "$1") $(behind) 2>/dev/null
 }
 watch_vpn() {  # watch_vpn PIDFILE: freezes the app when your VPN is gone, and while it would go out by another address than your VPN's
-  local pid all r="$1.look" job='' since=0 next=0 fresh=0 misses=0 paused=0 why='' q t l known p i act='' lastact='' others='' poke=1 quick=0 full=0 me='' tick silent=1 held=0 woke=-99 told=''; known="$(listening)"
+  local pid all r="$1.look" job='' since=0 next=0 fresh=0 misses=0 paused=0 why='' q t l known p i act='' lastact='' others='' poke=1 quick=0 full=0 me='' tick silent=1 held=0 woke=-99 told='' unsure=0; known="$(listening)"
   trap '[ -z "$job" ] || kill $job 2>/dev/null; rm -f "$r" "$r.new"; [ -z "${ONLYVPN_COST:-}" ] || times > "$ONLYVPN_COST"; exit 0' TERM; trap '' INT HUP; trap 'fresh=1' USR1      # USR1: the network has changed, look now
   trap 'poke=1' USR2      # USR2: no time to sleep. A connection waits at the gate, or an answer has come
   beat() { [ -z "$BEATFILE" ] || echo $SECONDS > "$BEATFILE"; }      # the gate lets nothing through once this stops coming
@@ -681,8 +684,12 @@ watch_vpn() {  # watch_vpn PIDFILE: freezes the app when your VPN is gone, and w
     [ "$1" = "$why" ] || say "${2:-paused}" "$1"; why="$1"
     [ $silent = 0 ] || [ -n "${3:-}" ] || { silent=0; tell "Paused: $1" & }
   }
+  lives() {  # is it still there? If it ended just now, one that it has started in its own place counts
+    local i; kill -0 "$pid" 2>/dev/null && return; [ "$KIND" = app ] || return 1
+    for i in $(seq 30); do beat; p="$(cat "$1" 2>/dev/null)"; [ -z "$p" ] || [ "$p" = "$pid" ] || { pid="$p"; others=''; return 0; }; sleep 0.1; done; return 1
+  }
   tick=$SECONDS
-  while { [ $poke = 1 ] || { sleep 1 & wait $!; }; }; poke=0; kill -0 "$pid" 2>/dev/null; do
+  while { [ $poke = 1 ] || { sleep 1 & wait $!; }; }; poke=0; lives "$1"; do
     beat; i=$((SECONDS - tick)); tick=$SECONDS
     if [ "$WHAT" = claude ] && [ -e "$CONF/stop" ]; then      # from Claude Guard: end it, also when it is frozen
       rm -f "$CONF/stop"; say stopping ''; all="$(tree "$pid")"; echo $all > "$1.all"; wake "$pid"; kill -TERM "$pid" 2>/dev/null
@@ -694,7 +701,7 @@ watch_vpn() {  # watch_vpn PIDFILE: freezes the app when your VPN is gone, and w
     if [ $i -gt 10 ] || [ $i -lt 0 ]; then woke=$SECONDS; misses=1; fresh=1; since=$SECONDS; ! kept freeze || hold "Your Mac was asleep, so your VPN is looked at again" paused 1; fi
     if [ "$WHAT" = claude ]; then      # a second one, started without the wall
       p="$(pgrep -f "^$APP/Contents/MacOS/")"      # only when these are not the same as a second ago is it asked which of them are ours
-      [ "$p" = "$others" ] || { others="$p"; p="$(echo "$p" | grep -vxF "$(tree "$pid")")"; [ -z "$p" ] || { others=''; kill $p 2>/dev/null; tell "Claude was also started without the wall. That one was closed" & }; }; fi
+      [ "$p" = "$others" ] || { others="$p"; p="$(echo "$p" | grep -vxF "$(tree "$pid"; behind)")"; [ -z "$p" ] || { others=''; kill $p 2>/dev/null; tell "Claude was also started without the wall. That one was closed" & }; }; fi
     if [ "$WHAT" = claude ] && [ -n "${ONLYVPN_GUARD:-}" ] && on cowork; then p="$(stray_machine)"; [ -z "$p" ] || tell "$p" & fi
     q=''
     if [ $HADTUN = 1 ]; then t="$(tunnel)"
@@ -714,14 +721,21 @@ watch_vpn() {  # watch_vpn PIDFILE: freezes the app when your VPN is gone, and w
         mine "$IP" || ! kept freeze || q=new ;;
       *) misses=$((misses + 1)); ! kept freeze || [ $misses -lt 2 ] || t="Your VPN does not answer" ;;
     esac
+    case "$t" in *"could not be told"*) unsure=$((unsure + 1)) ;; *) unsure=0 ;; esac      # it stops at once, but you are only told if the next look, seconds later, says the same
     if [ "$q" = new ]; then hold "$SITE now sees $IP ($LAND). If that is your VPN too, run in Terminal: bash onlyvpn.sh vpn" new
-    elif [ -n "$t" ]; then hold "$t"
+    elif [ -n "$t" ]; then hold "$t" paused $([ $unsure != 1 ] || echo 1)
     elif [ $misses -gt 0 ] && kept freeze; then :      # asked once more before anything happens
     elif [ $quick = 1 ]; then next=$full; say running ''      # only the address was asked. All else at its regular time
     else next=$((SECONDS + EVERY)); known="$(echo "$l" | sed -n 's/^known //p' | tr ' ' '\n')"
       if [ $paused = 1 ]; then kill -CONT $GATEPID 2>/dev/null; wake "$pid"; paused=0; why=''; [ $silent = 1 ] || tell "All is well again" & fi; say running ''; fi
   done
   [ -z "${ONLYVPN_COST:-}" ] || times > "$ONLYVPN_COST"      # for tests: how much processor time all of this took
+}
+anew() {  # anew PIDFILE: Claude has ended. If it is starting itself anew, as after a change in its settings, that one is watched from now on
+  local i p; [ "$KIND" = app ] && [ -n "${ONLYVPN_GUARD:-}" ] && [ ! -e "$1.all" ] || return 1
+  for i in $(seq 100); do p="$(pgrep -f "^$APP/Contents/MacOS/" | grep -xF "$(behind)" | while read -r p; do ps -o args= -p "$p" | grep -q -- '--type=' || echo "$p"; done | head -1)"
+    [ -z "$p" ] || { echo "$p" > "$1.new" && mv "$1.new" "$1"; return 0; }
+    pgrep -f "^$APP/.*--type=relauncher" >/dev/null || [ $i -lt 4 ] || return 1; sleep 0.1; done; return 1
 }
 start() {  # start COMMAND...
   local pidfile w rc; pidfile="$(mktemp "$CONF/run.XXXXXX")" || die "Could not write to $CONF"
@@ -731,6 +745,7 @@ start() {  # start COMMAND...
   watch_vpn "$pidfile" </dev/null >/dev/null 2>&1 7>&- & w=$!; [ -z "$WATCHFILE" ] || echo $w > "$WATCHFILE"; [ "$WHAT" != claude ] || echo $w > "$CONF/watch"
   trap : INT HUP TERM                            # these are for the app; the watch goes on until it has ended
   walled /bin/sh -c 'echo $$ >&9; exec 9>&-; exec "$@"' - "$@" 9>"$pidfile" 8>&-; rc=$?
+  while anew "$pidfile"; do while kill -0 "$(cat "$pidfile")" 2>/dev/null; do sleep 0.5; done; rc=0; done
   # Stopped in Claude Guard: everything of Claude ends, also in the background, in a Terminal, and what was started without the
   # wall. "left" has what is still there. Quit in Claude itself: all that this start of it has left behind
   if [ "$WHAT" = claude ] && [ -n "${ONLYVPN_GUARD:-}" ]; then
@@ -788,9 +803,8 @@ case "$WHAT" in
   protect) protect "$@"; exit ;;
   protected) echo $PROTECT; exit ;;
   condition) outside_reasons; exit 0 ;;
-  ready) guarded && echo servers; grep -q '^# onlyvpn: ' "$HOME/.ssh/config" 2>/dev/null && echo ssh; terminal_set && echo terminal; exit ;;
+  ready) guarded && echo servers; terminal_set && grep -q '^# onlyvpn: ' "$HOME/.ssh/config" 2>/dev/null && echo terminal; exit ;;
   terminal) terminal "${1:-}"; exit ;;
-  ssh) grep -q '^# onlyvpn: ' "$HOME/.ssh/config" 2>/dev/null || ssh_lines; exit ;;
   switches) switches; exit ;;
   allow) allow "${1:-}"; exit ;;
   forbid) forbid "${1:-}"; exit ;;

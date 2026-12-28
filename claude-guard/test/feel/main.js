@@ -68,6 +68,9 @@ const steps = [
   ['another device at home (has to stay closed)', () => sh('curl -s -m 3 --noproxy "*" -o /dev/null -w "%{http_code}" http://$(route -n get default 2>/dev/null | awk \'/gateway/{print $2}\' | grep . || echo 192.168.64.1)/; echo " $?"').endsWith(' 0') ? 'reached' : 'not reached'],
 ];
 app.whenReady().then(async () => {
+  // Claude starts itself anew after some changes in its settings. This is how, and what the new one can do
+  if (process.argv.includes('--again')) { say({ step: 'first', said: String(process.pid) }); await nap(3000); app.relaunch({ args: [...process.argv.slice(1).filter((a) => a !== '--again'), '--second'] }); return app.exit(0) }
+  if (process.argv.includes('--second')) { say({ step: 'second', said: `${process.pid} ${await get('https://example.com/').then((x) => x[0], (e) => e.message)}`, ms: Date.now() - began }); await nap(40000); return app.exit(0) }
   const ready = Math.round(Date.now() - began);
   Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]));
   win = new BrowserWindow({ width: 900, height: 600, show: false, title: 'Feel' }); const shown = new Promise((r) => win.once('ready-to-show', () => { win.show(); r() }));
