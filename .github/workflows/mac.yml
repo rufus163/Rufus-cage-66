@@ -39,8 +39,23 @@ jobs:
           zsh claude-check/uninstall.sh; ls -d "/Applications/Claude Check.app" "/Volumes/Claude Check" ~/Library/*/local.claudecheck* 2>/dev/null && exit 1; ls -d /Applications/Claude.app
       - name: The disk image itself, for downloading
         run: cd /tmp/out && shasum -a 256 *.dmg && base64 -i "Claude Check.dmg" | tr -d '\n' | fold -w 8000 | sed 's/^/DMGPART /'
+  claude-guard:
+    if: inputs.only == 'claude-guard'
+    runs-on: macos-15
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v5
+      - run: HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet --cask claude 2>&1 | tail -1; xattr -dr com.apple.quarantine /Applications/Claude.app
+      - name: Does Claude run behind the wall?
+        run: |
+          (python3 claude-guard/test/proxy.py 1082 /tmp/hosts &) ; sleep 1; mkdir -p ~/.config/onlyvpn; echo 1082 > ~/.config/onlyvpn/port
+          curl -s --noproxy '' -x http://127.0.0.1:1082 https://claude.ai/cdn-cgi/trace | sed -n 's/^ip=//p' > ~/.config/onlyvpn/addresses
+          (bash onlyvpn.sh claude > /tmp/guard.log 2>&1 &) ; sleep 28; cat /tmp/guard.log; tail -40 ~/.config/onlyvpn/last.log | cut -c1-300
+          ps -axo pid,ppid,comm | grep -i '[C]laude' ; echo "--- asked the VPN for"; sort /tmp/hosts | uniq -c; echo "--- connections"; lsof -nP -i -a -c Claude | head -20
+          log show --last 40s --style compact --predicate 'eventMessage CONTAINS "deny" AND process == "kernel"' 2>/dev/null | grep -oE '(Claude|node|disclaimer)[^ ]*\([0-9]+\) deny.*' | sed -E 's/\([0-9]+\)//g' | sort | uniq -c | sort -rn | head -60 | cut -c1-200
+          screencapture -x /tmp/s.png; sips -Z 1500 -s format jpeg -s formatOptions 60 /tmp/s.png --out /tmp/s.jpg >/dev/null; echo "PICTURE guard $(base64 -i /tmp/s.jpg | tr -d '\n')"
   mac:
-    if: inputs.only != 'claude-check'
+    if: inputs.only == ''
     runs-on: macos-15
     timeout-minutes: 10
     steps:
