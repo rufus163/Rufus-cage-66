@@ -135,8 +135,12 @@ func findings(_ f: Facts) -> [Finding] {
 
     // ---------- every way, tried one by one ----------
     for group in Way.Group.allCases {
-        let tried = f.ways.filter { $0.group == group }, open = tried.filter(\.open).map(\.name); if tried.isEmpty { continue }
-        if open.isEmpty { add(.wall, .fine, group.rawValue, "all \(tried.count) closed", f.wall ? "Each of these was tried from behind the wall, and refused: \(tried.map(\.name).joined(separator: ", "))." : "Each of these was tried, and none worked: \(tried.map(\.name).joined(separator: ", ")).", short: "all \(tried.count) closed") }
+        let tried = f.ways.filter { $0.group == group }; if tried.isEmpty { continue }
+        let mine = f.wall ? tried.filter { $0.open && $0.door.map(f.opened.contains) == true }.map(\.name) : [], open = tried.filter(\.open).map(\.name).filter { !mine.contains($0) }, title = mine.isEmpty ? group.rawValue : "\(group.rawValue), opened"
+        if !mine.isEmpty { add(.wall, .mine, title, "\(mine.count) of \(tried.count) opened by me", group == .files ? "Claude may work with your files, so it can read these too. None of them leads past the VPN." : "You switched this on. These programs are outside the wall, so through them Claude could learn what the wall hides. The launcher only allows it while IPv6 is off and Enforce Routes is on.", fix: group == .files ? nil : "To close it again: bash onlyvpn.sh forbid, and its name.", short: "\(mine.count) of \(tried.count): \(mine.joined(separator: ", "))", tags: mine)
+            if open.isEmpty && mine.count == tried.count { continue } }
+        let shut = tried.filter { !$0.open }.map(\.name), all = mine.isEmpty ? "all \(shut.count) closed" : "the other \(shut.count) closed"
+        if open.isEmpty { add(.wall, .fine, group.rawValue, all, f.wall ? "Each of these was tried from behind the wall, and refused: \(shut.joined(separator: ", "))." : "Each of these was tried, and none worked: \(shut.joined(separator: ", ")).", short: all) }
         else if f.wall { add(.wall, .real, group.rawValue, "\(open.count) of \(tried.count) still open", "The wall has a gap here: these worked from behind it.", fix: "Do not start Claude this way until this is repaired.", short: "OPEN: \(open.joined(separator: ", "))", tags: open) }
         else { add(.wall, .hint, group.rawValue, "\(open.count) of \(tried.count) open", "Normal for an app that is not behind a wall, so the Claude app can use them too.", short: "\(open.count) of \(tried.count) open, no wall", tags: open) }
     }
@@ -156,7 +160,7 @@ func findings(_ f: Facts) -> [Finding] {
             else { add(.claude, .real, title, "\(past.count) of \(past.count + through.count) go past your VPN\n" + unique(past.map { "\($0.from) to \($0.to)" }).prefix(4).joined(separator: "\n"), "These leave straight from your network card, so the other side sees your real address. They may be from before the VPN was on.", fix: "Quit Claude with Command-Q and open it again while the VPN is on. If this stays red: \(enforce)", short: "\(past.count) of \(past.count + through.count) past the VPN") }
             if c.running && !f.wall {
                 let title = "The wall around Claude now", all = c.walled == c.parts && c.parts > 0
-                if all { add(.claude, .fine, title, "holds, around all \(c.parts) parts of it", "This was asked of macOS about the running Claude app itself: it is refused your keys, your histories and the network settings. So Claude cannot read most of what is shown here as readable.", short: "holds, around all \(c.parts) parts") }
+                if all { add(.claude, .fine, title, "holds, around all \(c.parts) parts of it", "This was asked of macOS about the running Claude app itself: it is refused the network settings and every way past your VPN app. So Claude cannot read your addresses, your router or your Wi-Fi names, whatever is shown here.", short: "holds, around all \(c.parts) parts") }
                 else if c.walled > 0 && c.walled < c.parts { add(.claude, .hint, title, "around \(c.walled) of \(c.parts) parts of it", "Asked of macOS about the running Claude app. Its main program is behind the wall, but something else started another part of Claude outside it, such as Chrome with the Claude extension.", fix: "Quit Claude and that browser, then start Claude with the launcher.", short: "\(c.walled) of \(c.parts) parts") }
                 else { add(.claude, .hint, title, "none", "Asked of macOS about the running Claude app: it was started the normal way, so nothing is refused.", fix: "For the wall, quit Claude and start it with the launcher.", short: "none, started the normal way") }
             }
@@ -206,6 +210,12 @@ func findings(_ f: Facts) -> [Finding] {
     if !f.programs.isEmpty { add(.mac, .hint, "Programs that are running", "\(f.programs.count)", "Any app can see what else is open, your VPN app too.", short: "\(f.programs.count)", tags: f.programs) }
     add(.mac, .fine, "Model", f.model, "The same as on very many other Macs.", short: f.model)
     add(.mac, .fine, "System", "macOS \(f.system)", "The same as on very many other Macs.", short: f.system)
+
+    // Behind the wall, what Claude may read because you want it to work with your files is not a warning, but it is marked
+    if f.wall && f.opened.contains("files") { all = all.map { a in
+        guard a.level == .hint && (a.category == .files || ["Serial number and hardware ID", "Apple Account"].contains(a.title)) else { return a }
+        return Finding(category: a.category, level: .mine, title: a.title, value: a.value, why: a.why + (a.category == .mac ? "" : " You opened this, so that Claude can work with your files and logins."), fix: a.fix, action: a.action, tags: a.tags, short: a.short)
+    } }
 
     // ---------- no check may vanish ----------
     // A check that found nothing, or was refused, says so. Otherwise nobody can tell it from one that is gone

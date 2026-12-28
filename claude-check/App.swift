@@ -4,8 +4,8 @@ import Network
 import SwiftUI
 
 extension Level {
-    var symbol: String { switch self { case .real: return "exclamationmark.octagon.fill"; case .hint: return "eye.fill"; case .fine: return "checkmark.circle.fill" } }
-    var color: Color { switch self { case .real: return .red; case .hint: return .orange; case .fine: return .green } }
+    var symbol: String { switch self { case .real: return "exclamationmark.octagon.fill"; case .hint: return "eye.fill"; case .mine: return "person.crop.circle.badge.checkmark"; case .fine: return "checkmark.circle.fill" } }
+    var color: Color { switch self { case .real: return .red; case .hint: return .orange; case .mine: return .blue; case .fine: return .green } }
 }
 extension Category {
     var symbol: String {
@@ -182,7 +182,7 @@ struct Summary: View {
                     Text(verdict(model.all)).font(.title.bold())
                     Text(wallHere != nil ? "Started behind the wall, so this is what Claude can see and do when it is started the same way." : app == nil ? "The Claude app is not installed. Any ordinary Mac app can read this." : app!.level == .hint ? "The Claude app can read all of this without asking you." : "The Claude app runs in Apple's app sandbox, so it can read less than this.")
                         .foregroundColor(.secondary).padding(.bottom, 6)
-                    ForEach([Level.real, .hint], id: \.rawValue) { level in
+                    ForEach([Level.real, .hint, .mine], id: \.rawValue) { level in
                         let part = model.all.filter { $0.level == level && !$0.repeated }
                         if !part.isEmpty { Text(level.title).font(.title3.bold()).padding(.top, 10); ForEach(part) { Card(finding: $0, brief: true) } }
                     }
@@ -243,7 +243,7 @@ func option(_ name: String) -> String? { CommandLine.arguments.first { $0 == nam
             RunLoop.main.run()
         }
         if option("--ways") != nil {      // one line for each way that was tried
-            Task { @MainActor in for w in await tryWays() { print("\(w.open ? "OPEN  " : "closed") \(w.group) / \(w.name)") }; exit(0) }
+            Task { @MainActor in for w in await tryWays() { print("\(!w.open ? "closed" : w.door.map { (wallHere?.opened ?? []).contains($0) } == true ? "mine  " : "OPEN  ") \(w.group) / \(w.name)") }; exit(0) }
             RunLoop.main.run()
         }
         if option("--commands") != nil {      // all that the window would offer to copy

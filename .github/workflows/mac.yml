@@ -53,29 +53,21 @@ jobs:
     if: inputs.only == 'claude-guard'
     strategy: { fail-fast: false, matrix: { os: [ xcode-27, macos-26 ] } }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 9
+    timeout-minutes: 11
     steps:
       - uses: actions/checkout@v5
       - run: (HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet --cask claude > /tmp/claude.log 2>&1; xattr -dr com.apple.quarantine /Applications/Claude.app; touch /tmp/claude.done) &
       - run: bash claude-check/build.sh /tmp/out && ditto "/tmp/out/Claude Check.app" "/Applications/Claude Check.app"
       - name: A Mac that leaks, and a stand-in for the VPN app
-        run: |
-          en=$(route -n get default | awk '/interface:/{print $2}'); sudo ifconfig $en inet6 2001:db8:77:88::1234 prefixlen 64 alias; sudo route -n add -inet6 default fe80::a2b3:c4ff:fed5:e6f7%$en
-          sudo sed -i '' "/$(hostname -s)/d" /etc/hosts      # an ordinary Mac does not have its own address in there
-          cd ~; touch .zsh_history .bash_history .zshrc .netrc .npmrc Library/Preferences/MobileMeAccounts.plist Library/Preferences/com.apple.LaunchServices.QuarantineEventsV2; mkdir -p .ssh .aws .gnupg .kube .config/gcloud .config/gh .docker .zsh_sessions Library/LaunchAgents Library/Cookies "Library/Application Support/"{Google,"Microsoft Edge",BraveSoftware,Arc,Vivaldi,Firefox,MobileSync}; cd - > /dev/null
-          (python3 claude-guard/test/proxy.py 1082 /tmp/hosts &) ; sleep 1; mkdir -p ~/.config/onlyvpn; echo 1082 > ~/.config/onlyvpn/port
-          # The addresses of GitHub's Macs change, also from one minute to the next. So before each step, the present ones and their neighbours are confirmed
-          printf 'for i in 1 2 3 4 5 6; do curl -s -m 5 --noproxy "" -x http://127.0.0.1:1082 https://claude.ai/cdn-cgi/trace | sed -n "s/^ip=//p" | cut -d. -f1-3; done | sort -u | while read -r n; do grep -q "^$n[.]7$" ~/.config/onlyvpn/addresses 2>/dev/null || for k in $(seq 0 255); do echo "$n.$k"; done; done >> ~/.config/onlyvpn/addresses\n' > /tmp/confirm; bash /tmp/confirm; [ -s ~/.config/onlyvpn/addresses ]
-          for i in $(seq 150); do [ -e /tmp/claude.done ] && break; sleep 1; done; ls -d /Applications/Claude.app || { tail -5 /tmp/claude.log; exit 1; }
+        run: bash claude-guard/test/leaky.sh; for i in $(seq 150); do [ -e /tmp/claude.done ] && break; sleep 1; done; ls -d /Applications/Claude.app || { tail -5 /tmp/claude.log; exit 1; }
       - name: Claude Check without the wall
         run: cd "/Applications/Claude Check.app/Contents/MacOS" && ./ClaudeCheck --test | tail -1; ./ClaudeCheck --ways | tee /tmp/before; ./ClaudeCheck --text --full
       - name: Claude Check behind the wall
         run: |
           bash /tmp/confirm; cp onlyvpn.sh /tmp/g.sh; bash /tmp/g.sh check claudecheck; echo "check ended with $?"
-          sed -i '' 's/-ge 15 ]/-ge 0 ]/' /tmp/g.sh; bash /tmp/g.sh claudecheck --ways > /dev/null; cp ~/Library/Logs/onlyvpn.log /tmp/after; cat /tmp/after; bash /tmp/g.sh claudecheck --text --full > /dev/null; cat ~/Library/Logs/onlyvpn.log | tee /tmp/report
+          sed -i '' 's/-ge 15 ]/-ge 0 ]/' /tmp/g.sh; bash /tmp/g.sh claudecheck --ways > /tmp/said; cp ~/Library/Logs/onlyvpn.log /tmp/after; cat /tmp/said /tmp/after; bash /tmp/g.sh claudecheck --text --full > /dev/null; cat ~/Library/Logs/onlyvpn.log | tee /tmp/report
           grep 'Serial number and hardware ID: ' /tmp/report | grep -v 'cannot be read' | cut -c1-34      # Claude may see it, so it has to be readable
-          printf 'import Foundation\nvar u = URL(fileURLWithPath: "/tmp/dl.txt"), v = URLResourceValues(); try "x".write(to: u, atomically: true, encoding: .utf8)\nv.quarantineProperties = ["LSQuarantineAgentName": "Test", "LSQuarantineDataURLString": "https://example.com/x"]; try u.setResourceValues(v); print("a download behind the wall works")\n' > /tmp/q.swift; xcrun swiftc /tmp/q.swift -o /tmp/q
-          printf '#!/bin/bash\n[ "$1" = -p ] && printf "%%s" "$2" > /tmp/wall.sb; echo works\n' > /tmp/dump; chmod +x /tmp/dump; SANDBOX_EXEC=/tmp/dump bash onlyvpn.sh check claude > /dev/null 2>&1 || true; sandbox-exec -f /tmp/wall.sb -D HOME="$HOME" -D FOLDER="$PWD" -D SELF=/tmp/g.sh /tmp/q; xattr -p com.apple.quarantine /tmp/dl.txt
+          printf '#!/bin/bash\n[ "$1" = -p ] && printf "%%s" "$2" > /tmp/wall.sb; env | grep -E "^ONLYVPN" > /tmp/wall.env; echo works\n' > /tmp/dump; chmod +x /tmp/dump; SANDBOX_EXEC=/tmp/dump bash onlyvpn.sh check claude > /dev/null 2>&1 || true
           echo "--- never seen to work, so not proven:"; grep '^closed' /tmp/before || true; echo "--- gaps:"; grep '^OPEN' /tmp/after && exit 1; grep -c '^closed' /tmp/after; grep 'Nothing gives away your real address' /tmp/report; ! grep -E '2001:db8:77|192\.168\.|fe80:|a2b3:c4ff' /tmp/report
       - name: Proof without Claude Check
         if: success() || failure()
@@ -83,21 +75,37 @@ jobs:
           clang -Wall -Wno-deprecated-declarations claude-guard/test/probe.c -framework IOKit -framework CoreFoundation -o /tmp/probe; nc -lk 127.0.0.1 1083 > /dev/null 2>&1 &
           sleep 3; until [ -x /tmp/probe ]; do sleep 1; done; [ -s /tmp/wall.sb ]
           echo "--- a program without the wall"; /tmp/probe try || true
-          echo "--- the same program behind the wall that the Claude app gets"; sandbox-exec -f /tmp/wall.sb -D HOME="$HOME" -D FOLDER="$PWD" -D SELF=/tmp/g.sh /tmp/probe try
-          for r in ';' '(deny mach-lookup (global-name "com.apple.authd"))' '(deny mach-lookup)' '(deny file-read* (subpath "/Library/Preferences"))'; do (cat /tmp/wall.sb; echo; echo "$r") > /tmp/w2.sb; echo "--- connections, with $r: $(sandbox-exec -f /tmp/w2.sb -D HOME="$HOME" -D FOLDER="$PWD" -D SELF=/tmp/g.sh /bin/sh -c 'networksetup -listnetworkserviceorder; networksetup -getinfo Ethernet' 2>&1 | tr '\n' ' ' | cut -c1-230)"; done
+          echo "--- the same program behind the wall"; bash onlyvpn.sh run /tmp/probe try; for x in com.apple.Virtualization.VirtualMachine com.apple.WebKit.Networking; do echo "--- how macOS numbers $x"; bash onlyvpn.sh run /tmp/probe kinds $x com.apple.finder | grep kind; done
           sleep 2; echo "--- what macOS wrote down about it"; log show --last 20s --style compact --predicate 'eventMessage CONTAINS "deny" AND process == "kernel"' 2>/dev/null | grep -oE 'probe\([0-9]+\) deny.*' | sed -E 's/\([0-9]+\)//' | sort -u | cut -c1-140 | head -30
       - name: The Claude app behind the wall
         if: success() || failure()
-        run: |
-          shot() { screencapture -x /tmp/s.png; sips -Z 1500 -s format jpeg -s formatOptions 60 /tmp/s.png --out /tmp/s.jpg >/dev/null; echo "PICTURE $1 $(base64 -i /tmp/s.jpg | tr -d '\n')"; }
-          bash /tmp/confirm; (bash onlyvpn.sh claudecheck > /tmp/check.log 2>&1 &) ; sleep 25; shot check; cat /tmp/check.log; pkill -x ClaudeCheck; sleep 2; : > /tmp/hosts
-          bash /tmp/confirm; (bash onlyvpn.sh claude > /tmp/guard.log 2>&1 &) ; sleep 35; shot claude; cat /tmp/guard.log; head -30 ~/Library/Logs/onlyvpn.log | cut -c1-300
-          ps -axo pid,ppid,comm | grep -i '[C]laude' | cut -c1-150; pgrep -f 'Claude Helper .Renderer' > /dev/null; echo "--- macOS about each part of the running Claude app"; /tmp/probe ask $(pgrep -f 'Claude.app/Contents/'); "/Applications/Claude Check.app/Contents/MacOS/ClaudeCheck" --text | grep 'wall around' | grep 'holds, around all'; echo "--- asked the VPN for"; sort /tmp/hosts | uniq -c; echo "--- connections"; lsof -nP -i -a -c Claude | head -20 || true
-          echo "--- refused"; log show --last 60s --style compact --predicate 'eventMessage CONTAINS "deny" AND process == "kernel"' 2>/dev/null | grep -oE '(Claude|node|disclaimer)[^ ]*\([0-9]+\) deny.*' | sed -E 's/\([0-9]+\)//g' | sort | uniq -c | sort -rn | head -60 | cut -c1-200
-          pkill -x Claude; sleep 4; open -a Claude; sleep 12; echo "--- the same, started the normal way"; /tmp/probe ask $(pgrep -x Claude) || true; "/Applications/Claude Check.app/Contents/MacOS/ClaudeCheck" --text | grep 'wall around' | grep 'none, started the normal way'
+        run: bash claude-guard/test/app.sh
+      - name: The switches
+        if: success() || failure()
+        run: bash claude-guard/test/switches.sh
       - name: The disk image itself, for downloading
         if: success() || failure()
         run: cd /tmp/out && shasum -a 256 *.dmg && base64 -i "Claude Check.dmg" | tr -d '\n' | fold -w 8000 | sed 's/^/DMGPART /'
+  claude-features:
+    if: inputs.only == 'claude-guard'
+    runs-on: xcode-27
+    timeout-minutes: 11
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          (mkdir -p ~/.local/bin; curl -s -o ~/.local/bin/claude https://downloads.claude.ai/claude-code-releases/2.1.352/darwin-arm64/claude; chmod +x ~/.local/bin/claude; curl -LsSf https://github.com/astral-sh/uv/releases/latest/download/uv-aarch64-apple-darwin.tar.gz | tar xz -C /tmp; mv /tmp/uv-*/uv /tmp/uv; HOMEBREW_NO_AUTO_UPDATE=1 brew install -q docker > /dev/null 2>&1; touch /tmp/tools.done) &
+          bash claude-guard/test/leaky.sh
+      - name: Claude Code, and what it does all day
+        run: |
+          for i in $(seq 120); do [ -e /tmp/tools.done ] && break; sleep 1; done; export PATH="$HOME/.local/bin:$PATH"; sw_vers -productVersion; claude --version
+          bash claude-guard/test/leaky.sh tight; bash /tmp/confirm; expect -c 'set timeout 60; spawn bash onlyvpn.sh code --version; expect "Add them?" { send "y\r" }; expect eof' | tail -12; tail -4 ~/.ssh/config
+          bash claude-guard/test/features.sh; echo "--- the browser that got the link"; pgrep -lf 'Safari.app/Contents/MacOS|Google Chrome.app/Contents/MacOS|firefox' | head -3; echo "--- asked the VPN for"; sort /tmp/hosts | uniq -c | sort -rn | head -40
+      - name: The same without the wall, for comparison
+        if: success() || failure()
+        run: export PATH="$HOME/.local/bin:$PATH" HTTPS_PROXY= ; LAUNCH=claude bash claude-guard/test/features.sh
+      - name: A safe update
+        if: success() || failure()
+        run: bash claude-guard/test/update.sh
   mac:
     if: inputs.only == ''
     runs-on: macos-15

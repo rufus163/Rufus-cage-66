@@ -13,7 +13,8 @@ func text(_ path: String, most: Int = 4 << 20) -> String? {
     defer { try? file.close() }; return (try? file.read(upToCount: most)).map { String(decoding: $0, as: UTF8.self) }
 }
 func json(_ path: String) -> [String: Any]? { text(path, most: 64 << 20).flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] } }
-func run(_ program: String, _ arguments: String...) -> String {
+func run(_ program: String, _ arguments: String...) -> String { run(program, arguments) }
+func run(_ program: String, _ arguments: [String]) -> String {
     let p = Process(), out = Pipe(); p.executableURL = URL(fileURLWithPath: program); p.arguments = arguments; p.standardOutput = out; p.standardError = out
     guard (try? p.run()) != nil else { return "" }
     DispatchQueue.global().asyncAfter(deadline: .now() + 5) { if p.isRunning { p.terminate() } }
@@ -26,20 +27,22 @@ func wifiNames() -> [String] {
     let said = run("/usr/sbin/networksetup", "-listpreferredwirelessnetworks", CWWiFiClient.shared().interface()?.interfaceName ?? "en0").split(whereSeparator: \.isNewline)
     return said.first?.hasPrefix("Preferred networks") == true ? said.dropFirst().map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } : []
 }
-/// Asks macOS itself, not the program: is it refused what the wall refuses? An ordinary app is not
+/// Asks macOS itself, not the program: is it refused this? Nil if macOS cannot say
+func refuses(_ program: Int32, _ what: String, _ kind: Int32 = 0, _ which: String = "") -> Bool? {
+    guard let found = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "sandbox_check") else { return nil }
+    // The last one is one of a varying number, which arm64 wants behind the first eight and Intel right after the others
+    #if arch(arm64)
+    typealias Ask = @convention(c) (Int32, UnsafePointer<CChar>, Int32, Int, Int, Int, Int, Int, UnsafePointer<CChar>) -> Int32
+    return unsafeBitCast(found, to: Ask.self)(program, what, kind, 0, 0, 0, 0, 0, which) == 1
+    #else
+    typealias Ask = @convention(c) (Int32, UnsafePointer<CChar>, Int32, UnsafePointer<CChar>) -> Int32
+    return unsafeBitCast(found, to: Ask.self)(program, what, kind, which) == 1
+    #endif
+}
+/// Whether a program is refused what the wall refuses. An ordinary app is not
 func isWalled(_ program: Int32) -> Bool {
-    guard let found = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "sandbox_check") else { return false }
-    func refuses(_ what: String, _ kind: Int32, _ which: String) -> Bool {
-        // The last one is one of a varying number, which arm64 wants behind the first eight and Intel right after the others
-        #if arch(arm64)
-        typealias Ask = @convention(c) (Int32, UnsafePointer<CChar>, Int32, Int, Int, Int, Int, Int, UnsafePointer<CChar>) -> Int32
-        return unsafeBitCast(found, to: Ask.self)(program, what, kind, 0, 0, 0, 0, 0, which) == 1
-        #else
-        typealias Ask = @convention(c) (Int32, UnsafePointer<CChar>, Int32, UnsafePointer<CChar>) -> Int32
-        return unsafeBitCast(found, to: Ask.self)(program, what, kind, which) == 1
-        #endif
-    }
-    return refuses("file-read-data", 1, home + "/.ssh") && refuses("file-read-data", 1, home + "/.zsh_history") && refuses("mach-lookup", 2, "com.apple.SystemConfiguration.configd")
+    [("file-read-data", 1, home + "/.config/onlyvpn"), ("file-read-data", 1, "/Library/Preferences/SystemConfiguration/preferences.plist"), ("mach-lookup", 2, "com.apple.SystemConfiguration.configd"), ("mach-lookup", 2, "com.apple.nsurlsessiond")]
+        .allSatisfy { refuses(program, $0.0, Int32($0.1), $0.2) == true }
 }
 func bluetoothNames() -> [String] {
     let said = (try? JSONSerialization.jsonObject(with: Data(run("/usr/sbin/system_profiler", "-json", "SPBluetoothDataType").utf8))) as? [String: Any]
@@ -128,7 +131,7 @@ extension Facts {
         if let card { async let a = seenOver(card), r = askRouter(card.name); (around, router) = await (a, r) }
         var f = await mac; f.card = card?.name; f.around = around; f.routerSays = router
         f.claudeSees = await [claude, claude2, api].compactMap { $0 }; f.othersSee = await [one, amazon, china].compactMap { $0 }
-        if let wall = wallHere { f.wall = true; f.confirmed = wall.confirmed; f.proxy = "127.0.0.1:\(wall.port)" }
+        if let wall = wallHere { f.wall = true; f.confirmed = wall.confirmed; f.opened = wall.opened; f.proxy = "127.0.0.1:\(wall.port)" }
         f.ways = await ways
         f.six = field("ip", of: await six); f.calls = unique(await [call1, call2].compactMap { $0 })
         return f

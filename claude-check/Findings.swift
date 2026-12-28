@@ -2,9 +2,9 @@
 import Foundation
 
 enum Level: Int, CaseIterable, Comparable {
-    case real, hint, fine
+    case real, hint, mine, fine
     static func < (a: Level, b: Level) -> Bool { a.rawValue < b.rawValue }
-    var title: String { switch self { case .real: return "Fix this"; case .hint: return "Might be a risk"; case .fine: return "Not a risk" } }
+    var title: String { switch self { case .real: return "Fix this"; case .hint: return "Might be a risk"; case .mine: return "Opened by me"; case .fine: return "Not a risk" } }
 }
 enum Category: String, CaseIterable, Identifiable {
     case connection, cards, network, wall, claude, files, person, place, mac
@@ -59,8 +59,8 @@ struct Seen: Equatable { let site: String, address: String, country: String }
 struct Service: Equatable { let name: String, card: String, six: Bool }      // one line of System Settings > Network, and whether IPv6 is on there
 struct Link: Equatable { let from: String, to: String, toPort: Int }          // one open connection of the Claude app
 struct Way: Equatable {      // one way to read something or to get out, and whether it worked
-    enum Group: String, CaseIterable { case read = "Ways to learn your address", out = "Ways online past your VPN", files = "Private files", start = "Ways to start something outside" }
-    let group: Group, name: String, open: Bool
+    enum Group: String, CaseIterable { case read = "Ways to learn your address", out = "Ways online past your VPN", files = "Private files", start = "Ways to start something outside", doors = "Ways to other programs" }
+    let group: Group, name: String, open: Bool; var door: String? = nil      // door: what you have to switch on for it. Without one it has to stay closed behind the wall
 }
 struct Claude {
     var app = false, version = "", genuine = false, sandboxed = false, mayAsk: [String] = [], running = false, links: [Link] = []
@@ -71,7 +71,7 @@ struct Facts {
     var cards: [CardAddress] = [], names: [String: String] = [:], services: [Service] = [], card: String?
     var claudeSees: [Seen] = [], othersSee: [Seen] = [], around: [Seen] = [], before: [String] = [], six: String?, calls: [String] = [], routerSays: String?
     var routerHardware: String?, gateways: [String] = [], dns: [String] = [], domains: [String] = [], tunnels: [String] = [], proxy: String?, vpnNames: [String] = []
-    var wall = false, confirmed: [String] = [], ways: [Way] = []      // started behind the wall: your VPN's addresses that you confirmed, and every way that was tried
+    var wall = false, confirmed: [String] = [], opened: Set<String> = [], ways: [Way] = []      // started behind the wall: your VPN's addresses that you confirmed, what you switched on, and every way that was tried
     var hasWifi = false, wifiName: String?, wifiCountry: String?, zone = "", region = "", languages: [String] = [], keyboards: [String] = []
     var apple: String?, fullName = "", userName = "", git: String?
     var openKeys: [String] = [], secretLines = 0, history = false, shellKeys: [String] = [], logins: [String] = [], browsing: [String] = []

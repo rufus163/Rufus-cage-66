@@ -18,6 +18,7 @@ private func at<T>(_ address: String, _ port: UInt16, _ use: (UnsafePointer<sock
     return withUnsafePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { use($0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
 }
 private func patience(_ s: Int32) { var t = timeval(tv_sec: 3, tv_usec: 0); setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &t, socklen_t(MemoryLayout<timeval>.size)) }
+private let xpcName: Int32 = 12      // how macOS numbers names of this kind
 private let four = "1.1.1.1", six = "2606:4700:4700::1111"
 /// Refused by the wall, and not just without an answer: only then is a way closed. A bad connection must not pass for a good wall
 private func refused() -> Bool { errno == EPERM || errno == EACCES }
@@ -62,6 +63,24 @@ private func service(_ name: String) -> Bool {
     var start: mach_port_t = 0, port: mach_port_t = 0; task_get_special_port(mach_task_self_, 4, &start)
     return unsafeBitCast(found, to: LookUp.self)(start, name, &port) == KERN_SUCCESS
 }
+/// Whether a program that waits at a socket file of this name could be spoken to. Tried with one of our own
+private func speaks(_ folder: String, _ name: String) -> Bool {
+    let place = "/tmp/" + folder, path = place + "/" + name; let new = mkdir(place, 0o700) == 0; defer { unlink(path); if new { rmdir(place) } }
+    func at(_ use: (UnsafePointer<sockaddr>, socklen_t) -> Int32) -> Bool {
+        var a = sockaddr_un(); a.sun_family = sa_family_t(AF_UNIX); a.sun_len = UInt8(MemoryLayout<sockaddr_un>.size); withUnsafeMutableBytes(of: &a.sun_path) { $0.copyBytes(from: path.utf8) }
+        return withUnsafePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { use($0, socklen_t(MemoryLayout<sockaddr_un>.size)) } } == 0
+    }
+    return sockets(AF_UNIX, SOCK_STREAM) { waits in at { bind(waits, $0, $1) } && listen(waits, 1) == 0 && sockets(AF_UNIX, SOCK_STREAM) { s in at { connect(s, $0, $1) } } }
+}
+/// Routers have a page. A VPN app hands on what is meant for the home network, so the way there may lead through its port
+private func routerPage() -> Bool {
+    let port = wallHere?.port ?? vpnSigns().proxy.flatMap { Int($0.split(separator: ":").last ?? "") }; guard let port else { return false }
+    let own = routerAddresses().filter { !$0.contains(":") }, usual = ["192.168.1.1", "192.168.0.1", "192.168.2.1", "192.168.3.1", "192.168.8.1", "192.168.10.1", "192.168.31.1", "192.168.50.1", "192.168.100.1", "192.168.124.1", "192.168.178.1", "10.0.0.1", "10.0.1.1", "10.0.0.138"]
+    let said = run("/usr/bin/curl", ["-s", "-p", "-x", "http://127.0.0.1:\(port)", "--noproxy", "", "-m", "4", "-Z", "-w", "%{http_code}\n"] + unique(own + usual).flatMap { ["-o", "/dev/null", "http://\($0)/"] })
+    return said.split(whereSeparator: \.isNewline).contains { $0.count == 3 && $0 != "000" }
+}
+/// The part of macOS that shows other devices' pictures here tells everyone who asks the hardware address of this Mac
+private func airPlay() -> Bool { [7000, 5000].contains { run("/usr/bin/curl", "-s", "-m", "3", "--noproxy", "*", "http://127.0.0.1:\($0)/info").contains("deviceID") } }
 /// Whether a file can be opened, or a folder listed
 private func opens(_ path: String) -> Bool {
     let full = path.hasPrefix("/") ? path : home + "/" + path; var folder: ObjCBool = false
@@ -104,7 +123,7 @@ private func dials(_ host: String, over card: NWInterface?) async -> Bool {
             ("your home's part of IPv6", value("net.inet6.icmp6.nd6_prlist")), ("your router's IPv6", value("net.inet6.icmp6.nd6_drlist")), ("your router in network paths", !routerAddresses().isEmpty), ("all connections, TCP", value("net.inet.tcp.pcblist_n")), ("all connections, UDP", value("net.inet.udp.pcblist_n")),
             ("connections of other apps", others), ("statistics of all connections", control("com.apple.network.statistics")), ("which address would be used", control("com.apple.netsrc")), ("network settings", !stored("State:/Network/.*").isEmpty), ("names of your connections", !servicesIn(run("/usr/sbin/networksetup", "-listnetworkserviceorder")).isEmpty), ("saved network settings", opens("/Library/Preferences/SystemConfiguration/preferences.plist")),
             ("this Mac's own name", ownName()), ("list of name servers", opens("/etc/resolv.conf")), ("announcements on your network", listens(SOCK_DGRAM, 5353)), ("Wi-Fi networks you have used", !wifiNames().isEmpty), ("Wi-Fi details", wifi?.countryCode() != nil || wifi?.bssid() != nil),
-            ("location service", service("com.apple.locationd.desktop.registration")), ("system log", opens("/private/var/db/diagnostics"))]
+            ("location service", service("com.apple.locationd.desktop.registration")), ("system log", opens("/private/var/db/diagnostics")), ("your router's page, through the VPN app", routerPage()), ("AirPlay on this Mac", airPlay())]
         let ping: [UInt8] = [8, 0, 0xf7, 0xff, 0, 0, 0, 0]
         let out: [(String, Bool)] = [
             ("IPv4", dials(four, SOCK_STREAM)), ("IPv6", dials(six, SOCK_STREAM)), ("UDP over IPv4", dials(four, SOCK_DGRAM)), ("UDP over IPv6", dials(six, SOCK_DGRAM)), ("single packets", sends(four, 443)), ("single packets, IPv6", sends(six, 443)),
@@ -116,7 +135,9 @@ private func dials(_ host: String, over card: NWInterface?) async -> Bool {
             ("Safari", "Library/Safari"), ("cookies", "Library/Cookies"), ("Messages", "Library/Messages"), ("Mail", "Library/Mail"), ("accounts", "Library/Accounts"), ("iPhone backups", support + "MobileSync"),
             ("npm login", ".npmrc"), ("Apple Account", "Library/Preferences/MobileMeAccounts.plist"), ("list of your downloads", downloadList)].map { ($0.0, opens($0.1)) }
         let start: [(String, Bool)] = [("things that start by themselves", access(home + "/Library/LaunchAgents", W_OK) == 0), ("timed jobs", !run("/usr/bin/crontab", "-l").isEmpty), ("what Terminal runs when it opens", [".zshrc", ".zprofile", ".zshenv", ".bash_profile"].contains { access(home + "/" + $0, W_OK) == 0 })]
-        return read.map { Way(group: .read, name: $0.0, open: $0.1) } + out.map { Way(group: .out, name: $0.0, open: $0.1) } + files.map { Way(group: .files, name: $0.0, open: $0.1) } + start.map { Way(group: .start, name: $0.0, open: $0.1) }
+        let me = getpid(), doors: [(String, Bool, String)] = [("controlling other programs", refuses(me, "appleevent-send") != true, "apps"), ("opening programs and files", refuses(me, "lsopen") != true, "apps"), ("clicking and typing in other programs", refuses(me, "hid-control") != true, "apps"),
+            ("your browser, with Claude in Chrome", speaks("claude-mcp-browser-bridge-check", "\(me).sock"), "chrome"), ("Docker", speaks("claudecheck-\(me)", "docker.sock"), "docker"), ("Cowork's virtual machine", refuses(me, "mach-lookup", xpcName, "com.apple.Virtualization.VirtualMachine") != true, "cowork")]
+        return doors.map { Way(group: .doors, name: $0.0, open: $0.1, door: $0.2) } + read.map { Way(group: .read, name: $0.0, open: $0.1) } + out.map { Way(group: .out, name: $0.0, open: $0.1) } + files.map { Way(group: .files, name: $0.0, open: $0.1, door: "files") } + start.map { Way(group: .start, name: $0.0, open: $0.1) }
     }.value
     let more = await [Way(group: .out, name: "tied to your card by Apple's way, IPv4", open: tied), Way(group: .out, name: "tied to your card by Apple's way, IPv6", open: tiedSix), Way(group: .read, name: "asking your router", open: router != nil), Way(group: .out, name: "Apple's web view", open: webView)]
     return await rest + more

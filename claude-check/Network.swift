@@ -6,10 +6,11 @@ import Network
 import SystemConfiguration
 import dnssd
 
-/// Set by onlyvpn.sh when it starts this behind its wall: the port of the VPN app, and the addresses that were confirmed
-let wallHere: (port: Int, confirmed: [String])? = {
+/// Set by onlyvpn.sh when it starts this behind its wall: the port that leads to the VPN app, the addresses that were
+/// confirmed, and what is open: files and servers always, the rest if it was switched on
+let wallHere: (port: Int, confirmed: [String], opened: Set<String>)? = {
     let set = ProcessInfo.processInfo.environment
-    return set["ONLYVPN_PORT"].flatMap(Int.init).map { ($0, (set["ONLYVPN_VPN"] ?? "").split(separator: ",").map(String.init)) }
+    return set["ONLYVPN_PORT"].flatMap(Int.init).map { ($0, (set["ONLYVPN_VPN"] ?? "").split(separator: ",").map(String.init), Set((set["ONLYVPN_OPEN"] ?? "").split(separator: " ").map(String.init))) }
 }()
 
 func cardAddresses() -> [CardAddress] {
