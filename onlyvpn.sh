@@ -73,7 +73,7 @@ bad_ports() {  # bad_ports PORT...: those behind which a program of this Mac lea
   cat "$r"/* 2>/dev/null | sort -un; rm -rf "$r"
 }
 telling_files() {  # logs and settings that mention one of your addresses
-  [ -z "$ID" ] || { echo "$ID" | sed 's/^[^|]*|//' | awk 'length($0) > 5'; } | grep -rliFs -f - /private/var/log /Library/Logs /Library/Preferences "$HOMEDIR/Library/Logs" "$HOMEDIR/Library/Preferences" 2>/dev/null | grep -v '/onlyvpn\.log$' | head -200
+  [ -z "$ID" ] || { echo "$ID" | sed 's/^[^|]*|//' | awk 'length($0) > 5'; } | /usr/bin/perl -e 'alarm 20; exec @ARGV' grep -rliFs -f - /private/var/log /Library/Logs /Library/Preferences "$HOMEDIR/Library/Logs" "$HOMEDIR/Library/Preferences" 2>/dev/null | grep -v '/onlyvpn\.log$' | head -200
 }
 
 # ---------- what can be switched on ----------
