@@ -65,7 +65,7 @@ static class Proof {
         string password = Account.Password(); Account.Make(Name, "Test of Claude Guard", password, true); var sid = Account.Sid(Name); var t = Account.Enter(Name, password); IntPtr hive = Account.Load(t, Name); var v = Account.Variables(t); int session = Process.GetCurrentProcess().SessionId; Win.Session(t, session); Desktop.Names(session, sid, true); string home = v["USERPROFILE"];
         Desktop.Open(sid, true); Win.Mark(home, false, Level); Win.Mark(@"USERS\" + sid.Value, true, Level); Win.Mark(@"USERS\" + sid.Value + "_Classes", true, Level); int network = Network.Make("Claude Guard test"); var loop = Network.Cards(network); Console.WriteLine("cards in there: " + string.Join(" ", loop)); Firewall.Shut(sid, network, Console.WriteLine); int set = 20;
         using (var fewer = Win.Less(t, Doors.Groups)) { Win.Trust(fewer, Level);
-            string logon = Win.Logon(t); Console.WriteLine("this sign-in: " + (logon != null)); string[] list = { sid.Value, logon ?? "S-1-5-32-545", "S-1-1-0", "S-1-15-2-1", "S-1-5-12" };
+            string logon = Win.Logon(t); Console.WriteLine("this sign-in: " + (logon != null)); string[] list = { sid.Value, logon ?? "S-1-5-32-545", "S-1-1-0", "S-1-5-12" };
             v["CG_FILES"] = Environment.GetEnvironmentVariable("CG_FILES"); v["CG_PORT"] = "1"; var shots = new List<KeyValuePair<string, Bitmap>>();
             Action<string, string, Action<Doors>, SafeHandle> one = (name, parts, how, token) => {
                 var d = new Doors(sid, @"C:\cg") { Loop = loop }; how(d); d.Shut(true); try { foreach (string part in parts.Split(' ')) { set++; string file = @"C:\cg\why" + set + ".txt"; Console.WriteLine("-- " + name + ": " + part);
