@@ -72,9 +72,11 @@ static class Proof {
                         using (p) if (part == "dialogs") { p.Wait(6000); var b = new Bitmap(720, 420); using (var g = Graphics.FromImage(b)) g.CopyFromScreen(0, 0, 0, 0, b.Size); shots.Add(new KeyValuePair<string, Bitmap>(name, b)); Win.TerminateJobObject(job, 0); } else Console.WriteLine("     " + (p.Wait(45000) ? "ended with " + p.Code.ToString("x") : "did not end")); }
                     foreach (string l in File_(file).Split('\n')) if (l.Trim() != "") Console.WriteLine("     " + (l.Length > 260 ? l.Substring(0, 260) : l).Trim()); } } finally { d.Shut(false); }
             };
-            // the rights on the screen, one at a time: what do Windows' own dialogs need, and what else does it open?
-            Action<Doors> none = d => d.Part = 0;
-            foreach (var x in new[] { new[] { 0x2016F, 0x200C7 }, new[] { 0x2017F, 0x200C7 }, new[] { 0x2036F, 0x200C7 }, new[] { 0x2016F, 0x200CF }, new[] { 0x2016F, 0x200D7 }, new[] { 0x2016F, 0x200E7 }, new[] { 0x2016F, 0x201C7 }, new[] { 0x2016F, 0xF01FF }, new[] { 0xF037F, 0x200C7 }, new[] { 0xF037F, 0xF01FF } }) { Desktop.Open(sid, x[0], x[1]); one(x[0].ToString("X") + " " + x[1].ToString("X"), "dialogs pictures", none, fewer); }
+            // Windows' own dialogs are black without the right to read the screen. Also when they may use Windows' looks?
+            Action<Doors> none = d => d.Part = 0, all = d => { };
+            foreach (string f in new[] { @"\Sessions\" + session + @"\Windows", @"\Windows", @"\Sessions\" + session, @"\" }) Console.WriteLine("in " + f + ": " + string.Join(", ", Win.Objects(f).Select(o => o.Key + " " + o.Value)));
+            one("as it was", "dialogs pictures", none, fewer); Desktop.Open(sid, 0x2036F, 0x200C7); one("sees the screen", "dialogs", none, fewer);
+            Console.WriteLine("looks: " + Desktop.Theme(session, sid, true)); one("sees the screen, looks", "dialogs", none, fewer); Desktop.Open(sid, true); one("looks", "dialogs pictures", none, fewer); one("looks, all closed", "dialogs", all, fewer); Console.WriteLine("looks taken back: " + Desktop.Theme(session, sid, false));
             var sheet = new Bitmap(720 * 5, 450 * 2); using (var g = Graphics.FromImage(sheet)) for (int i = 0; i < shots.Count; i++) { g.DrawImage(shots[i].Value, i % 5 * 720, i / 5 * 450 + 30); g.DrawString(shots[i].Key, new Font("Segoe UI", 14), Brushes.White, i % 5 * 720 + 5, i / 5 * 450); } sheet.Save(@"C:\cg\sheet.jpg", System.Drawing.Imaging.ImageFormat.Jpeg);
         }
         return 0;

@@ -18,6 +18,11 @@ static class Desktop {
             if (access != 0) acl.InsertAce(acl.Count, new CommonAce(AceFlags.None, AceQualifier.AccessAllowed, access, sid, false, null)); var b = new byte[sd.BinaryLength]; sd.GetBinaryForm(b, 0); Win.Check(Win.Security(h, b), "names in your session, " + folder);
         }
     }
+    /// How Windows' own windows look: shared memory that belongs to you. Without it Claude's dialogs look as they did in the year 2000. Returns how many
+    public static int Theme(int session, SecurityIdentifier sid, bool on) {
+        int n = 0; foreach (string f in new[] { @"\Sessions\" + session + @"\Windows", @"\Windows" }) foreach (var o in Win.Objects(f)) if (o.Value == "Section" && o.Key.StartsWith("Theme")) using (var h = Win.Section(f + "\\" + o.Key)) { var was = h == null ? null : Win.Security(h); var b = was == null ? null : Win.Allow(was, sid, on ? 0x20005 : 0); if (b != null && Win.Security(h, b)) n++; }
+        return n;
+    }
     /// With `less`: without what is needed to photograph the screen (0x200) or follow keys (8, 10 and 20 of the desktop)
     public static void Open(SecurityIdentifier sid, bool less) { Open(sid, less ? 0x2016F : 0xF037F, less ? 0x200C7 : 0xF01FF); }
     public static void Open(SecurityIdentifier sid, int onStation, int onDesktop) {
