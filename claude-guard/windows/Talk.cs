@@ -12,9 +12,13 @@ using System.Web.Script.Serialization;
 
 /// One line of the check, as the window shows it
 class Row { public string Group, Title, Value = "", Why = "", Fix = "", Short = ""; public int Level; public List<string> Tags = new List<string>(); public string Do = "", DoName = ""; }
+/// Something that you can open or close to Claude
+class Switch { public string Id, Title, Text; public bool Open; }
 /// What the service knows, for the window
 class State {
     public string Phase = "", Problem = "", Version = "", Latest = "", Pause = "", Pausing = ""; public int Percent, Port, Passed, Refused; public bool Busy, Checked, Good, Running, Unguarded; public string When = "";
+    /// Something that the window says besides: a warning, and how far the download of Claude Code is. `Opened`: "claude", "terminal"
+    public string Warn = "", Code = "", Home = ""; public List<string> Opened = new List<string>(); public List<Switch> Switches = new List<Switch>();
     public List<Row> Rows = new List<Row>(); public List<string> Confirmed = new List<string>(), Folders = new List<string>(), New = new List<string>();
 }
 

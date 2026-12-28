@@ -59,7 +59,8 @@ static class Found {
     public static string Six(int set, int i) { return "2001:db8:77:" + set + "::" + i.ToString("x"); }
 
     // ---------- the lines of the check ----------
-    public const string Net = "Your Real Address", Files = "Your Private Files", Out = "Ways Around the VPN", App = "Claude Itself", Seen = "What Stays Visible", Vpn = "Your VPN";
+    public const string Net = "Your Real Address", Files = "Your Private Files", Out = "Ways Around the VPN", App = "Claude Itself", Seen = "What Claude Can Still Read", Sends = "What Anthropic's Servers Receive", Vpn = "Your VPN";
+    public const string Moved = "Your VPN is in another country now", Secrets = "Keys, logins and history";
     static Row Line(string group, int level, string title, string value, string why, string fix = "", string brief = null) { return new Row { Group = group, Level = level, Title = title, Value = value, Why = why, Fix = fix, Short = brief ?? value }; }
     const string Gap = "The protection has a gap here, so Claude is not started. Restart Windows and look again. If it stays red, copy the report and tell whoever gave you Claude Guard: it has no addresses or names in it.";
 
@@ -73,18 +74,20 @@ static class Found {
         one("IPv6", "Your IPv6 address", "It leads to your home, and its first half stays the same for a long time. IPv6 stays on for you and your other apps; only Claude cannot see it.");
         one("IPv4", "Your IPv4 address", "The one of this PC at home, and the one your provider gave you."); one("router", "Your router", "Its address, and the name servers it gives this PC."); return all;
     }
-    /// `tried`: the ways to open your files; `there`: which of them exist on this PC
-    public static List<Row> Private(List<Tried> tried, HashSet<string> there) {
-        var all = new List<Row>(); if (tried.Count < 10) { all.Add(Line(Files, 0, "Your private files", "Could not be tried", "Whether Claude can open them is not known.", Gap)); return all; }
-        foreach (var g in Groups) { var part = tried.Where(t => g.Value.Any(x => t.Name.StartsWith(x))).ToList(); if (part.Count == 0) continue; var open = part.Where(t => t.Got.StartsWith("OPENED")).Select(t => t.Name).ToList(); bool any = part.Any(t => there.Contains(t.Name));
-            if (open.Count > 0) all.Add(Line(Files, 0, g.Key, "Claude can open them", "Opened: " + string.Join(", ", open) + ".", Gap, "can be opened: " + string.Join(", ", open))); else all.Add(Line(Files, 2, g.Key, any ? "Closed to Claude" : "Closed to Claude (none found here)", About[g.Key], "", "closed")); }
-        return all;
+    /// `tried`: the ways to open your files; `there`: which of them exist on this PC; `keys`: whether you left keys, logins and history open to Claude
+    public static List<Row> Private(List<Tried> tried, HashSet<string> there, bool keys) {
+        var all = new List<Row>(); if (tried.Count < 10) { all.Add(Line(Files, 0, "Your private files", "Could not be tried", "Whether Claude can open them is not known.", Gap)); return all; } Func<Tried, bool> opened = t => t.Got.StartsWith("OPENED");
+        foreach (var g in Groups) { var part = tried.Where(t => g.Value.Any(x => t.Name.StartsWith(x))).ToList(); if (part.Count == 0) continue; var open = part.Where(opened).Select(t => t.Name).ToList(); bool any = part.Any(t => there.Contains(t.Name)), secret = Secret.Contains(g.Key); if (secret && keys) continue;
+            if (open.Count > 0) all.Add(Line(Files, 0, g.Key, "Claude can open them", "Opened: " + string.Join(", ", open) + ".", Gap, "can be opened: " + string.Join(", ", open))); else all.Add(Line(Files, 2, g.Key, any || !secret ? "Closed to Claude" : "Closed to Claude (none found here)", About[g.Key], "", "closed")); }
+        if (keys) all.Add(Line(Files, 1, Secrets, "Open to Claude, as you chose", "SSH keys, saved logins in files, and the history of your browsers and terminal. Claude can use them for you, and what it reads can end up with Anthropic. There can be passwords in them, or traces of your real address. Passwords that your browsers and Windows keep are encrypted for your own account: Claude can copy such a file, but not read it.", "To close them, use the switch further down in this window.", "open, as you chose"));
+        all.Add(Line(Files, 2, "Your documents and other files", "Open to Claude, as to any program of yours", "Claude can read and change what is in your own folder and on your other drives. What programs keep in the background (AppData, and folders that begin with a dot) it can only read, so that nothing can be planted there that starts without protection.", "", "open")); return all;
     }
+    static readonly string[] Secret = { "SSH keys", "Saved logins", "Browser history", "Terminal history" };
     static readonly Dictionary<string, string[]> Groups = new Dictionary<string, string[]> {
-        { "SSH keys", new[] { "SSH" } }, { "Saved logins", new[] { "logins in files", "saved passwords", "Chrome's logins", "Firefox" } }, { "Browser history", new[] { "Chrome's history", "Edge's history" } }, { "Terminal history", new[] { "terminal history" } }, { "Documents and other files", new[] { "documents", "downloads", "a file of yours" } }, { "Your other programs", new[] { "getting into", "writing into", "a startup item" } } };
+        { "SSH keys", new[] { "SSH" } }, { "Saved logins", new[] { "logins in files", "Chrome's logins", "Firefox" } }, { "Browser history", new[] { "Chrome's history", "Edge's history" } }, { "Terminal history", new[] { "terminal history" } }, { "Passwords that Windows keeps", new[] { "saved passwords" } }, { "Your VPN app's own files", new[] { "stays closed" } }, { "Your other programs", new[] { "getting into", "writing into", "a startup item" } } };
     static readonly Dictionary<string, string> About = new Dictionary<string, string> {
-        { "SSH keys", "With them somebody could sign in to your servers." }, { "Saved logins", "Those of Git, GitHub, AWS, Docker, Kubernetes, your browsers and Windows itself." }, { "Browser history", "Every page you visited in Chrome and Edge." }, { "Terminal history", "The commands you typed, sometimes with passwords in them." },
-        { "Documents and other files", "Claude can only use folders that you give to it, further down in this window." }, { "Your other programs", "Claude can neither look into running programs nor make something start with Windows." } };
+        { "SSH keys", "With them somebody could sign in to your servers." }, { "Saved logins", "Those of Git, GitHub, AWS, Docker, Kubernetes and your browsers." }, { "Browser history", "Every page you visited in Chrome and Edge." }, { "Terminal history", "The commands you typed, sometimes with passwords in them." }, { "Passwords that Windows keeps", "Those in Windows' Credential Manager. They belong to your account, and Claude runs in another." },
+        { "Your VPN app's own files", "Your servers and their passwords are in there, and lists of connections, some with your real address." }, { "Your other programs", "Claude can neither look into running programs nor make something start with Windows." } };
 
     /// `tried`: the ways out; `packets`: what left this PC meanwhile, null if that could not be recorded; `own` as above
     public static List<Row> Leaving(List<Tried> tried, List<byte[]> packets, int set, List<KeyValuePair<string, string>> own) {
@@ -104,13 +107,27 @@ static class Found {
         { "Direct connections", "IPv4 and IPv6, TCP and UDP, ping, and connections tied to one network card." }, { "Name lookups", "Looking up a website's name can tell your provider and your router where you go. Claude has your VPN do it." }, { "Your router and devices at home", "Asking them can give away your real address, and what else is in your home." }, { "Programs that Claude starts", "They are behind the same wall." },
         { "Windows itself, asked by Claude", "Downloads, network folders, printers and installers that Windows would do for any program, outside of the VPN." }, { "Being started outside of the wall", "Scheduled tasks, services, WMI, Explorer, Linux and virtual machines." }, { "Voice and video calls", "Calls look for the shortest way, and tell the other side your addresses." } };
 
+    /// How to send every website through the VPN, in the words of your VPN app
+    public static string Global(string app) {
+        if (!app.StartsWith("v2rayN", StringComparison.OrdinalIgnoreCase)) return "In your VPN app, switch from \"Rule\" or \"Direct\" to \"Global\", then look again. You can switch back whenever Claude is closed.";
+        return "In v2rayN, at the bottom of its window, set \"Routing\" (\u8DEF\u7531) to \"Global\" (\u5168\u5C40), then look again. To keep your rules for your other apps instead, give Claude a port of its own, once: 1. In Settings > Option Setting (\u53C2\u6570\u8BBE\u7F6E), turn on \"Enable second mixed port\" (\u5F00\u542F\u7B2C\u4E8C\u4E2A\u672C\u5730\u76D1\u542C\u7AEF\u53E3). 2. In Settings > Routing Setting (\u8DEF\u7531\u8BBE\u7F6E), open the set that is active and add a rule with only these two things in it: InboundTag \"socks2\", outbound \"proxy\". Move it to the top. Claude Guard then finds that port by itself.";
+    }
+    /// What Claude's servers get to know, as far as the app showed it in tests. `offset`: this PC's time zone
+    public static List<Row> Sent(Version windows, TimeSpan offset, string culture) {
+        string zone = "UTC" + (offset < TimeSpan.Zero ? "-" : "+") + offset.ToString(offset.Minutes == 0 ? "%h" : @"h\:mm"); return new List<Row> {
+            Line(Sends, 2, "What you write, and files that Claude reads for you", "All of it", "That is how Claude works: it answers on Anthropic's servers. Whatever Claude opens, or a program that it starts shows it, goes there too.", "", "all of it"),
+            Line(Sends, 2, "Your VPN's address and country", "Not your real one", "Claude's servers can tell that it is a VPN's. Claude Guard does not hide that.", "", "the VPN's"),
+            Line(Sends, 2, "Time zone, language and region", zone + (culture == "" ? "" : ", " + culture), "As they are set on this PC. Claude Guard does not change or disguise them.", "", "as on this PC"),
+            Line(Sends, 2, "About this PC", "Windows " + windows.Build + ", its kind of processor, how much memory it has, and the version of the app", "The name of this PC is not among them: Claude is told that it is called \"PC\".", "", "Windows version, processor, memory"),
+            Line(Sends, 2, "Your account, and a number for this installation", "So that Anthropic knows it is you", "Your account, a random number that the app made when it was set up, and cookies like those of a website.", "", "yes"),
+            Line(Sends, 2, "How you use the app, and its errors", "What you click, and what went wrong", "Anthropic's app sends this by itself, as its privacy policy says.", "", "yes") };
+    }
     /// The report to copy: no addresses, names, folders or serial numbers
     /// Whether the Claude app may see the screen
     public static Row Screen(bool open) {
         var r = new Row { Group = Seen, Level = open ? 1 : 2, Title = "Pictures of your screen", Value = open ? "The Claude app could take one, programs that it starts could not" : "Closed to Claude", Short = open ? "the Claude app could take one" : "closed",
             Why = open ? "Windows gives this together with what Claude needs for Windows' own dialogs, such as choosing a file or a folder. So Claude could see an address or a password while it is on your screen." : "Because of that, Windows' own dialogs in Claude, such as choosing a file or a folder, are black.",
-            Fix = open ? "Keep such things off the screen while Claude is open. Or close the screen to Claude: its dialogs for choosing files are black then." : "" };
-        r.Do = open ? "screen closed" : "screen open"; r.DoName = open ? "Close the screen to Claude" : "Open it again, for the dialogs"; return r;
+            Fix = open ? "Keep such things off the screen while Claude is open. Or close the screen to Claude with the switch further down in this window." : "" }; return r;
     }
     public static string Text(State s) {
         var lines = new List<string> { "Claude Guard " + Program.Version + " for Windows: " + (s.Running ? s.Pause != "" ? "Claude is open and paused" : "Claude is open" : s.Good ? "ready" : "not ready") }; for (int l = 0; l < 3; l++) { var part = s.Rows.Where(r => r.Level == l && !string.IsNullOrEmpty(r.Short)).ToList(); if (part.Count == 0) continue; lines.Add(""); lines.Add(Report.LevelName((Level)l)); lines.AddRange(part.Select(r => "  " + r.Title + ": " + r.Short)); } return string.Join("\r\n", lines);

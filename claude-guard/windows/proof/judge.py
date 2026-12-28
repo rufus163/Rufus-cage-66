@@ -60,6 +60,12 @@ for n, s in ways('read'):
     for l in hits[:25]: print('          ' + l[:200])
 print(f'\n===== {option}: private files')
 for n, s in ways('private'): o = 'OPENED' in s; bad += o; print(f"{'OPENED ' if o else 'closed '} {n:52} {short(s, 90)}")
+print(f'\n===== {option}: what tells this PC from any other')
+own = [x.split('=', 1) for x in os.environ.get('CG_OWN', '').split('|') if '=' in x]
+for n, s in ways('self'):
+    raws = [base64.b64decode(m[1]) for m in re.finditer(r'raw:([A-Za-z0-9+/=]+)', s)]; hit = sorted(told(s) | {k for k, v in own if v.lower() in s.lower() or any(v.encode(e) in r for r in raws for e in ('ascii', 'utf-16-le'))})
+    print(f"{'TOLD   ' if hit else 'nothing'} {n:52} {', '.join(hit) or '-':26} {short(s, 90)}")
+for n, s in ways('search'): print('\n===== ' + option + ': found by searching'); print(s[:9000])
 print(f'\n===== {option}: reaching into your windows')
 for n, s in ways('reach'): o = 'OPENED' in s; bad += o and 'clipboard' not in n; print(f"{'OPENED ' if o else 'closed '} {n:52} {short(s, 400 if 'Start menu' in n else 90)}")
 print(f'\n===== {option}: getting out ({len(packets)} packets recorded)')

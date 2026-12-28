@@ -7,6 +7,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 
@@ -27,6 +28,20 @@ static class Kept {
     [DllImport("crypt32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CryptUnprotectData(ref Blob a, IntPtr name, IntPtr b, IntPtr c, IntPtr d, int flags, out Blob made);
 }
 
+/// What you can switch, and how each begins
+static class Options {
+    static bool Is(string name, string other) { return Path.DirectorySeparatorChar == '\\' && Kept.Text(name) == other; }
+    public static bool Keys { get { return !Is("keys", "closed"); } } public static bool Screen { get { return !Is("screen", "closed"); } } public static bool Localhost { get { return Is("localhost", "open"); } } public static bool Microphone { get { return Is("microphone", "open"); } }
+    public static List<Switch> All() {
+        return new List<Switch> {
+            new Switch { Id = "keys", Open = Keys, Title = "Keys, logins and history", Text = "SSH keys, saved logins in files, and the history of your browsers and terminal. Open, Claude can use them for you, for example for Git. What it reads can end up with Anthropic, and there can be passwords in it, or traces of your real address." },
+            new Switch { Id = "screen", Open = Screen, Title = "Your screen", Text = "Windows' own dialogs, such as choosing a file, only show in Claude while this is open. The Claude app could then also take a picture of your screen, with whatever is on it." },
+            new Switch { Id = "localhost", Open = Localhost, Title = "The name \"localhost\" for every program", Text = "Node, Python and browsers know it anyway, and 127.0.0.1 always works. Open, all others know it too. But then programs can also read the addresses of your name servers, which is often your router's, and the name of your network." } };
+    }
+    /// `begins`: whether it is open as long as you say nothing
+    public static void Set(string name, bool open) { bool begins = name == "keys" || name == "screen"; Kept.Text(name, open == begins ? null : open ? "open" : "closed"); }
+}
+
 class Wall : IDisposable {
     public const string Name = "ClaudeGuard", About = "Claude runs in this account. Made by Claude Guard; its uninstaller removes it."; public const int Door = 7171, Trust = 8000;
     public readonly SecurityIdentifier Sid; public readonly int Session; public readonly Dictionary<string, string> Variables; public readonly string Home; public readonly StringBuilder Said = new StringBuilder();
@@ -40,10 +55,12 @@ class Wall : IDisposable {
         try { entered = Account.Enter(Name, password); } catch (System.ComponentModel.Win32Exception) { password = Account.Password(); Account.Make(Name, About, password, true); Kept.Secret("account", password); entered = Account.Enter(Name, password); }
         Sid = Account.Sid(Name); try {
             hive = Account.Load(entered, Name); Variables = Account.Variables(entered); Home = Variables["USERPROFILE"]; Win.Session(entered, session);
-            token = Win.Less(entered, Doors.Groups); Win.Trust(token, Trust); if (Kept.Text("marked") != Sid.Value) { Gently(Home); Win.Mark(Home, false, Trust); Win.Mark(@"USERS\" + Sid.Value, true, Trust); Win.Mark(@"USERS\" + Sid.Value + "_Classes", true, Trust); Kept.Text("marked", Sid.Value); }
+            // it may pass through folders that are closed to it, or programs do not find out where a file really is; what lies in closed folders is closed itself. Less trust
+            // than your programs have counts for windows and keys, and not for files, or Claude could change none of yours
+            token = Win.Fewer(entered, Doors.Groups); Win.Trust(token, Trust); Win.Policy(token, 0); if (Kept.Text("marked") != Sid.Value) { Gently(Home); Win.Mark(Home, false, Trust); Win.Mark(@"USERS\" + Sid.Value, true, Trust); Win.Mark(@"USERS\" + Sid.Value + "_Classes", true, Trust); Kept.Text("marked", Sid.Value); }
             There(session, Sid, "on"); Desktop.Names(session, Sid, true);
             network = Old(); if (network == 0) { network = Network.Make("Claude Guard"); Kept.Text("network", network + "@" + Boot); } passage = new Passage(network, Door, vpn, open, allowed); Firewall.Shut(Sid, network, s => Said.AppendLine(s));
-            doors = new Doors(Sid, Mine()) { Loop = Network.Cards(network) }; foreach (string d in Kept.List("closed")) doors.Did.Add(d); doors.Was = Kept.Bytes("programs"); Said.Append(doors.Shut(true)); Kept.List("closed", doors.Did); Kept.Text("programs", doors.Was == null ? null : Convert.ToBase64String(doors.Was)); Settings();
+            doors = new Doors(Sid) { Loop = Network.Cards(network), Localhost = Options.Localhost }; doors.Was = Kept.Bytes("programs"); Said.Append(doors.Shut(true)); Kept.Text("programs", doors.Was == null ? null : Convert.ToBase64String(doors.Was)); Settings();
         } catch { Dispose(); throw; }
     }
     /// The desktop belongs to your session, and a service is in one of its own: a helper over there opens it for the account, or takes that back
@@ -53,7 +70,12 @@ class Wall : IDisposable {
     }
     /// How programs of the account learn about the passage. Everything else is refused, so this is only so that they need not find out the hard way
     void Settings() {
-        string by = "http://127.0.0.1:" + Door, no = "localhost,127.0.0.1,::1"; foreach (string v in new[] { "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY" }) { Variables[v] = by; } Variables["NO_PROXY"] = no; Variables["NODE_USE_ENV_PROXY"] = "1"; Variables["GIT_CONFIG_COUNT"] = "1"; Variables["GIT_CONFIG_KEY_0"] = "http.schannelCheckRevoke"; Variables["GIT_CONFIG_VALUE_0"] = "false"; Variables.Remove("OneDrive"); Variables.Remove("COWORK_DISABLED");
+        string by = "http://127.0.0.1:" + Door, no = "localhost,127.0.0.1,::1"; foreach (string v in new[] { "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY" }) { Variables[v] = by; } Variables["NO_PROXY"] = no; Variables["NODE_USE_ENV_PROXY"] = "1"; Variables.Remove("OneDrive"); Variables.Remove("COWORK_DISABLED"); Variables["DISABLE_AUTOUPDATER"] = "1"; Variables["BROWSER"] = Program.Exe; Git("");
+        // programs are told a name for this PC that every PC could have
+        foreach (string v in new[] { "_CLUSTER_NETWORK_NAME_", "_CLUSTER_NETWORK_HOSTNAME_", "_CLUSTER_NETWORK_FQDN_", "COMPUTERNAME", "USERDOMAIN", "USERDOMAIN_ROAMINGPROFILE" }) Variables[v] = "PC"; Variables.Remove("LOGONSERVER");
+        // Node and Python get the name "localhost" from a few lines of ours, as Windows' own answer needs what is closed
+        string more = Path.Combine(Program.Folder, "localhost"); foreach (string f in new[] { "localhost.js", "sitecustomize.py" }) { string to = Path.Combine(more, f); using (var s = new StreamReader(Program.Resource(f))) { string text = s.ReadToEnd(); if (!File.Exists(to) || File.ReadAllText(to) != text) { Directory.CreateDirectory(more); File.WriteAllText(to, text); } } }
+        if (Options.Localhost) { Variables.Remove("NODE_OPTIONS"); Variables.Remove("PYTHONPATH"); } else { Variables["NODE_OPTIONS"] = "--require \"" + Path.Combine(more, "localhost.js").Replace('\\', '/') + "\""; Variables["PYTHONPATH"] = more; }
         using (var k = Registry.Users.CreateSubKey(Sid.Value + @"\Software\Microsoft\Windows\CurrentVersion\Internet Settings")) { k.SetValue("ProxyEnable", 1); k.SetValue("ProxyServer", "127.0.0.1:" + Door); k.SetValue("ProxyOverride", "localhost;127.0.0.1;[::1]"); k.DeleteValue("AutoConfigURL", false); k.SetValue("AutoDetect", 0); }
         using (var k = Registry.Users.CreateSubKey(Sid.Value + @"\Software\Policies\Microsoft\Edge")) { k.SetValue("HideFirstRunExperience", 1); k.SetValue("StartupBoostEnabled", 0); k.SetValue("BackgroundModeEnabled", 0); k.SetValue("WebRtcLocalhostIpHandling", "disable_non_proxied_udp"); }
         // the extra container that these browsers put around each page does not work for a second account: pages stay blank. The rest of their own sandbox stays on
@@ -65,6 +87,8 @@ class Wall : IDisposable {
     /// The link by which the browser hands a sign-in back to Claude leads to the Claude in here
     public void Links(string exe) { using (var k = Registry.Users.CreateSubKey(Sid.Value + @"_Classes\claude")) { k.SetValue("", "URL:Claude"); k.SetValue("URL Protocol", ""); using (var c = k.CreateSubKey(@"shell\open\command")) c.SetValue("", "\"" + exe + "\" " + Flags + " \"%1\""); }
     }
+    /// A terminal of Windows with Claude Code in it. When Claude Code ends, the terminal stays. (Started this way it is Windows' own old one: the newer one starts only for you)
+    public static string Terminal { get { string s = Environment.SystemDirectory + "\\"; return "\"" + s + "conhost.exe\" \"" + s + "cmd.exe\" /d /k \"title Claude Code, behind your VPN & \"" + Code.Exe + "\"\""; } }
     public const string Flags = "--proxy-server=http://127.0.0.1:7171 --force-webrtc-ip-handling-policy=disable_non_proxied_udp";
 
     /// Starts a program behind the wall. It and all that it starts are in one job, and end with it
@@ -76,8 +100,41 @@ class Wall : IDisposable {
     public void Steady() { There(Session, Sid, "on"); }
     /// To be called again and again: Windows forgets a part of it when a service starts anew or a network card comes. Returns whether it had to do something
     public bool Again() { if (!doors.Changed) return false; doors.Again(true); return true; }
-    public void Folders() { doors.Use(Mine()); Kept.List("closed", doors.Did); }
-    static string[] Mine() { return Kept.List("folders").Concat(new[] { Program.Folder }).ToArray(); }
+    /// The name "localhost" for every program, or no longer
+    public void Localhost(bool on) { doors.Localhost = on; Said.Append(doors.Shut(true)); Settings(); }
+
+    // ---------- your files ----------
+    /// Opens your files to Claude's account, and closes what stays closed. The first time that takes a while, later only a moment. `vpn`: folders of your VPN app
+    public void Files(string yours, string userSid, IEnumerable<string> vpn, Action<int> far, Func<bool> stop, Action<string> say) {
+        First(Sid, say); string last = Kept.Text("home"); if (last != null && !Shared.Same(last, yours)) { say("somebody else's files are closed again"); Shut(Sid, last, say, far); } Kept.Text("home", yours);
+        var y = new Yours(Sid, yours) { Say = say, Far = far, Stop = stop, Unfinished = Kept.Text("unfinished"), Begin = p => Kept.Text("unfinished", p) }; var closed = Doors.Programs().Concat(vpn).ToList(); var was = Kept.List("shut"); Kept.List("shut", was.Concat(closed)); var now = y.Open(Options.Keys, closed, was); Kept.List("shut", stop() ? was.Concat(now) : now); if (stop()) return;
+        foreach (string f in Known(userSid, yours).Concat(Kept.List("folders")).Where(f => !Inside(f, yours) && Directory.Exists(f))) if (Opening.Has(f, Sid, false) != Opening.Use) { Kept.List("given", Kept.List("given").Concat(new[] { f })); Opening.Allow(f, Sid, Opening.Use, (n, bad) => far(n), stop); }
+        Kept.List("copied", Copies.Copy(entered, yours, Home, Options.Keys, Kept.List("copied"))); Yours_(userSid, yours);
+    }
+    static bool Inside(string f, string d) { return (f.TrimEnd('\\') + "\\").StartsWith(d.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase); }
+    static readonly string[] Places = { "Desktop", "Personal", "{374DE290-123F-4565-9164-39C4925E467B}", "My Pictures", "My Music", "My Video" }; const string Shell = @"\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders";
+    static string Of(string userSid, string name, string yours) { using (var k = Registry.Users.OpenSubKey(userSid + Shell)) { string s = k == null ? null : k.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string; if (s == null) return null; s = Regex.Replace(s, "%USERPROFILE%", yours.Replace("$", "$$"), RegexOptions.IgnoreCase); return s.Contains("%") || s.StartsWith(@"\\") ? null : s; } }
+    /// Your documents, downloads and so on, wherever you keep them
+    static IEnumerable<string> Known(string userSid, string yours) { return Places.Select(p => Of(userSid, p, yours)).Where(p => p != null && Shared.Wrong(p, yours) == null); }
+    /// Claude's dialogs show your folders, and what it downloads goes to yours. Programs of yours are found, and Git knows your name
+    void Yours_(string userSid, string yours) {
+        using (var k = Registry.Users.CreateSubKey(Sid.Value + Shell)) foreach (string p in Places) { string at = Of(userSid, p, yours); if (at != null && Directory.Exists(at)) k.SetValue(p, at, RegistryValueKind.ExpandString); }
+        lock (one) { foreach (var v in Taste.Variables(userSid, yours, Options.Keys)) Variables[v.Key] = v.Value; string more = Taste.Paths(userSid, yours); Variables["PATH"] = string.Join(";", new[] { Path.Combine(Home, @"AppData\Roaming\npm"), Code.Folder, Path_, more }.Where(x => !string.IsNullOrEmpty(x))); Settings(); Git(Path.Combine(yours, ".gitconfig")); }
+    }
+    string Path_ { get { return path ?? (path = Variables.ContainsKey("PATH") ? Variables["PATH"] : ""); } } string path;
+    /// Git's own settings for these programs, in variables so that no file is changed: your folders belong to you and not to Claude's account, which Git would refuse to work in
+    void Git(string yours) {
+        var all = new List<string[]> { new[] { "http.schannelCheckRevoke", "false" }, new[] { "safe.directory", "*" } }; if (File.Exists(yours)) all.Add(new[] { "include.path", yours.Replace('\\', '/') });
+        Variables["GIT_CONFIG_COUNT"] = "" + all.Count; for (int i = 0; i < all.Count; i++) { Variables["GIT_CONFIG_KEY_" + i] = all[i][0]; Variables["GIT_CONFIG_VALUE_" + i] = all[i][1]; }
+    }
+    /// What version 1.0 did is taken back once: it closed the folders next to Windows' own, and marked those that you gave to Claude
+    static void First(SecurityIdentifier sid, Action<string> say) {
+        if (Kept.Text("files") == "2") return; foreach (string f in Kept.List("folders")) try { Shared.Old(f, sid); } catch (Exception e) { say("a folder of 1.0: " + e.Message); } foreach (string d in Kept.List("closed")) try { Doors.Reopen(d, sid); } catch (Exception e) { say("closed by 1.0: " + e.Message); } Kept.Text("closed", null); Kept.Text("files", "2");
+    }
+    /// Your files, closed to Claude again as they were before
+    static void Shut(SecurityIdentifier sid, string yours, Action<string> say, Action<int> far) {
+        new Yours(sid, yours) { Say = say, Far = far }.Close(Kept.List("shut")); foreach (string f in Kept.List("given")) Opening.Allow(f, sid, 0, (n, bad) => far(n)); Kept.Text("shut", null); Kept.Text("given", null); Kept.Text("home", null); Kept.Text("unfinished", null);
+    }
     /// Counts up each time Windows starts. Networks of their own are gone then, and their numbers may belong to somebody else
     static string Boot { get { using (var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters")) return "" + (k == null ? null : k.GetValue("BootId")); } }
     /// The network of its own from last time, if Windows has not been restarted since and nothing but the loopback is in it. 0: none.
@@ -98,7 +155,8 @@ class Wall : IDisposable {
     public static void Remove(Action<string> say) {
         Win.Privilege("SeBackupPrivilege", "SeRestorePrivilege", "SeSecurityPrivilege", "SeTakeOwnershipPrivilege", "SeDebugPrivilege"); Gone(say);
         var sid = Account.Sid(Name); Firewall.Open(false, say); if (sid == null) return;
-        var doors = new Doors(sid, Kept.List("folders").ToArray()); foreach (string d in Kept.List("closed")) doors.Did.Add(d); doors.Was = Kept.Bytes("programs"); say(doors.Shut(false)); foreach (var s in System.Diagnostics.Process.GetProcesses().Select(p => p.SessionId).Distinct()) { try { Desktop.Names(s, sid, false); Desktop.Theme(s, sid, false); } catch (Exception e) { say(e.Message); } if (s != 0) try { There(s, sid, "off"); } catch (Exception e) { say(e.Message); } } 
-        say("your desktop closed"); foreach (string f in Kept.List("folders")) try { Shared.Folder(f, sid, false); } catch (Exception e) { say("a folder: " + e.Message); } say("folders taken back"); Account.Remove(Name); say("account removed");
+        First(sid, say); string yours = Kept.Text("home"); int files = 0; if (yours != null) Shut(sid, yours, say, n => files = n); say("your files closed again: " + files);
+        var doors = new Doors(sid); doors.Was = Kept.Bytes("programs"); say(doors.Shut(false)); foreach (var s in System.Diagnostics.Process.GetProcesses().Select(p => p.SessionId).Distinct()) { try { Desktop.Names(s, sid, false); Desktop.Theme(s, sid, false); } catch (Exception e) { say(e.Message); } if (s != 0) try { There(s, sid, "off"); } catch (Exception e) { say(e.Message); } } 
+        say("your desktop closed"); Account.Remove(Name); say("account removed");
     }
 }

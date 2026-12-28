@@ -1,6 +1,7 @@
 // Your VPN app, as seen from this PC: on which port it takes connections, and which address websites then see.
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
@@ -50,6 +51,30 @@ static class Vpn {
         int size = 0; GetExtendedTcpTable(IntPtr.Zero, ref size, false, 2, 3, 0); size += 4096; IntPtr p = Marshal.AllocHGlobal(size);
         try { if (GetExtendedTcpTable(p, ref size, false, 2, 3, 0) == 0) for (int i = 0, n = Marshal.ReadInt32(p); i < n; i++) { int at = 4 + i * 24; if ((Marshal.ReadByte(p, at + 8) << 8 | Marshal.ReadByte(p, at + 9)) == port) return Marshal.ReadInt32(p, at + 20); } } finally { Marshal.FreeHGlobal(p); } return 0;
     }
+    /// Other ports of the same program that lead to Claude's website: some VPN apps have one for each way of sorting websites
+    public static List<int> Siblings(int port) { int by = Owner(port); return by == 0 ? new List<int>() : Listening().Where(p => p != port && Owner(p) == by).OrderBy(p => Math.Abs(p - port)).Take(12).Where(Works).ToList(); }
+
+    // ---------- the VPN app itself ----------
+    static string PathOf(int id) { IntPtr h = Win.OpenProcess(0x1000, false, id); if (h == IntPtr.Zero) return null; try { var s = new StringBuilder(1000); int n = 1000; return QueryFullProcessImageName(h, 0, s, ref n) ? s.ToString() : null; } finally { Win.CloseHandle(h); } }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr p, int how, StringBuilder s, ref int n);
+    static readonly string[] Apps = { "v2rayN", "v2rayN.Desktop", "clash-verge", "Clash Verge", "Clash for Windows", "Hiddify", "nekoray", "nekobox", "FlClash", "mihomo-party", "Clash Nyanpasu", "GUI.for.SingBox", "GUI.for.Clash", "Karing" };
+    static readonly Regex Data = new Regex(@"^(\.|io\.github\.|com\.|app\.)?(v2ray.*|xray.*|.*clash.*|mihomo.*|sing-?box.*|gui\.for\..*|hiddify.*|neko(ray|box).*|shadowsocks.*|ssr.*|trojan.*|karing.*|.*wireguard.*|.*openvpn.*|nordvpn.*|.*proton ?vpn.*|mullvad.*|expressvpn.*|surfshark.*|tailscale.*|zerotier.*|windscribe.*|astrill.*|letsvpn.*|outline.*)$", RegexOptions.IgnoreCase);
+    /// The program that belongs to your VPN's port, as you know it: v2rayN, say, although its port is one of a part of it
+    public static string App(int port) { string exe = PathOf(Owner(port)); if (exe == null) return ""; string at = Above(exe, File.Exists); return at != null ? Path.GetFileNameWithoutExtension(at) : Path.GetFileNameWithoutExtension(exe); }
+    static string Above(string exe, Func<string, bool> there) { string d = Path.GetDirectoryName(exe); for (int i = 0; i < 4 && d != null; i++, d = Path.GetDirectoryName(d)) foreach (string a in Apps) if (there(Path.Combine(d, a + ".exe"))) return Path.Combine(d, a + ".exe"); return null; }
+    /// The folder that is all of the program with this file, or null if it stands in one that has other things in it too
+    public static string Root(string exe, string home, Func<string, bool> there) {
+        string own = Above(exe, there), d = Path.GetDirectoryName(own ?? exe); foreach (string p in new[] { Environment.GetEnvironmentVariable("ProgramW6432"), Environment.GetEnvironmentVariable("ProgramFiles(x86)"), Path.Combine(home, @"AppData\Local\Programs") }) if (!string.IsNullOrEmpty(p) && d.StartsWith(p + "\\", StringComparison.OrdinalIgnoreCase)) return Path.Combine(p, d.Substring(p.Length + 1).Split('\\')[0]);
+        foreach (string p in new[] { home, home + @"\Desktop", home + @"\Downloads", home + @"\Documents", home + @"\AppData", home + @"\AppData\Local", home + @"\AppData\Roaming", Path.GetPathRoot(exe), Path.GetPathRoot(exe) + "Program Files" }) if (string.Equals(d.TrimEnd('\\'), p.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) return null;
+        return d.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.Windows) + "\\", StringComparison.OrdinalIgnoreCase) || d.StartsWith(Program.Folder, StringComparison.OrdinalIgnoreCase) ? null : d;
+    }
+    /// Where your VPN app is, and where it keeps its servers, passwords and logs, some with your real address in them
+    public static List<string> Folders(int port, string home) {
+        var all = new List<string>(); var exes = new List<string> { port == 0 ? null : PathOf(Owner(port)) }; foreach (string a in Apps) foreach (var p in System.Diagnostics.Process.GetProcessesByName(a)) exes.Add(PathOf(p.Id)); foreach (string e in exes) { string r = e == null ? null : Root(e, home, File.Exists); if (r != null) all.Add(r); }
+        foreach (string d in new[] { home, home + @"\.config", home + @"\AppData\Local", home + @"\AppData\Roaming", home + @"\AppData\Local\Programs" }) try { foreach (string x in Directory.GetDirectories(d)) if (Data.IsMatch(Path.GetFileName(x)) && (d != home || Path.GetFileName(x)[0] == '.')) all.Add(x); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        return all.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
     [DllImport("iphlpapi.dll")] static extern int GetExtendedTcpTable(IntPtr p, ref int size, bool order, int family, int kind, int r);
 
     // ---------- what Claude must not find out ----------
@@ -64,4 +89,19 @@ static class Vpn {
     }
     /// The first halves of your IPv6 addresses: your devices at home share them
     public static List<byte[]> Homes(List<Card> cards) { return cards.Where(c => c.Own).SelectMany(c => c.Addresses).Where(a => Answers.IsSix(a.Text) && Answers.IsOwn(a.Text)).Select(a => IPAddress.Parse(a.Text.Split('%')[0]).GetAddressBytes().Take(8).ToArray()).ToList(); }
+}
+
+/// Whether the time zone of this PC is one of a country
+static class Zone {
+    /// Null: Windows cannot say
+    public static bool? Fits(string country, int offset) {
+        if (country == null || country.Length != 2 || country == "XX" || country == "T1") return null; try { int bad = 0; IntPtr all = ucal_openTimeZoneIDEnumeration(0, country, IntPtr.Zero, ref bad); if (bad > 0 || all == IntPtr.Zero) return null; int n; try { n = uenum_count(all, ref bad); } finally { uenum_close(all); } if (bad > 0 || n == 0) return null;
+            int ms = offset * 60000; bad = 0; all = ucal_openTimeZoneIDEnumeration(0, country, ref ms, ref bad); if (bad > 0 || all == IntPtr.Zero) return null; try { return uenum_count(all, ref bad) > 0; } finally { uenum_close(all); }
+        } catch (DllNotFoundException) { return null; } catch (EntryPointNotFoundException) { return null; }
+    }
+    public static string Name(string country) { try { return string.IsNullOrEmpty(country) ? "" : new System.Globalization.RegionInfo(country).EnglishName; } catch (ArgumentException) { return country; } }
+    [DllImport("icu.dll", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.Cdecl)] static extern IntPtr ucal_openTimeZoneIDEnumeration(int kind, string region, IntPtr any, ref int bad);
+    [DllImport("icu.dll", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.Cdecl)] static extern IntPtr ucal_openTimeZoneIDEnumeration(int kind, string region, ref int offset, ref int bad);
+    [DllImport("icu.dll", CallingConvention = CallingConvention.Cdecl)] static extern int uenum_count(IntPtr all, ref int bad);
+    [DllImport("icu.dll", CallingConvention = CallingConvention.Cdecl)] static extern void uenum_close(IntPtr all);
 }

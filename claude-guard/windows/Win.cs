@@ -130,6 +130,9 @@ static class Win {
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetKernelObjectSecurity(SafeHandle h, int what, byte[] sd);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern SafeFileHandle CreateFile(string name, uint access, int share, IntPtr security, int how, int flags, IntPtr template);
     public static byte[] Security(SafeHandle h) { int n; GetKernelObjectSecurity(h, 4, null, 0, out n); var b = new byte[n]; return n > 0 && GetKernelObjectSecurity(h, 4, b, n, out n) ? b : null; }
+    /// Whom something belongs to
+    public static SecurityIdentifier Owner(SafeHandle h) { int n; GetKernelObjectSecurity(h, 1, null, 0, out n); var b = new byte[Math.Max(n, 1)]; return n > 0 && GetKernelObjectSecurity(h, 1, b, n, out n) ? new RawSecurityDescriptor(b, 0).Owner : null; }
+    public static bool Owner(SafeHandle h, SecurityIdentifier sid) { var sd = new RawSecurityDescriptor(ControlFlags.SelfRelative, sid, null, null, null); var b = new byte[sd.BinaryLength]; sd.GetBinaryForm(b, 0); return SetKernelObjectSecurity(h, 1, b); }
     /// What kind of device it is, as its driver says
     public static int Device(SafeHandle h) { var io = new IntPtr[2]; var b = new int[2]; return NtQueryVolumeInformationFile(h, io, b, 8, 4) == 0 ? b[0] : 0; }
     [DllImport("ntdll.dll")] static extern int NtQueryVolumeInformationFile(SafeHandle h, [Out] IntPtr[] io, [Out] int[] b, int size, int what);

@@ -12,14 +12,14 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text.RegularExpressions;
 
 static class Claude {
-    static string Kind { get { return Environment.GetEnvironmentVariable("PROCESSOR_ARCHITEW6432") == "ARM64" || Environment.GetEnvironmentVariable("PROCESSOR_ARCHITECTURE") == "ARM64" || System.Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER", EnvironmentVariableTarget.Machine) != null && Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER", EnvironmentVariableTarget.Machine).StartsWith("ARM") ? "arm64" : "x64"; } }
+    internal static string Kind { get { return Environment.GetEnvironmentVariable("PROCESSOR_ARCHITEW6432") == "ARM64" || Environment.GetEnvironmentVariable("PROCESSOR_ARCHITECTURE") == "ARM64" || System.Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER", EnvironmentVariableTarget.Machine) != null && Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER", EnvironmentVariableTarget.Machine).StartsWith("ARM") ? "arm64" : "x64"; } }
     static string Place { get { return Path.Combine(Program.Folder, "Claude"); } }
     static Version Number(string s) { Version v; return Version.TryParse(s ?? "", out v) ? v : new Version(0, 0); }
     /// The newest one here, or null
     public static string Version_ { get { try { return Directory.GetDirectories(Place).Select(Path.GetFileName).Where(d => Number(d) > new Version(0, 0) && File.Exists(Path.Combine(Place, d, @"app\claude.exe"))).OrderByDescending(Number).FirstOrDefault(); } catch (DirectoryNotFoundException) { return null; } } }
     public static string Exe { get { string v = Version_; return v == null ? null : Path.Combine(Place, v, @"app\claude.exe"); } }
 
-    static HttpWebRequest Ask(string url, int port) { ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12; var r = (HttpWebRequest)WebRequest.Create(url); r.Proxy = new WebProxy("127.0.0.1", port); r.UserAgent = "Mozilla/5.0"; r.Timeout = 30000; r.ReadWriteTimeout = 60000; return r; }
+    internal static HttpWebRequest Ask(string url, int port) { ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12; var r = (HttpWebRequest)WebRequest.Create(url); r.Proxy = new WebProxy("127.0.0.1", port); r.UserAgent = "Mozilla/5.0"; r.Timeout = 30000; r.ReadWriteTimeout = 60000; return r; }
     /// The newest version at Anthropic, and where it is
     public static string Latest(int port, out string from) {
         var r = Ask("https://claude.ai/api/desktop/win32/" + Kind + "/msix/latest/redirect", port); r.AllowAutoRedirect = false; using (var a = (HttpWebResponse)r.GetResponse()) from = a.Headers["Location"];
@@ -51,4 +51,25 @@ static class Claude {
     static string Organization(X509Certificate2 c) { var m = Regex.Match(c.Subject, "(?:^|, )O=(?:\"([^\"]+)\"|([^,]+))"); return m.Success ? m.Groups[1].Value + m.Groups[2].Value : null; }
     /// Whether the unpacked program is still Anthropic's own
     public static bool Genuine { get { string by, exe = Exe; return exe != null && ClaudeHere.Whole(exe, out by) && by == Anthropic; } }
+}
+
+/// Claude Code, for the terminal: Anthropic's own program, fetched from Anthropic through your VPN the first time that you open the terminal
+static class Code {
+    const string From = "https://downloads.claude.ai/claude-code-releases/"; public static string Folder { get { return Path.Combine(Program.Folder, "Claude Code"); } } public static string Exe { get { return Path.Combine(Folder, "claude.exe"); } } static string Number { get { return Path.Combine(Folder, "version.txt"); } }
+    public static string Version_ { get { try { return File.Exists(Exe) ? File.ReadAllText(Number).Trim() : null; } catch (IOException) { return null; } } }
+    static string Text(string url, int port) { var r = Claude.Ask(url, port); r.AllowAutoRedirect = false; using (var a = r.GetResponse()) using (var s = new StreamReader(a.GetResponseStream())) return s.ReadToEnd(); }
+    /// What the list of a version says about the program for this kind of PC: what it must be like, letter for letter
+    public static string Sum(string manifest, string kind) { var m = Regex.Match(manifest, "\"win32-" + kind + "\"\\s*:\\s*\\{[^{}]*?\"checksum\"\\s*:\\s*\"([0-9a-f]{64})\""); return m.Success ? m.Groups[1].Value : null; }
+    /// Fetches it if it is not here, or not the newest. `far`: how far it is, in percent
+    public static void Fetch(int port, Action<string, int> far) {
+        string have = Version_, version; try { version = Text(From + "latest", port).Trim(); } catch (WebException) { if (have != null) return; throw; } if (!Regex.IsMatch(version, @"^\d+\.\d+\.\d+$")) { if (have != null) return; throw new InvalidDataException("Anthropic's website named no version of Claude Code."); } if (version == have) return;
+        string sum = Sum(Text(From + version + "/manifest.json", port), Claude.Kind); if (sum == null) throw new InvalidDataException("There is no Claude Code for this kind of PC."); Directory.CreateDirectory(Folder); string made = Path.Combine(Folder, "new.exe"); try {
+            var r = Claude.Ask(From + version + "/win32-" + Claude.Kind + "/claude.exe", port); r.AllowAutoRedirect = false; using (var h = System.Security.Cryptography.SHA256.Create()) {
+                using (var a = (HttpWebResponse)r.GetResponse()) using (var s = a.GetResponseStream()) using (var f = File.Create(made)) { long all = a.ContentLength, had = 0; var b = new byte[1 << 17]; int n; while ((n = s.Read(b, 0, b.Length)) > 0) { f.Write(b, 0, n); h.TransformBlock(b, 0, n, null, 0); had += n; if (all > 0) far("Downloading Claude Code from Anthropic", (int)(had * 100 / all)); } h.TransformFinalBlock(b, 0, 0); }
+                if (BitConverter.ToString(h.Hash).Replace("-", "").ToLowerInvariant() != sum) throw new InvalidDataException("The download of Claude Code is not what Anthropic published, so it was thrown away."); }
+            far("Checking that it is Anthropic's own", 100); string by; if (!ClaudeHere.Whole(made, out by) || by != Claude.Anthropic) throw new InvalidDataException("The download of Claude Code is not signed by Anthropic, so it was thrown away.");
+            // one that still runs can be put aside, but not replaced
+            foreach (string o in Directory.GetFiles(Folder, "old-*.exe")) try { File.Delete(o); } catch (IOException) { } catch (UnauthorizedAccessException) { } if (File.Exists(Exe)) File.Move(Exe, Path.Combine(Folder, "old-" + DateTime.UtcNow.Ticks + ".exe")); File.Move(made, Exe); File.WriteAllText(Number, version);
+        } finally { try { File.Delete(made); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+    }
 }
