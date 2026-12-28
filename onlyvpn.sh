@@ -153,7 +153,7 @@ identity() {  # KIND|VALUE of what an app should not find out. Of an IPv6 addres
   ifconfig | awk '$1 == "inet6" && $2 ~ /^[23]/ {n = split($2, a, ":"); print "public IPv6 address|" (n > 4 && a[2] a[3] a[4] != "" && a[2] != "" && a[3] != "" && a[4] != "" ? a[1] ":" a[2] ":" a[3] ":" a[4] ":" : $2)}' | sort -u
 }
 telltale() {  # the names under which this Mac's hardware list keeps any of that; they differ from model to model
-  { ioreg -l -w0; ioreg -p IODeviceTree -l -w0; } 2>/dev/null | ID="$ID" awk 'BEGIN { n = split(tolower(ENVIRON["ID"]), l, "\n"); for (i = 1; i <= n; i++) { v = l[i]; sub(/^[^|]*\|/, "", v); if (length(v) > 5) want[v] } }
+  { ioreg -l -w0; ioreg -p IODeviceTree -l -w0; } 2>/dev/null | LC_ALL=C ID="$ID" awk 'BEGIN { n = split(tolower(ENVIRON["ID"]), l, "\n"); for (i = 1; i <= n; i++) { v = l[i]; sub(/^[^|]*\|/, "", v); if (length(v) > 5) want[v] } }
     { t = tolower($0); for (v in want) if (index(t, v) && match($0, /"[A-Za-z0-9 _.,#-]+" = /)) { print substr($0, RSTART + 1, RLENGTH - 5); break } }' | sort -u
 }
 # Ways to ask macOS about itself and its network, each tried from inside
@@ -177,7 +177,7 @@ dscacheutil -q host -a name $(hostname)
 cat /etc/resolv.conf
 ipconfig getsummary en0'
 readable() {  # reads what they answered: KIND (where from), for what should not be in there
-  ID="$ID" awk 'BEGIN { n = split(ENVIRON["ID"], l, "\n"); for (i = 1; i <= n; i++) { k = v = l[i]; sub(/\|.*/, "", k); sub(/^[^|]*\|/, "", v); if (length(v) > 5) kind[tolower(v)] = k } }
+  LC_ALL=C ID="$ID" awk 'BEGIN { n = split(ENVIRON["ID"], l, "\n"); for (i = 1; i <= n; i++) { k = v = l[i]; sub(/\|.*/, "", k); sub(/^[^|]*\|/, "", v); if (length(v) > 5) kind[tolower(v)] = k } }
     /^@@ / { from = substr($0, 4); next }
     { t = tolower($0); for (v in kind) if (index(t, v)) { w = from; if (match($0, /"[^"]+" = /)) w = w ", " substr($0, RSTART + 1, RLENGTH - 5); print kind[v] " (" w ")" } }' | sort -u
 }
@@ -244,6 +244,7 @@ find_app() {  # find_app NAME...: sets APP and BIN, and FLAGS for how it is told
 
 [ "$(uname -s)" = Darwin ] || die "This is for macOS."
 mkdir -p "$CONF" && chmod 700 "$CONF" || die "Could not write to $CONF"
+LOG="$HOME/Library/Logs/onlyvpn.log"      # not in the hidden folder: a program that may not look at its own output stops at once
 HOMEDIR="$(cd "$HOME" && pwd -P)"; LOCAL=''; NETINFO=0; ONLY=0; SITE=claude.ai; FLAGS=''; BIN=''
 if [ "${1:-}" = -l ]; then
   LOCAL="$(echo "${2:-}" | tr ',' ' ')"; [ -n "$LOCAL" ] || die "-l needs ports, as in -l 3000,5173"; for p in $LOCAL; do is_port "$p" || die "$p is not a port."; done; shift 2
@@ -277,6 +278,6 @@ if [ "$KIND" = app ]; then
   # Handed to one that is already open, it would run without the wall
   ! pgrep -f "$APP/Contents/MacOS/" >/dev/null || die "$LABEL is already open, without the wall. Quit it with Cmd-Q, then try again."
   echo "Starting $LABEL. Leave this window open; closing it closes $LABEL."
-  SECONDS=0; start "$BIN" $FLAGS "$@" </dev/null >"$CONF/last.log" 2>&1; rc=$?
-  [ $SECONDS -ge 15 ] || { tail -15 "$CONF/last.log"; die "$LABEL ended right away (code $rc), so it may not get along with the wall. The lines above say more."; }
+  SECONDS=0; start "$BIN" $FLAGS "$@" </dev/null >"$LOG" 2>&1; rc=$?
+  [ $SECONDS -ge 15 ] || { tail -15 "$LOG"; die "$LABEL ended right away (code $rc), so it may not get along with the wall. The lines above say more."; }
 else start "$BIN" $FLAGS "$@"; fi

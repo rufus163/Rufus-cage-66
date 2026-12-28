@@ -39,6 +39,20 @@ jobs:
           zsh claude-check/uninstall.sh; ls -d "/Applications/Claude Check.app" "/Volumes/Claude Check" ~/Library/*/local.claudecheck* 2>/dev/null && exit 1; ls -d /Applications/Claude.app
       - name: The disk image itself, for downloading
         run: cd /tmp/out && shasum -a 256 *.dmg && base64 -i "Claude Check.dmg" | tr -d '\n' | fold -w 8000 | sed 's/^/DMGPART /'
+  lab:
+    if: inputs.only == 'lab'
+    strategy: { fail-fast: false, matrix: { os: [ xcode-27, macos-26 ] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          (HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet --cask claude > /tmp/claude.log 2>&1; xattr -dr com.apple.quarantine /Applications/Claude.app; touch /tmp/claude.done) &
+          bash claude-check/build.sh /tmp/out && ditto "/tmp/out/Claude Check.app" "/Applications/Claude Check.app"
+          en=$(route -n get default | awk '/interface:/{print $2}'); sudo ifconfig $en inet6 2001:db8:77:88::1234 prefixlen 64 alias; mkdir -p ~/Library/Logs ~/.config/onlyvpn; echo 1082 > ~/.config/onlyvpn/port
+          (python3 claude-guard/test/proxy.py 1082 /tmp/hosts &) ; sleep 1; curl -s --noproxy '' -x http://127.0.0.1:1082 https://claude.ai/cdn-cgi/trace | sed -n 's/^ip=//p' > ~/.config/onlyvpn/addresses
+          for i in $(seq 90); do [ -e /tmp/claude.done ] && break; sleep 1; done; tail -1 /tmp/claude.log
+      - run: bash claude-guard/test/lab.sh
   claude-guard:
     if: inputs.only == 'claude-guard'
     strategy: { fail-fast: false, matrix: { os: [ macos-15, macos-26 ] } }
@@ -59,14 +73,14 @@ jobs:
       - name: Claude Check behind the wall
         run: |
           cp onlyvpn.sh /tmp/g.sh; bash /tmp/g.sh check claudecheck; echo "check ended with $?"
-          sed -i '' 's/-ge 15 ]/-ge 0 ]/' /tmp/g.sh; bash /tmp/g.sh claudecheck --ways > /dev/null; cp ~/.config/onlyvpn/last.log /tmp/after; cat /tmp/after; bash /tmp/g.sh claudecheck --text --full > /dev/null; cat ~/.config/onlyvpn/last.log | tee /tmp/report
+          sed -i '' 's/-ge 15 ]/-ge 0 ]/' /tmp/g.sh; bash /tmp/g.sh claudecheck --ways > /dev/null; cp ~/Library/Logs/onlyvpn.log /tmp/after; cat /tmp/after; bash /tmp/g.sh claudecheck --text --full > /dev/null; cat ~/Library/Logs/onlyvpn.log | tee /tmp/report
           echo "--- never seen to work, so not proven:"; grep '^closed' /tmp/before || true; echo "--- gaps:"; grep '^OPEN' /tmp/after && exit 1; grep -c '^closed' /tmp/after; ! grep -E '2001:db8:77|192\.168\.' /tmp/report
       - name: The Claude app behind the wall
         if: success() || failure()
         run: |
           shot() { screencapture -x /tmp/s.png; sips -Z 1500 -s format jpeg -s formatOptions 60 /tmp/s.png --out /tmp/s.jpg >/dev/null; echo "PICTURE $1 $(base64 -i /tmp/s.jpg | tr -d '\n')"; }
           (bash onlyvpn.sh claudecheck > /tmp/check.log 2>&1 &) ; sleep 25; shot check; cat /tmp/check.log; pkill -x ClaudeCheck; sleep 2; : > /tmp/hosts
-          (bash onlyvpn.sh claude > /tmp/guard.log 2>&1 &) ; sleep 35; shot claude; cat /tmp/guard.log; tail -30 ~/.config/onlyvpn/last.log | cut -c1-300
+          (bash onlyvpn.sh claude > /tmp/guard.log 2>&1 &) ; sleep 35; shot claude; cat /tmp/guard.log; head -30 ~/Library/Logs/onlyvpn.log | cut -c1-300
           ps -axo pid,ppid,comm | grep -i '[C]laude' ; echo "--- asked the VPN for"; sort /tmp/hosts | uniq -c; echo "--- connections"; lsof -nP -i -a -c Claude | head -20
           echo "--- refused"; log show --last 40s --style compact --predicate 'eventMessage CONTAINS "deny" AND process == "kernel"' 2>/dev/null | grep -oE '(Claude|node|disclaimer)[^ ]*\([0-9]+\) deny.*' | sed -E 's/\([0-9]+\)//g' | sort | uniq -c | sort -rn | head -60 | cut -c1-200
       - name: The disk image itself, for downloading
