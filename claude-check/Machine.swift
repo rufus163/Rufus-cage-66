@@ -90,7 +90,7 @@ func claudeHere() -> Claude? {
         }.sorted()
         c.running = !NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty
         if c.running {
-            c.links = openConnections(); let parts = run("/usr/bin/pgrep", "-f", url.path + "/Contents/").split(whereSeparator: \.isNewline).compactMap { Int32($0) }
+            c.links = openConnections(); let parts = run("/usr/bin/pgrep", "-f", "^" + NSRegularExpression.escapedPattern(for: url.path) + "/Contents/").split(whereSeparator: \.isNewline).compactMap { Int32($0) }
             c.parts = parts.count
             // Claude's helpers have small sandboxes of their own at any time, so the main program decides
             c.walled = NSRunningApplication.runningApplications(withBundleIdentifier: id).allSatisfy { isWalled($0.processIdentifier) } ? parts.filter(isWalled).count : 0

@@ -39,15 +39,6 @@ jobs:
           zsh claude-check/uninstall.sh; ls -d "/Applications/Claude Check.app" "/Volumes/Claude Check" ~/Library/*/local.claudecheck* 2>/dev/null && exit 1; ls -d /Applications/Claude.app
       - name: The disk image itself, for downloading
         run: cd /tmp/out && shasum -a 256 *.dmg && base64 -i "Claude Check.dmg" | tr -d '\n' | fold -w 8000 | sed 's/^/DMGPART /'
-  lab:
-    if: inputs.only == 'lab'
-    runs-on: xcode-27
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@v5
-      - run: |
-          (HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet --cask claude > /tmp/claude.log 2>&1; xattr -dr com.apple.quarantine /Applications/Claude.app; touch /tmp/claude.done) &
-          bash claude-guard/test/lab.sh
   claude-guard:
     if: inputs.only == 'claude-guard'
     strategy: { fail-fast: false, matrix: { os: [ xcode-27, macos-26 ] } }
@@ -88,7 +79,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: (HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet --cask claude > /tmp/claude.log 2>&1; xattr -dr com.apple.quarantine /Applications/Claude.app; touch /tmp/claude.done) &
-      - run: bash claude-check/build.sh /tmp/out && ditto "/tmp/out/Claude Check.app" "/Applications/Claude Check.app"; clang -Wall -Wno-deprecated-declarations claude-guard/test/probe.c -framework IOKit -framework CoreFoundation -o /tmp/probe; bash claude-guard/test/leaky.sh; expect claude-guard/test/yes.exp bash onlyvpn.sh servers
+      - run: bash claude-check/build.sh /tmp/out && ditto "/tmp/out/Claude Check.app" "/Applications/Claude Check.app"; clang -Wall -Wno-deprecated-declarations claude-guard/test/probe.c -framework IOKit -framework CoreFoundation -o /tmp/probe; xcrun swiftc claude-guard/test/click.swift -o /tmp/click; bash claude-guard/test/leaky.sh; expect claude-guard/test/yes.exp bash onlyvpn.sh servers
       - run: bash claude-guard/test/switches.sh
   claude-features:
     if: inputs.only == 'claude-guard'

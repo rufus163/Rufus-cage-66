@@ -56,7 +56,9 @@ confirm() {
   case "$a" in y|Y|yes|Yes) echo "$IP" >> "$CONF/addresses" ;; *) die "Not started. Connect your VPN, or switch its app to global mode, then try again." ;; esac
 }
 
-listening() { netstat -anp tcp 2>/dev/null | awk '$NF == "LISTEN" {n = $4; sub(/.*\./, "", n); print n}' | sort -un | grep -vxE "$PORT|${DOOR:-0}"; }
+# Asked in two ways: netstat knows every program, but says nothing at all when its input is neither a Terminal nor empty
+all_listening() { { netstat -anp tcp </dev/null 2>/dev/null | awk '$NF == "LISTEN" {n = $4; sub(/.*\./, "", n); print n}'; lsof -nP -iTCP -sTCP:LISTEN </dev/null 2>/dev/null | awk 'NR > 1 {n = $9; sub(/.*:/, "", n); print n}'; } | sort -un; }
+listening() { all_listening | grep -vxE "$PORT|${DOOR:-0}"; }
 bad_ports() {  # bad_ports PORT...: those behind which a program of this Mac leads out past the gate, or tells who this Mac is. A port and why
   local p r i ip way u found; r="$(mktemp -d "$CONF/ports.XXXXXX")" || return
   lsof -nP -iTCP -sTCP:LISTEN 2>/dev/null | awk '$1 ~ /^(ControlCe|rapportd|sharingd|remoted)/ {n = $9; sub(/.*:/, "", n); print n, "AirPlay and the like, which tell the hardware address"}' > "$r/0"
@@ -434,7 +436,7 @@ check() {
   else note "$LABEL can still read the following. It cannot connect with it, but it could mention it:"; echo "$found" | sed 's/^/          /'; fi
 
   [ -z "$BADPORTS" ] || { note "These ports on this Mac stay closed for $LABEL:"; echo "$BADPORTS" | sed 's/^/          /'; }
-  if [ $FREE = 1 ]; then l="$(netstat -rn -f inet 2>/dev/null | awk '$1 == "default" && $NF ~ /^en/ {print $2; exit}')"
+  if [ $FREE = 1 ]; then l="$(netstat -rn -f inet </dev/null 2>/dev/null | awk '$1 == "default" && $NF ~ /^en/ {print $2; exit}')"
     out="$(walled /usr/bin/curl -s -m 5 -p -o /dev/null -w '%{http_code}' "http://${l:-192.168.1.1}/" 2>/dev/null)"
     if [ "${out:-000}" = 000 ]; then ok "your router cannot be reached through your VPN app either"; else fail "through your VPN app, $LABEL reaches your router"; fi; fi
   other="$(via https://myip.ipip.net/ 6 | grep -Eo '([0-9]{1,3}\.){3}[0-9]{1,3}' | head -1)"
@@ -527,7 +529,9 @@ case "$WHAT" in
     FLAGS="--sandbox danger-full-access --ask-for-approval untrusted" ;;
 esac
 confirm; ID="$(identity 2>/dev/null)"; TELLING="$(telling_files)"
-if [ $FREE = 1 ]; then what_is_open; servers_ready; BADPORTS="$(bad_ports $(listening))"; EXITS="$(echo "$BADPORTS" | sed 's/ .*//')"; [ $ONLY = 1 ] || { ssh_ready; links_ready; }; fi
+if [ $FREE = 1 ]; then
+  all_listening | grep -qx "$PORT" || die "Not started: macOS does not say which ports are open on this Mac, so a program that leads past your VPN could go unnoticed."
+  what_is_open; servers_ready; BADPORTS="$(bad_ports $(listening))"; EXITS="$(echo "$BADPORTS" | sed 's/ .*//')"; [ $ONLY = 1 ] || { ssh_ready; links_ready; }; fi
 WALL="$(profile)"
 check || die "Not started, because the wall does not hold."
 [ $ONLY = 0 ] || exit 0
