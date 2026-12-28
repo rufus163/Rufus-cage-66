@@ -36,7 +36,7 @@ static class Options {
         return new List<Switch> {
             new Switch { Id = "keys", Open = Keys, Title = "Keys, logins and history", Text = "SSH keys, saved logins in files, and the history of your browsers and terminal. Open, Claude can use them for you, for example for Git. What it reads can end up with Anthropic, and there can be passwords in it, or traces of your real address." },
             new Switch { Id = "screen", Open = Screen, Title = "Your screen", Text = "Windows' own dialogs in Claude, such as choosing a file, and the terminal only show while this is open. The Claude app could then also take a picture of your screen, with whatever is on it." },
-            new Switch { Id = "microphone", Open = Microphone, Title = "Your microphone", Text = "For speaking with Claude. Open, Claude and the programs it starts can listen, and what they hear can end up with Anthropic. Windows' own microphone setting has to be on as well." },
+            new Switch { Id = "microphone", Open = Microphone, Title = "Your microphone", Text = "For speaking with Claude. Open, Claude and the programs it starts can listen, and what they hear can end up with Anthropic. It counts from the next start of Claude, and Windows' own microphone setting has to be on as well." },
             new Switch { Id = "localhost", Open = Localhost, Title = "The name \"localhost\" for every program", Text = "Node, Python and browsers know it anyway, and 127.0.0.1 always works. Open, all others know it too. But then programs can also read the addresses of your name servers, which is often your router's, and the name of your network." } };
     }
     /// `begins`: whether it is open as long as you say nothing
@@ -46,7 +46,7 @@ static class Options {
 class Wall : IDisposable {
     public const string Name = "ClaudeGuard", About = "Claude runs in this account. Made by Claude Guard; its uninstaller removes it."; public const int Door = 7171, Trust = 8000;
     public readonly SecurityIdentifier Sid; public readonly int Session; public readonly Dictionary<string, string> Variables; public readonly string Home; public readonly StringBuilder Said = new StringBuilder();
-    readonly SafeFileHandle entered, token; readonly IntPtr hive; readonly int network; readonly Passage passage; readonly Doors doors; readonly object one = new object();
+    readonly SafeFileHandle entered, token, hears; readonly IntPtr hive; readonly int network; readonly Passage passage; readonly Doors doors; readonly object one = new object();
     public Passage Passage { get { return passage; } }
 
     /// `open`: null while websites may be asked for, or why not. `allowed`: the same for one website
@@ -58,7 +58,10 @@ class Wall : IDisposable {
             hive = Account.Load(entered, Name); Variables = Account.Variables(entered); Home = Variables["USERPROFILE"]; Win.Session(entered, session);
             // it may not pass through what is closed to it: otherwise Windows opens network folders for it, past the VPN. Less trust than your programs have counts for windows
             // and keys, and not for files, or Claude could change none of yours
-            token = Win.Less(entered, Doors.Groups); Win.Trust(token, Trust); Win.Policy(token, 0); if (Kept.Text("marked") != Sid.Value) { Gently(Home); Win.Mark(Home, false, Trust); Win.Mark(@"USERS\" + Sid.Value, true, Trust); Win.Mark(@"USERS\" + Sid.Value + "_Classes", true, Trust); Kept.Text("marked", Sid.Value); }
+            token = Win.Less(entered, Doors.Groups); Win.Trust(token, Trust); Win.Policy(token, 0);
+            // the engine that the Claude app is built on only gets a microphone if its account counts among those who sit at this PC
+            hears = Win.Less(entered, Doors.Groups.Where(g => g != Doors.Here).ToArray()); Win.Trust(hears, Trust); Win.Policy(hears, 0);
+            if (Kept.Text("marked") != Sid.Value) { Gently(Home); Win.Mark(Home, false, Trust); Win.Mark(@"USERS\" + Sid.Value, true, Trust); Win.Mark(@"USERS\" + Sid.Value + "_Classes", true, Trust); Kept.Text("marked", Sid.Value); }
             There(session, Sid, "on"); Desktop.Names(session, Sid, true);
             network = Old(); if (network == 0) { network = Network.Make("Claude Guard"); Kept.Text("network", network + "@" + Boot); } passage = new Passage(network, Door, vpn, open, allowed); Firewall.Shut(Sid, network, s => Said.AppendLine(s));
             doors = new Doors(Sid) { Loop = Network.Cards(network), Localhost = Options.Localhost }; doors.Was = Kept.Bytes("programs"); Said.Append(doors.Shut(true)); Kept.Text("programs", doors.Was == null ? null : Convert.ToBase64String(doors.Was)); Settings();
@@ -107,7 +110,7 @@ class Wall : IDisposable {
 
     /// Starts a program behind the wall. It and all that it starts are in one job, and end with it
     public Started Start(string line, string folder, SafeHandle output, bool window, out SafeFileHandle job, Dictionary<string, string> more = null) {
-        lock (one) { var j = Win.Job(); try { Network.Join(j, network); var v = new Dictionary<string, string>(Variables, StringComparer.OrdinalIgnoreCase); if (more != null) foreach (var p in more) v[p.Key] = p.Value; var made = Win.Start(token, line, folder, v, new SafeHandle[] { j }, output, null, window); job = j; return made; } catch { j.Dispose(); throw; } }
+        lock (one) { var j = Win.Job(); try { Network.Join(j, network); var v = new Dictionary<string, string>(Variables, StringComparer.OrdinalIgnoreCase); if (more != null) foreach (var p in more) v[p.Key] = p.Value; var made = Win.Start(Options.Microphone ? hears : token, line, folder, v, new SafeHandle[] { j }, output, null, window); job = j; return made; } catch { j.Dispose(); throw; } }
     }
     /// What Claude itself needs for Windows' dialogs, while it starts: how they look, and to see the screen (see Desktop.See). Then taken away again
     public void Ready(bool sees) { Desktop.Theme(Session, Sid, true); if (sees) There(Session, Sid, "see"); }
@@ -164,7 +167,7 @@ class Wall : IDisposable {
 
     public Action<string> Step = s => { };
     public void Dispose() {
-        if (passage != null) passage.Dispose(); Step("passage closed"); if (hive != IntPtr.Zero) Account.Unload(entered, hive); Step("its settings closed"); if (token != null) token.Dispose(); if (entered != null) entered.Dispose();
+        if (passage != null) passage.Dispose(); Step("passage closed"); if (hive != IntPtr.Zero) Account.Unload(entered, hive); Step("its settings closed"); if (token != null) token.Dispose(); if (hears != null) hears.Dispose(); if (entered != null) entered.Dispose();
     }
     /// Takes away everything that Windows would otherwise keep. The account's own folder goes with it, and with that Claude's sign-in and chats kept on this PC
     public static void Remove(Action<string> say) {

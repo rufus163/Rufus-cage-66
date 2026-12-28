@@ -15,7 +15,7 @@ using Microsoft.Win32.SafeHandles;
 
 class Doors {
     /// Groups that Claude's programs are no longer counted among: who sits at this PC. Many services only answer those
-    public static readonly string[] Groups = { "S-1-5-4", "S-1-2-1", "S-1-2-0" };
+    public const string Here = "S-1-5-4"; public static readonly string[] Groups = { Here, "S-1-2-1", "S-1-2-0" };
     readonly SecurityIdentifier sid; readonly StringBuilder said = new StringBuilder(); public Doors(SecurityIdentifier sid) { this.sid = sid; }
     void Say(string s) { lock (said) said.AppendLine(s); }
 
