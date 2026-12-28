@@ -38,6 +38,7 @@ Claude Guard also warns you, and changes nothing, when your VPN is suddenly in a
 |---|---|---|
 | **Keys, logins and history** | open | SSH keys, logins kept in files, and the history of your browsers and terminal. These can hold passwords, and traces of your real address or router. SSH keys are given to Claude as copies: with one more reader, Windows' own ssh would refuse yours |
 | **Your screen** | open | Windows' own dialogs in Claude, such as the one for choosing a file, and the terminal's window are only drawn while the Claude app and that window may see the screen. Programs that Claude or Claude Code starts may not in any case |
+| **Your microphone** | closed | Open, Claude and the programs it starts can listen, for speaking with Claude |
 | **The name localhost for every program** | closed | Node, Python and curl know it anyway. For other programs a setting of Windows has to be open that also holds your name server, which is often your router's address |
 
 Your own settings stay as they are, IPv6 stays on, and other apps and your router are not affected.

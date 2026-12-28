@@ -69,7 +69,7 @@ class Service : ServiceBase {
     // ---------- what you can open and close ----------
     void Turn(string id, bool open) {
         Options.Set(id, open); Say("switch " + id + (open ? " open" : " closed")); if (id == "screen") lock (one) state.Rows = state.Rows.Select(r => r.Title == Found.Screen(true).Title ? Found.Screen(open) : r).ToList();
-        if (id == "localhost") lock (one) if (wall != null) wall.Localhost(open); if (id != "keys") return; lock (one) state.Rows = state.Rows.Where(r => !r.Title.StartsWith(Found.Secrets)).ToList(); Wall w = wall; if (state.Running) Task.Run(() => { try { Files(w); } catch (Exception e) { Say("" + e); } }); else Check(null, true);
+        if (id == "localhost") lock (one) if (wall != null) wall.Localhost(open); if (id == "microphone") { lock (one) if (wall != null) { Rights(); wall.Microphone(open); } if (!state.Running) Check(null, true); } if (id != "keys") return; lock (one) state.Rows = state.Rows.Where(r => !r.Title.StartsWith(Found.Secrets)).ToList(); Wall w = wall; if (state.Running) Task.Run(() => { try { Files(w); } catch (Exception e) { Say("" + e); } }); else Check(null, true);
     }
     readonly object files = new object();
     void Files(Wall w) { if (w == null) return; lock (files) { Rights(); var clock = Stopwatch.StartNew(); int all = 0; w.Files(home, userSid, Vpn.Folders(port, home), n => { all = n; if (n > 3000) Phase("Opening your files to Claude, " + n.ToString("N0") + " so far (this once)"); }, () => over, Say); if (all > 0) Say("files: " + all + " in " + clock.ElapsedMilliseconds / 1000 + " s"); } }

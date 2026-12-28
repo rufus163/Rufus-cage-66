@@ -36,6 +36,7 @@ static class Options {
         return new List<Switch> {
             new Switch { Id = "keys", Open = Keys, Title = "Keys, logins and history", Text = "SSH keys, saved logins in files, and the history of your browsers and terminal. Open, Claude can use them for you, for example for Git. What it reads can end up with Anthropic, and there can be passwords in it, or traces of your real address." },
             new Switch { Id = "screen", Open = Screen, Title = "Your screen", Text = "Windows' own dialogs in Claude, such as choosing a file, and the terminal only show while this is open. The Claude app could then also take a picture of your screen, with whatever is on it." },
+            new Switch { Id = "microphone", Open = Microphone, Title = "Your microphone", Text = "For speaking with Claude. Open, Claude and the programs it starts can listen, and what they hear can end up with Anthropic. Windows' own microphone setting has to be on as well." },
             new Switch { Id = "localhost", Open = Localhost, Title = "The name \"localhost\" for every program", Text = "Node, Python and browsers know it anyway, and 127.0.0.1 always works. Open, all others know it too. But then programs can also read the addresses of your name servers, which is often your router's, and the name of your network." } };
     }
     /// `begins`: whether it is open as long as you say nothing
@@ -68,6 +69,11 @@ class Wall : IDisposable {
         if (System.Diagnostics.Process.GetCurrentProcess().SessionId == session) { if (how == "on") Desktop.Open(sid, true); else if (how == "see") Desktop.See(sid); else Desktop.Close(sid); return; }
         SafeFileHandle me, there; Win.Check(Win.OpenProcessToken(Win.GetCurrentProcess(), 0xF01FF, out me), "own rights"); using (me) { Win.Check(Win.DuplicateTokenEx(me, 0x2000000, IntPtr.Zero, 2, 1, out there), "own rights"); using (there) { Win.Session(there, session); using (var p = Win.Start(there, "\"" + Program.Exe + "\" --desktop " + sid.Value + " " + how, Program.Folder, Account.Variables(there), new SafeHandle[0])) if (!p.Wait(20000) || p.Code != 0) throw new InvalidOperationException("Your desktop could not be opened for Claude (" + p.Code.ToString("x") + ")."); } }
     }
+    /// Windows' own permission for desktop apps to listen, in Claude's account. It may read it and not change it
+    public void Microphone(bool open) {
+        foreach (string x in new[] { "microphone", @"microphone\NonPackaged" }) using (var k = Registry.Users.CreateSubKey(Sid.Value + @"\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\" + x)) {
+            k.SetValue("Value", open ? "Allow" : "Deny"); var a = new System.Security.AccessControl.RegistrySecurity(); a.SetSecurityDescriptorSddlForm("O:SYG:SYD:P(A;CI;KA;;;SY)(A;CI;KA;;;BA)(A;CI;KR;;;" + Sid.Value + ")"); k.SetAccessControl(a); }
+    }
     /// How programs of the account learn about the passage. Everything else is refused, so this is only so that they need not find out the hard way
     void Settings() {
         string by = "http://127.0.0.1:" + Door, no = "localhost,127.0.0.1,::1"; foreach (string v in new[] { "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY" }) { Variables[v] = by; } Variables["NO_PROXY"] = no; Variables["NODE_USE_ENV_PROXY"] = "1"; Variables.Remove("OneDrive"); Variables.Remove("COWORK_DISABLED"); Variables["DISABLE_AUTOUPDATER"] = "1"; Variables["BROWSER"] = Program.Exe; Git("");
@@ -78,6 +84,7 @@ class Wall : IDisposable {
         if (Options.Localhost) { Variables.Remove("NODE_OPTIONS"); Variables.Remove("PYTHONPATH"); } else { Variables["NODE_OPTIONS"] = "--require \"" + Path.Combine(more, "localhost.js").Replace('\\', '/') + "\""; Variables["PYTHONPATH"] = more; }
         using (var k = Registry.Users.CreateSubKey(Sid.Value + @"\Software\Microsoft\Windows\CurrentVersion\Internet Settings")) { k.SetValue("ProxyEnable", 1); k.SetValue("ProxyServer", "127.0.0.1:" + Door); k.SetValue("ProxyOverride", "localhost;127.0.0.1;[::1]"); k.DeleteValue("AutoConfigURL", false); k.SetValue("AutoDetect", 0); }
         using (var k = Registry.Users.CreateSubKey(Sid.Value + @"\Software\Policies\Microsoft\Edge")) { k.SetValue("HideFirstRunExperience", 1); k.SetValue("StartupBoostEnabled", 0); k.SetValue("BackgroundModeEnabled", 0); k.SetValue("WebRtcLocalhostIpHandling", "disable_non_proxied_udp"); }
+        Microphone(Options.Microphone);
         // the terminal: a letter that has the signs Claude Code uses, drawn in a way that borrows missing ones from other letters
         using (var k = Registry.Users.CreateSubKey(Sid.Value + @"\Console")) if (k.GetValue("UseDx") == null) {
             k.SetValue("UseDx", 1); if (File.Exists(Environment.ExpandEnvironmentVariables(@"%SystemRoot%\Fonts\CascadiaMono.ttf"))) k.SetValue("FaceName", "Cascadia Mono"); k.SetValue("FontFamily", 0x36); k.SetValue("FontSize", 18 << 16); k.SetValue("WindowSize", 34 << 16 | 120); k.SetValue("ScreenBufferSize", 9000 << 16 | 120); }
