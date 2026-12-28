@@ -31,6 +31,14 @@ static class Account {
         int rc = NetUserDel(null, name); if (rc != 2221) Win.Zero(rc, "removing the account");
     }
     public static SafeFileHandle Enter(string name, string password) { SafeFileHandle t; Win.Check(LogonUser(name, ".", password, 2, 0, out t), "signing in"); return t; }
+    /// The same, and it also counts among these groups. For that Windows wants to be told the group that stands for this one sign-in
+    public static SafeFileHandle Enter(string name, string password, params string[] more) {
+        long id; AllocateLocallyUniqueId(out id); var all = more.Select(g => new KeyValuePair<string, int>(g, 7)).Concat(new[] { new KeyValuePair<string, int>("S-1-2-0", 7), new KeyValuePair<string, int>("S-1-5-5-" + (int)(id >> 32) + "-" + (uint)id, unchecked((int)0xC0000007)) }).ToList();
+        IntPtr list = Marshal.AllocHGlobal(8 + 16 * all.Count); var keep = new List<IntPtr> { list }; Marshal.WriteInt64(list, all.Count); for (int i = 0; i < all.Count; i++) { IntPtr p = Win.Pointer(new SecurityIdentifier(all[i].Key)); keep.Add(p); Marshal.WriteIntPtr(list, 8 + i * 16, p); Marshal.WriteInt64(list, 16 + i * 16, (uint)all[i].Value); }
+        try { SafeFileHandle t; Win.Check(LogonUserExEx(name, ".", password, 2, 0, list, out t, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero), "signing in"); return t; } finally { foreach (var k in keep) Marshal.FreeHGlobal(k); }
+    }
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true, EntryPoint = "LogonUserExExW")] static extern bool LogonUserExEx(string name, string domain, string password, int type, int provider, IntPtr groups, out SafeFileHandle token, IntPtr sid, IntPtr profile, IntPtr size, IntPtr limits);
+    [DllImport("advapi32.dll")] static extern bool AllocateLocallyUniqueId(out long id);
     /// Its settings (registry) and folders; made the first time
     public static IntPtr Load(SafeHandle token, string name) { var p = new Profile { size = Marshal.SizeOf(typeof(Profile)), flags = 1, name = name }; Win.Check(LoadUserProfile(token, ref p), "its settings"); return p.hive; }
     public static void Unload(SafeHandle token, IntPtr hive) { UnloadUserProfile(token, hive); }
