@@ -90,10 +90,10 @@ static class Proof {
             string password = Account.Make(Name, "Test of Claude Guard"); var sid = Account.Sid(Name); t = Account.Enter(Name, password); IntPtr hive = Account.Load(t, Name); w.Variables = Account.Variables(t); w.Data = Path.Combine(w.Variables["LOCALAPPDATA"], "data");
             Win.Session(t, session); Desktop.Open(sid, option.StartsWith("guard")); Desktop.Names(session, sid, true); w.Token = t; w.End += () => Account.Unload(t, hive); int network = 0;
             if (option == "empty" || option.StartsWith("guard")) {
-                network = Network.Make("Claude Guard test"); foreach (var j in w.Jobs) Network.Join(j, network); var pass = new Passage(network, vpn); w.Port = pass.Port; w.End += () => { pass.Dispose(); Network.Remove(network); };
+                network = Network.Make("Claude Guard test"); foreach (var j in w.Jobs) Network.Join(j, network); var pass = new Passage(network, 0, () => vpn, () => null, h => Places.Refuse(h, new byte[0][])); w.Port = pass.Port; w.End += () => { pass.Dispose(); Network.Remove(network); };
             }
             if (option != "account") { Firewall.Shut(sid, network, Console.WriteLine); w.End += () => Firewall.Open(false, Console.WriteLine); }
-            if (option.StartsWith("guard")) { w.Token = Win.Less(t, Doors.Groups); if (option == "guard") { Win.Trust(w.Token, 8000); string home = w.Variables["USERPROFILE"]; Win.Mark(home, false, 8000); Win.Mark(@"USERS\" + sid.Value, true, 8000); Win.Mark(@"USERS\" + sid.Value + "_Classes", true, 8000); } var doors = new Doors(sid, @"C:\cg"); var clock = Stopwatch.StartNew(); Console.WriteLine(doors.Shut(true)); Console.WriteLine("closed in " + clock.ElapsedMilliseconds + " ms"); w.End += () => Console.WriteLine(doors.Shut(false)); }
+            if (option.StartsWith("guard")) { w.Token = Win.Less(t, Doors.Groups); if (option == "guardjob") Win.Limit(w.Jobs[0]); { Win.Trust(w.Token, 8000); string home = w.Variables["USERPROFILE"]; Win.Mark(home, false, 8000); Win.Mark(@"USERS\" + sid.Value, true, 8000); Win.Mark(@"USERS\" + sid.Value + "_Classes", true, 8000); } var doors = new Doors(sid, @"C:\cg"); var clock = Stopwatch.StartNew(); Console.WriteLine(doors.Shut(true)); Console.WriteLine("closed in " + clock.ElapsedMilliseconds + " ms"); w.End += () => Console.WriteLine(doors.Shut(false)); }
         }
         w.Variables["CG_PORT"] = "" + w.Port; foreach (string k in new[] { "CG_KNOWN", "CG_DNS", "CG_ROUTER", "CG_FILES" }) w.Variables[k] = Environment.GetEnvironmentVariable(k); return w;
     }

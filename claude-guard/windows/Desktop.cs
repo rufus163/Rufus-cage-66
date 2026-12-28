@@ -18,8 +18,8 @@ static class Desktop {
             if (access != 0) acl.InsertAce(acl.Count, new CommonAce(AceFlags.None, AceQualifier.AccessAllowed, access, sid, false, null)); var b = new byte[sd.BinaryLength]; sd.GetBinaryForm(b, 0); Win.Check(Win.Security(h, b), "names in your session, " + folder);
         }
     }
-    /// With `less`: without what is needed to photograph the screen, follow keys, or sign you out
-    public static void Open(SecurityIdentifier sid, bool less) { Open(sid, less ? 0x2012F : 0xF037F, less ? 0x200C7 : 0xF01FF); }
+    /// With `less`: without what is needed to photograph the screen (0x200) or follow keys (8, 10 and 20 of the desktop)
+    public static void Open(SecurityIdentifier sid, bool less) { Open(sid, less ? 0x2016F : 0xF037F, less ? 0x200C7 : 0xF01FF); }
     public static void Open(SecurityIdentifier sid, int onStation, int onDesktop) {
         IntPtr station = OpenWindowStation("winsta0", false, 0x60000), was = GetProcessWindowStation(); Win.Check(station != IntPtr.Zero, "screen"); SetProcessWindowStation(station);
         try { Allow(station, sid, onStation); IntPtr d = OpenDesktop("default", 0, false, 0x60000 | 0x81); Win.Check(d != IntPtr.Zero, "desktop"); try { Allow(d, sid, onDesktop); } finally { CloseDesktop(d); } } finally { SetProcessWindowStation(was); CloseWindowStation(station); }

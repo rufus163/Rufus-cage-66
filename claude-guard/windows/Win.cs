@@ -103,6 +103,9 @@ static class Win {
     /// Everything started in it stays in it and ends with it
     public static SafeFileHandle Job() { var job = CreateJobObject(IntPtr.Zero, null); Check(!job.IsInvalid, "job"); var b = new byte[144]; BitConverter.GetBytes(0x2000).CopyTo(b, 16); Check(SetInformationJobObject(job, 9, b, 144), "job, its end"); return job; }
 
+    /// Whatever is in it cannot sign you out, or change the screen's or Windows' settings
+    public static void Limit(SafeHandle job) { Check(SetInformationJobObject(job, 4, BitConverter.GetBytes(0x98), 4), "job, its limits"); }
+
     // ---------- permissions of anything that has a handle ----------
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetKernelObjectSecurity(SafeHandle h, int what, byte[] sd, int n, out int need);
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetKernelObjectSecurity(SafeHandle h, int what, byte[] sd);
