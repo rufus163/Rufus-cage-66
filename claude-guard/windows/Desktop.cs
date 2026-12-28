@@ -6,6 +6,12 @@ using System.Security.AccessControl;
 using System.Security.Principal;
 
 static class Desktop {
+    /// Programs in one session find each other through a folder of names in the kernel. Claude's need to put names there too, or the app thinks it runs already
+    public static void Names(int session, SecurityIdentifier sid, bool on) {
+        using (var h = Win.Object(@"\Sessions\" + session + @"\BaseNamedObjects", true)) { if (h == null) return; var sd = new RawSecurityDescriptor(Win.Security(h), 0); var acl = sd.DiscretionaryAcl; if (acl == null) return;
+            for (int i = acl.Count - 1; i >= 0; i--) { var a = acl[i] as CommonAce; if (a != null && a.SecurityIdentifier == sid) acl.RemoveAce(i); }
+            if (on) acl.InsertAce(acl.Count, new CommonAce(AceFlags.None, AceQualifier.AccessAllowed, 0x2000F, sid, false, null)); var b = new byte[sd.BinaryLength]; sd.GetBinaryForm(b, 0); Win.Check(Win.Security(h, b), "names in your session"); }
+    }
     public static void Open(SecurityIdentifier sid) {
         IntPtr station = OpenWindowStation("winsta0", false, 0x60000), was = GetProcessWindowStation(); Win.Check(station != IntPtr.Zero, "screen"); SetProcessWindowStation(station);
         try { Allow(station, sid, 0xF037F, true); IntPtr d = OpenDesktop("default", 0, false, 0x60000 | 0x81); Win.Check(d != IntPtr.Zero, "desktop"); try { Allow(d, sid, 0xF01FF, false); } finally { CloseDesktop(d); } } finally { SetProcessWindowStation(was); CloseWindowStation(station); }

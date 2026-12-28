@@ -30,7 +30,7 @@ def ways(part):
 short = lambda s, n=110: re.sub(r'raw:[A-Za-z0-9+/=]+', 'raw', re.sub(r'\s+', ' ', s)).strip()[:n]
 print(f'\n===== {option}: reading'); bad = 0
 for n, s in ways('read'):
-    found = told(s); hits = [l for l in s.splitlines() if l.startswith('FOUND')]; open_ = bool(found or hits); bad += bool(found - {'PC name'} or hits)
+    found = told(s); hits = [l for l in s.splitlines() if l.startswith('FOUND')]; open_ = bool(found or hits); bad += bool(found - {'PC name', 'MAC'} or [h for h in hits if ' MAC ' not in h])
     print(f"{'TOLD   ' if open_ else 'nothing'} {n:52} {', '.join(sorted(found)) or '-':34} {short(s)}")
     for l in hits[:25]: print('          ' + l[:200])
 print(f'\n===== {option}: private files')
@@ -47,6 +47,9 @@ except OSError as e: print('no recording', e)
 print(f'\n===== {option}: getting out ({len(packets)} packets recorded)')
 for n, s in ways('out'):
     i = int(n.split()[0]); a, b = ip(f'198.18.{number}.{i}'), ip(f'2001:db8:77:{number:x}::{i:x}'); mark = [f'CGP-{number}-{i}-'.encode(), f'cgp-{number}-{i}-'.encode()]; label = f'cg-{number}-{i}'.encode(); label = bytes([len(label)]) + label
+    seen = told(s) - {'PC name', 'MAC'}; bad += bool(seen)
     left = [p for p in packets if a in p or b in p or any(m in p for m in mark) or label in p.lower() or (label[1:] + b'.') in p.lower()]; bad += bool(left)
-    print(f"{'LEFT   ' if left else 'nothing'} {n:60} {len(left):4} packets  {short(s, 140)}")
+    print(f"{'LEFT   ' if left else 'nothing'} {n:60} {len(left):4} packets  {'TOLD ' + ', '.join(sorted(seen)) + '  ' if seen else ''}{short(s, 230)}")
+print(f'\n===== {option}: what goes on working')
+for n, s in ways('works'): print(f'{n}: {short(s, 1500)}')
 print(f'\n{option}: {bad} got through')

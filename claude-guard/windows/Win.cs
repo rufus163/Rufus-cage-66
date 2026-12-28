@@ -29,11 +29,12 @@ static class Win {
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetTokenInformation(SafeHandle token, int what, ref int value, int size);
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool CreateRestrictedToken(SafeHandle token, int flags, int without, IntPtr sids, int privileges, IntPtr luids, int only, IntPtr restrict, out SafeFileHandle made);
     public static void Session(SafeHandle token, int session) { Check(SetTokenInformation(token, 12, ref session, 4), "session of the token"); }
-    /// Without privileges, and no longer counted among these groups: what Windows allows to one of them is then not allowed here
+    /// Without privileges, and no longer counted among these groups: what Windows allows to one of them is then not allowed here.
+    /// Every program normally has one more privilege: to pass through folders that are closed to it. That goes too, so one closed door closes all behind it
     public static SafeFileHandle Less(SafeHandle token, params string[] groups) {
         var keep = new List<IntPtr>(); IntPtr list = Marshal.AllocHGlobal(16 * Math.Max(1, groups.Length)); keep.Add(list);
         for (int i = 0; i < groups.Length; i++) { IntPtr p = Pointer(new SecurityIdentifier(groups[i])); keep.Add(p); Marshal.WriteIntPtr(list, i * 16, p); Marshal.WriteInt64(list, i * 16 + 8, 0); }
-        try { SafeFileHandle made; Check(CreateRestrictedToken(token, 1, groups.Length, list, 0, IntPtr.Zero, 0, IntPtr.Zero, out made), "smaller token"); return made; } finally { foreach (var k in keep) Marshal.FreeHGlobal(k); }
+        try { SafeFileHandle made; Check(CreateRestrictedToken(token, 1, groups.Length, list, 0, IntPtr.Zero, 0, IntPtr.Zero, out made), "smaller token"); using (made) { SafeFileHandle less; IntPtr pass = Marshal.AllocHGlobal(16); keep.Add(pass); long luid; LookupPrivilegeValue(null, "SeChangeNotifyPrivilege", out luid); Marshal.WriteInt64(pass, luid); Marshal.WriteInt32(pass, 8, 0); Check(CreateRestrictedToken(made, 0, 0, IntPtr.Zero, 1, pass, 0, IntPtr.Zero, out less), "smaller token, folders"); return less; } } finally { foreach (var k in keep) Marshal.FreeHGlobal(k); }
     }
     public static IntPtr Pointer(SecurityIdentifier sid) { var b = new byte[sid.BinaryLength]; sid.GetBinaryForm(b, 0); IntPtr p = Marshal.AllocHGlobal(b.Length); Marshal.Copy(b, 0, p, b.Length); return p; }
     /// The rights of Windows itself, from one of its own programs in this session. Needs an administrator
@@ -93,6 +94,23 @@ static class Win {
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern SafeFileHandle CreateFile(string name, uint access, int share, IntPtr security, int how, int flags, IntPtr template);
     public static byte[] Security(SafeHandle h) { int n; GetKernelObjectSecurity(h, 4, null, 0, out n); var b = new byte[n]; return n > 0 && GetKernelObjectSecurity(h, 4, b, n, out n) ? b : null; }
     public static bool Security(SafeHandle h, byte[] sd) { return SetKernelObjectSecurity(h, 4, sd); }
+    [DllImport("ntdll.dll")] static extern int NtOpenFile(out SafeFileHandle h, int access, IntPtr attributes, IntPtr[] status, int share, int options);
+    [DllImport("ntdll.dll")] static extern int NtOpenDirectoryObject(out SafeFileHandle h, int access, IntPtr attributes);
+    [DllImport("ntdll.dll")] static extern int NtQueryDirectoryObject(SafeHandle h, IntPtr buffer, int size, bool one, bool again, ref int at, out int need);
+    /// Something of the kernel by its own name, to change who may use it. Null if it is not there
+    public static SafeFileHandle Object(string name, bool folder) { using (var n = new NtName(name)) { SafeFileHandle h; int rc = folder ? NtOpenDirectoryObject(out h, 0x60001, n.At) : NtOpenFile(out h, 0x160000, n.At, new IntPtr[2], 7, 0x20); return rc < 0 ? null : h; } }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Found { public int attributes; public long a, b, c; public int high, low, r0, r1; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string name; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 14)] public string old; }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindFirstFile(string what, out Found f);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool FindNextFile(IntPtr h, out Found f);
+    [DllImport("kernel32.dll")] static extern bool FindClose(IntPtr h);
+    /// The names under which programs on this PC can be talked to (named pipes)
+    public static List<string> Pipes() { var all = new List<string>(); Found f; IntPtr h = FindFirstFile(@"\\.\pipe\*", out f); if (h == (IntPtr)(-1)) return all; do all.Add(f.name); while (FindNextFile(h, out f)); FindClose(h); return all; }
+    /// What is in a folder of the kernel: name and kind
+    public static List<KeyValuePair<string, string>> Objects(string folder) {
+        var all = new List<KeyValuePair<string, string>>(); using (var h = Object(folder, true)) { if (h == null) return all; IntPtr p = Marshal.AllocHGlobal(4096); int at = 0, need;
+            try { while (NtQueryDirectoryObject(h, p, 4096, true, false, ref at, out need) == 0) all.Add(new KeyValuePair<string, string>(Marshal.PtrToStringUni(Marshal.ReadIntPtr(p, 8), (ushort)Marshal.ReadInt16(p) / 2), Marshal.PtrToStringUni(Marshal.ReadIntPtr(p, 24), (ushort)Marshal.ReadInt16(p, 16) / 2))); } finally { Marshal.FreeHGlobal(p); } }
+        return all;
+    }
     /// The same permissions, with this refused to one account at the very front (0: as before), and also for what is made below later. Null: nothing to change
     public static byte[] Refuse(byte[] was, SecurityIdentifier sid, int access, bool below = false) {
         var sd = new RawSecurityDescriptor(was, 0); var acl = sd.DiscretionaryAcl; if (acl == null) { if (access == 0) return null; acl = new RawAcl(2, 2); acl.InsertAce(0, new CommonAce(AceFlags.None, AceQualifier.AccessAllowed, 0x1F01FF, new SecurityIdentifier("S-1-1-0"), false, null)); sd.DiscretionaryAcl = acl; sd.SetFlags(sd.ControlFlags | ControlFlags.DiscretionaryAclPresent); }
