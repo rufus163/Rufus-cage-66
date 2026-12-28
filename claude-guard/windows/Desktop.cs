@@ -19,9 +19,10 @@ static class Desktop {
         }
     }
     /// With `less`: without what is needed to photograph the screen, follow keys, or sign you out
-    public static void Open(SecurityIdentifier sid, bool less) {
+    public static void Open(SecurityIdentifier sid, bool less) { Open(sid, less ? 0x2012F : 0xF037F, less ? 0x200C7 : 0xF01FF); }
+    public static void Open(SecurityIdentifier sid, int onStation, int onDesktop) {
         IntPtr station = OpenWindowStation("winsta0", false, 0x60000), was = GetProcessWindowStation(); Win.Check(station != IntPtr.Zero, "screen"); SetProcessWindowStation(station);
-        try { Allow(station, sid, less ? 0x2012F : 0xF037F); IntPtr d = OpenDesktop("default", 0, false, 0x60000 | 0x81); Win.Check(d != IntPtr.Zero, "desktop"); try { Allow(d, sid, less ? 0x200C7 : 0xF01FF); } finally { CloseDesktop(d); } } finally { SetProcessWindowStation(was); CloseWindowStation(station); }
+        try { Allow(station, sid, onStation); IntPtr d = OpenDesktop("default", 0, false, 0x60000 | 0x81); Win.Check(d != IntPtr.Zero, "desktop"); try { Allow(d, sid, onDesktop); } finally { CloseDesktop(d); } } finally { SetProcessWindowStation(was); CloseWindowStation(station); }
     }
     static void Allow(IntPtr h, SecurityIdentifier sid, int access) {
         int what = 4, n; GetUserObjectSecurity(h, ref what, null, 0, out n); var b = new byte[n]; Win.Check(GetUserObjectSecurity(h, ref what, b, n, out n), "permissions of the screen"); var sd = new RawSecurityDescriptor(b, 0); var acl = sd.DiscretionaryAcl; if (acl == null) return;

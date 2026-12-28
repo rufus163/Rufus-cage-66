@@ -65,12 +65,8 @@ static class Proof {
         foreach (string f in new[] { @"\Device\NamedPipe", @"\Device\Afd", @"\Device\ConDrv", @"\Device\KsecDD", @"\Device\CNG", @"\Device\Null", @"\Device\HarddiskVolume3", @"\Device\MountPointManager", @"\Device\DeviceApi" }) using (var h = Win.Object(f, false)) { var b = h == null ? null : Win.Security(h); Console.WriteLine(f + " " + (b == null ? "not opened" : new RawSecurityDescriptor(b, 0).GetSddlForm(AccessControlSections.Access))); }
         foreach (string d in new[] { @"C:\", @"C:\Windows", @"C:\Windows\System32", @"C:\Users", home, @"C:\cg", @"C:\Windows\assembly", @"C:\Windows\Microsoft.NET" }) Console.WriteLine(d + " " + Directory.GetAccessControl(d).GetSecurityDescriptorSddlForm(AccessControlSections.Access));
         Win.Mark(home, false, 8000); Win.Mark(@"USERS\" + sid.Value, true, 8000); Win.Mark(@"USERS\" + sid.Value + "_Classes", true, 8000); var doors = new Doors(sid, @"C:\cg");
-        foreach (bool shut in new[] { false, true }) { if (shut) { doors.Shut(true); Console.WriteLine("with closed doors:"); }
-            for (int how = 0; how < 16; how++) {
-                Desktop.Open(sid, (how & 8) != 0); SafeHandle use = Win.Fewer(t, (how & 1) != 0 ? Doors.Groups : new string[0]); if ((how & 2) != 0) use = Win.Kept(use); if ((how & 4) != 0) Win.Trust(use, 8000); string said = "";
-                foreach (string line in new[] { "cmd.exe /c exit 7", "\"" + Me + "\" where 127.0.0.1 \"" + home + "\\AppData\\Local\\Temp\\why\"" }) using (var job = Win.Job()) using (var p = Win.Start(use, line, @"C:\cg", v, new SafeHandle[] { job })) said += "  " + (p.Wait(20000) ? p.Code.ToString("x") : "did not end");
-                Console.WriteLine(((how & 1) != 0 ? "groups " : "") + ((how & 2) != 0 ? "folders " : "") + ((how & 4) != 0 ? "trust " : "") + ((how & 8) != 0 ? "desktop " : "") + ":" + said);
-            } }
+        doors.Shut(true); using (var fewer = Win.Less(t, Doors.Groups)) { Win.Trust(fewer, 8000); Action<string, int, int> one = (name, station, desktop) => { Desktop.Open(sid, station, desktop); using (var job = Win.Job()) using (var p = Win.Start(fewer, "\"" + Me + "\" where 127.0.0.1 \"" + home + "\\AppData\\Local\\Temp\\why\"", @"C:\cg", v, new SafeHandle[] { job })) Console.WriteLine(name + ": " + (p.Wait(20000) ? p.Code.ToString("x") : "did not end")); };
+            one("all", 0xF037F, 0xF01FF); one("no changing of permissions", 0x2037F, 0x201FF); for (int bit = 0; bit < 10; bit++) if (bit != 7) one("screen without " + (1 << bit).ToString("x"), 0xF037F & ~(1 << bit), 0xF01FF); for (int bit = 0; bit < 9; bit++) one("desktop without " + (1 << bit).ToString("x"), 0xF037F, 0xF01FF & ~(1 << bit)); foreach (int x in new[] { 0x10000, 0x20000, 0x40000, 0x80000 }) { one("screen without " + x.ToString("x"), 0xF037F & ~x, 0xF01FF); one("desktop without " + x.ToString("x"), 0xF037F, 0xF01FF & ~x); } }
         doors.Shut(false); return 0;
     }
 
