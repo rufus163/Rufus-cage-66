@@ -18,7 +18,7 @@ Then it leads you through three pages:
 
 Claude can use the files that you can use: your own folder with Desktop, Documents and Downloads, and every drive of this PC, also one you plug in later. In Claude you choose a folder with Claude's own button, as in any other program. (Dragging a folder from Explorer into Claude does not work, see below.)
 
-At each check Claude Guard tries, behind the wall, whether your own folder, Desktop, Documents, Downloads and each drive really open for Claude, and says so if one does not. Folders in the first three levels of a drive whose permissions name only you get a line for Claude's account as well, as if you had given them. Should Windows still say somewhere that Claude has no permission, press **Give a folder to Claude** on the last page. It has to be a folder that you can change yourself; what only administrators may use in it stays closed.
+At each check Claude Guard tries, behind the wall, whether your own folder, Desktop, Documents, Downloads and each drive really open for Claude, and says so if one does not. Folders in the first three levels of a drive whose permissions name only you get a line for Claude's account as well, as if you had given them. Should Windows still say somewhere that Claude has no permission, press **Give a folder to Claude** on the last page. It has to be a folder that you can change yourself; what only administrators may use in it stays closed. If the folders above it are closed to Claude, they get a line that lets it pass through them and nothing more.
 
 **Terminal with Claude Code** opens Claude Code in a folder you choose, behind the same wall. The first time it is fetched from Anthropic (about 330 MB). It has your PATH, your Git settings, and Node, Python and servers at `localhost`.
 
@@ -66,6 +66,8 @@ A firewall rule stops connections, but any program can still *read* the addresse
 - with the parts of Windows **closed** that answer for anybody: WMI, the settings of your network cards, network folders, and services that would start programs or fetch files for Claude,
 - with **less trust than your ordinary programs**: it cannot type into them or follow your keyboard in them.
 
+Claude's account may also not open a drive itself, past its files. Some drives, virtual disks for one, apply their own permissions to every file on them: those are left as they are, or none of their files would open.
+
 Only Windows itself can make these, so a small service of Claude Guard does. It runs only while Claude Guard or Claude is open. Claude gets fewer rights than your other programs, not more.
 
 ## What Claude can still find out
@@ -103,6 +105,7 @@ Not found in there: real addresses, the router, Wi-Fi, location, serial numbers,
 - Network folders, such as those of a NAS: Windows would fetch them past the VPN.
 - The "real path" of a file, for programs that insist on asking Windows for it in one step (cargo and uv, for example). Windows ties that to the same right that opens network folders. Node and Python find it out in another way.
 - Your browser: links and the sign-in open in an Edge of Claude's own account, behind the same wall. There, one part of Edge's own protection is switched off (the extra container around each page), because pages stay blank with it in any second account. The rest of Edge's protection stays on, and your own Edge is not changed.
+- **A Claude that restarted itself**: Windows only draws its own windows, such as the one for choosing a folder, in a Claude that Claude Guard started. If the app ends and starts itself anew, Claude Guard says so and offers to open it again.
 - **Dragging a file into Claude's window**: the file does not arrive, as the window belongs to another account. Copy it in Explorer and paste it into Claude (Ctrl+C, Ctrl+V), or choose it with Claude's own button.
 - **Notifications**: Windows refuses them to a program of another account. The service behind them runs outside of the wall, so it stays closed.
 - The keyboard shortcut that opens Claude from anywhere. Windows does not give one to a program of another account.
@@ -118,7 +121,7 @@ Between two looks at the address a few seconds can pass. Before each new connect
 
 ```bat
 "Claude Guard.exe" --test                       judges made-up PCs
-"Claude Guard.exe" --demo=ready --page=1        the window with a made-up PC (first, less, red, busy, running, paused, offline, setup), at page 1, 2 or 3
+"Claude Guard.exe" --demo=ready --page=1        the window with a made-up PC (first, less, red, shut, busy, running, restarted, paused, offline, setup), at page 1, 2 or 3
 "Claude Guard.exe" --do=state                   what the service knows, as JSON (also check, start, stop, confirm --what=ADDRESS)
 ```
 

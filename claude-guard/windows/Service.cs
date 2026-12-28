@@ -22,7 +22,7 @@ class Service : ServiceBase {
     readonly object one = new object(); readonly State state = new State(); readonly Names names = new Names(); Gate gate; Wall wall; readonly List<Run> runs = new List<Run>(); List<KeyValuePair<string, string>> own = new List<KeyValuePair<string, string>>(); List<byte[]> homes = new List<byte[]>(); List<Card> cards = new List<Card>();
     string userSid = "", home = ""; int session = -1; volatile int port; long asked, checkedAt = long.MinValue / 2; string then; bool frozen; volatile bool over;
     /// Something that was started behind the wall, with all that it started itself
-    class Run { public SafeFileHandle Job; public string Kind; }
+    class Run { public SafeFileHandle Job; public string Kind; public Started First; public long Left; }
     bool Runs(string kind) { return runs.Any(r => r.Kind == kind); }
     static readonly Stopwatch clock = Stopwatch.StartNew(); static long Now { get { return clock.ElapsedMilliseconds; } }
     static readonly string log = Path.Combine(Program.Data, "log.txt");
@@ -48,6 +48,7 @@ class Service : ServiceBase {
             case "start": Begin("claude"); break;
             case "terminal": { string f = string.IsNullOrEmpty(about) ? home : about; if (!Options.Screen) return Error("Windows only draws the terminal while your screen is open to it. Switch off \"Keep my screen from Claude\" on the first page."); if (!Directory.Exists(f) || !may(f)) return Error("This folder cannot be opened."); Kept.Text("terminal", f); Begin("terminal"); break; }
             case "stop": lock (one) End(); break;
+            case "again": lock (one) End(); Begin("claude"); break;
             case "confirm": if (about != null && Answers.Bytes(about) != null && !IsReal(about)) { Kept.List("confirmed", Kept.List("confirmed").Concat(new[] { about })); gate.Doubt(); if (state.Running) Task.Run(() => gate.Look()); else Check(null, true); } break;
             case "forget": Kept.List("confirmed", Kept.List("confirmed").Where(c => c != about)); gate.Doubt(); if (state.Running) Task.Run(() => gate.Look()); else state.Checked = state.Good = false; break;
             case "folder": { string no = Shared.Wrong(about ?? "", home) ?? (may(about) ? null : "You cannot change what is in this folder yourself, so you cannot give it to Claude either."); if (no != null) return Error(no); Give(about, true); break; }
@@ -171,14 +172,14 @@ class Service : ServiceBase {
             if (wall == null || Claude.Exe == null || state.Busy) return; if (shut != null) { state.Good = false; state.Problem = "Claude was not started: " + Gate.Text(gate.State) + "."; return; } if (Others().Count > 0) { state.Good = false; state.Problem = "Claude was not started: another Claude without protection is open."; return; }
             bool app = what == "claude", sees = Options.Screen; try {
                 wall.Again(); wall.Ready(sees); string line, folder; if (app) { string exe = Claude.Exe; wall.Links(exe); line = "\"" + exe + "\" " + Wall.Flags; folder = Path.GetDirectoryName(exe); } else { folder = Kept.Text("terminal") ?? home; if (!Directory.Exists(folder)) folder = home; line = Wall.Terminal; }
-                SafeFileHandle j; using (var p = wall.Start(line, folder, null, true, out j)) { runs.Add(new Run { Job = j, Kind = what }); state.Running = true; state.Problem = ""; Say(what + " started"); if (sees) for (int i = 0; i < 100 && !p.Wait(100) && Win.Count(j) < 3; i++) { } }
+                SafeFileHandle j; var p = wall.Start(line, folder, null, true, out j); try { runs.Add(new Run { Job = j, Kind = what, First = app && sees ? p : null }); state.Running = true; state.Problem = ""; Say(what + " started"); if (sees) for (int i = 0; i < 100 && !p.Wait(100) && Win.Count(j) < 3; i++) { } } finally { if (!(app && sees)) p.Dispose(); }
                 if (app && !Runs("links")) try { SafeFileHandle k; using (wall.Start("\"" + Program.Exe + "\" --links", Program.Folder, null, false, out k)) runs.Add(new Run { Job = k, Kind = "links" }); } catch (Exception e) { Say("links: " + e.Message); } if (owners == null) owners = new Owners(new[] { home }.Concat(Wall.Drives(true).Where(d => !home.StartsWith(d, StringComparison.OrdinalIgnoreCase)).Select(d => d + "\\")), wall.Sid, new SecurityIdentifier(userSid));
             } catch (Exception e) { Say("" + e); state.Problem = (app ? "Claude" : "The terminal") + " could not be started: " + e.Message; }
             finally { if (sees) try { wall.Steady(); } catch (Exception e) { Say("" + e); End(); state.Problem = "Claude was closed again: " + e.Message; } }
         }
     }
     Owners owners;
-    static void Kill(Run r) { Win.TerminateJobObject(r.Job, 0); int left = Win.Emptied(r.Job, r.Kind == "links" ? 5000 : 15000); r.Job.Dispose(); Say(r.Kind + " ended" + (left == 0 ? "" : ", still ending: " + left)); }
+    static void Kill(Run r) { if (r.First != null) r.First.Dispose(); Win.TerminateJobObject(r.Job, 0); int left = Win.Emptied(r.Job, r.Kind == "links" ? 5000 : 15000); r.Job.Dispose(); Say(r.Kind + " ended" + (left == 0 ? "" : ", still ending: " + left)); }
     void End() { if (frozen) foreach (var r in runs) Win.Freeze(r.Job, false); foreach (var r in runs) Kill(r); runs.Clear(); if (owners != null) { owners.Dispose(); owners = null; } frozen = state.Running = false; }
     /// The gate opened or shut
     void Passes(Why now) {
@@ -195,7 +196,9 @@ class Service : ServiceBase {
             Thread.Sleep(2000); try {
                 Wall w = wall; bool looked = Now - asked < 20000;
                 if (w != null && (state.Running || looked)) { gate.Open(); lock (one) if (wall != null && wall.Again()) wall.Said.Clear(); }
-                lock (one) { foreach (var r in runs.Where(r => Win.Count(r.Job) == 0).ToList()) { runs.Remove(r); Kill(r); } if (runs.Count > 0 && !Runs("claude") && !Runs("terminal") || runs.Count == 0 && state.Running) End(); }
+                lock (one) { foreach (var r in runs.Where(r => Win.Count(r.Job) == 0).ToList()) { runs.Remove(r); Kill(r); } if (runs.Count > 0 && !Runs("claude") && !Runs("terminal") || runs.Count == 0 && state.Running) End();
+                    // the program that was started is gone, and others of the app go on: it started itself anew
+                    foreach (var r in runs.Where(r => r.First != null)) { if (!r.First.Wait(0)) r.Left = 0; else if (r.Left == 0) r.Left = Now; } bool anew = runs.Any(r => r.First != null && r.Left != 0 && Now - r.Left > 8000); if (anew && !state.Restarted) Say("the Claude app started itself anew"); state.Restarted = anew; }
                 var seen = gate.Last; string land = seen == null ? "" : seen.Country, was = Kept.Text("country"); if (state.Running && gate.State == Why.Open && land != "" && was != null && was != land && warned != land) { warned = land; state.Warn = "Your VPN's country changed from " + Zone.Name(was) + " to " + Zone.Name(land) + ". Claude goes on, as you confirmed this address."; Say("another country"); Show(); }
                 if (!state.Running && !state.Busy && Now - asked > 90000) { Say("nobody is here"); Task.Run(() => Stop()); return; }
             } catch (Exception e) { Say("" + e); }
