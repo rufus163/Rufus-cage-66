@@ -262,7 +262,7 @@ EOF
   on vpn || echo '(deny mach-lookup (global-name "com.apple.nsurlsessiond") (global-name "com.apple.NetworkSharing") (global-name-prefix "com.apple.coremedia.mediaplaybackd") (xpc-service-name-prefix "com.apple.WebKit."))'
   cat <<'EOF'
 (when (defined? 'job-creation) (deny job-creation))
-(deny mach-lookup (global-name-prefix "com.apple.xpc.smd") (global-name-prefix "com.apple.backgroundtaskmanagement"))      ; Claude would start with the Mac, without the wall
+(deny mach-lookup (global-name "com.apple.xpc.smd"))      ; Claude would start with the Mac, without the wall
 (when (defined? 'file-ioctl) (deny file-ioctl (ioctl-command TIOCSTI)))      ; typing into the Terminal window it runs in
 (deny file-write* (subpath (string-append (param "HOME") "/Library/LaunchAgents")))
 EOF

@@ -54,8 +54,6 @@ grep -q '"second","said":"[0-9]* 200"' /tmp/feel.again && yes "the new one goes 
 [ "$(cut -f1 $C/state)" = running ] && ! grep -q 'engine ended' /tmp/again.said && yes "the watch goes on" || no "the watch has ended ($(cat $C/state))"
 sudo pkill -f test/tunnel.py; for i in $(seq 40); do case "$(ps -o stat= -p "${new:-0}")" in T*) break ;; esac; sleep 0.1; done; case "$(ps -o stat= -p "${new:-0}")" in T*) yes "without the VPN, the new one is frozen as well" ;; *) no "the new one is not frozen: $(cat $C/state)" ;; esac
 sudo python3 claude-guard/test/tunnel.py > /tmp/tun 2>&1 & sleep 4; echo stop > $C/stop; for i in $(seq 60); do grep -q 'engine ended' /tmp/again.said && break; sleep 0.25; done; pgrep -fl "^$T/" && no "something of it is left" || yes "Stop has ended the new one"; bash /tmp/confirm
-echo "--- starting with the Mac: which part of macOS it goes through"; launchctl print system 2>/dev/null | grep -oE 'com\.apple\.[A-Za-z.]*(smd|backgroundtask|servicemanagement)[A-Za-z.]*' | sort -u | paste -sd' ' -; launchctl print "gui/$(id -u)" 2>/dev/null | grep -oE 'com\.apple\.[A-Za-z.]*(smd|backgroundtask|sharedfilelist|loginitem)[A-Za-z.]*' | sort -u | paste -sd' ' -
-for n in com.apple.xpc.smd com.apple.backgroundtaskmanagement com.apple.coreservices.sharedfilelistd none; do NAME=$n perl -pe 'if (/xpc\.smd"\) \(global-name-prefix/) { $_ = "(deny mach-lookup (global-name-prefix \"$ENV{NAME}\"))\n" }' /tmp/as.sh > /tmp/as1.sh; opening bash /tmp/as1.sh claude --out=/tmp/feel.o --only='start with the Mac' > /dev/null; echo "closing only $n: $(sed -n 2p /tmp/feel.o)"; done
 python3 - <<'P'
 import json, sys
 def read(p):
