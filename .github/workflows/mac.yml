@@ -54,13 +54,14 @@ jobs:
           sudo sed -i '' "/$(hostname -s)/d" /etc/hosts      # an ordinary Mac does not have its own address in there
           cd ~; touch .zsh_history .bash_history .zshrc .netrc .npmrc Library/Preferences/MobileMeAccounts.plist Library/Preferences/com.apple.LaunchServices.QuarantineEventsV2; mkdir -p .ssh .aws .gnupg .kube .config/gcloud .config/gh .docker .zsh_sessions Library/LaunchAgents Library/Cookies "Library/Application Support/"{Google,"Microsoft Edge",BraveSoftware,Arc,Vivaldi,Firefox,MobileSync}; cd - > /dev/null
           (python3 claude-guard/test/proxy.py 1082 /tmp/hosts &) ; sleep 1; mkdir -p ~/.config/onlyvpn; echo 1082 > ~/.config/onlyvpn/port
-          curl -s --noproxy '' -x http://127.0.0.1:1082 https://claude.ai/cdn-cgi/trace | sed -n 's/^ip=//p' > /tmp/ip; for i in $(seq 0 255); do echo "$(cut -d. -f1-3 /tmp/ip).$i"; done > ~/.config/onlyvpn/addresses      # GitHub's Macs change between neighbours
+          # The addresses of GitHub's Macs change, also from one minute to the next. So before each step, the present ones and their neighbours are confirmed
+          printf 'for i in 1 2 3 4 5 6; do curl -s -m 5 --noproxy "" -x http://127.0.0.1:1082 https://claude.ai/cdn-cgi/trace | sed -n "s/^ip=//p" | cut -d. -f1-3; done | sort -u | while read -r n; do grep -q "^$n[.]7$" ~/.config/onlyvpn/addresses 2>/dev/null || for k in $(seq 0 255); do echo "$n.$k"; done; done >> ~/.config/onlyvpn/addresses\n' > /tmp/confirm; bash /tmp/confirm; [ -s ~/.config/onlyvpn/addresses ]
           for i in $(seq 150); do [ -e /tmp/claude.done ] && break; sleep 1; done; ls -d /Applications/Claude.app || { tail -5 /tmp/claude.log; exit 1; }
       - name: Claude Check without the wall
         run: cd "/Applications/Claude Check.app/Contents/MacOS" && ./ClaudeCheck --test | tail -1; ./ClaudeCheck --ways | tee /tmp/before; ./ClaudeCheck --text --full
       - name: Claude Check behind the wall
         run: |
-          cp onlyvpn.sh /tmp/g.sh; bash /tmp/g.sh check claudecheck; echo "check ended with $?"
+          bash /tmp/confirm; cp onlyvpn.sh /tmp/g.sh; bash /tmp/g.sh check claudecheck; echo "check ended with $?"
           sed -i '' 's/-ge 15 ]/-ge 0 ]/' /tmp/g.sh; bash /tmp/g.sh claudecheck --ways > /dev/null; cp ~/Library/Logs/onlyvpn.log /tmp/after; cat /tmp/after; bash /tmp/g.sh claudecheck --text --full > /dev/null; cat ~/Library/Logs/onlyvpn.log | tee /tmp/report
           grep 'Serial number and hardware ID: ' /tmp/report | grep -v 'cannot be read' | cut -c1-34      # Claude may see it, so it has to be readable
           printf 'import Foundation\nvar u = URL(fileURLWithPath: "/tmp/dl.txt"), v = URLResourceValues(); try "x".write(to: u, atomically: true, encoding: .utf8)\nv.quarantineProperties = ["LSQuarantineAgentName": "Test", "LSQuarantineDataURLString": "https://example.com/x"]; try u.setResourceValues(v); print("a download behind the wall works")\n' > /tmp/q.swift; xcrun swiftc /tmp/q.swift -o /tmp/q
@@ -79,8 +80,8 @@ jobs:
         if: success() || failure()
         run: |
           shot() { screencapture -x /tmp/s.png; sips -Z 1500 -s format jpeg -s formatOptions 60 /tmp/s.png --out /tmp/s.jpg >/dev/null; echo "PICTURE $1 $(base64 -i /tmp/s.jpg | tr -d '\n')"; }
-          (bash onlyvpn.sh claudecheck > /tmp/check.log 2>&1 &) ; sleep 25; shot check; cat /tmp/check.log; pkill -x ClaudeCheck; sleep 2; : > /tmp/hosts
-          (bash onlyvpn.sh claude > /tmp/guard.log 2>&1 &) ; sleep 35; shot claude; cat /tmp/guard.log; head -30 ~/Library/Logs/onlyvpn.log | cut -c1-300
+          bash /tmp/confirm; (bash onlyvpn.sh claudecheck > /tmp/check.log 2>&1 &) ; sleep 25; shot check; cat /tmp/check.log; pkill -x ClaudeCheck; sleep 2; : > /tmp/hosts
+          bash /tmp/confirm; (bash onlyvpn.sh claude > /tmp/guard.log 2>&1 &) ; sleep 35; shot claude; cat /tmp/guard.log; head -30 ~/Library/Logs/onlyvpn.log | cut -c1-300
           ps -axo pid,ppid,comm | grep -i '[C]laude' | cut -c1-150; pgrep -f 'Claude Helper .Renderer' > /dev/null; echo "--- macOS about each part of the running Claude app"; /tmp/probe ask $(pgrep -f 'Claude.app/Contents/'); "/Applications/Claude Check.app/Contents/MacOS/ClaudeCheck" --text | grep 'wall around' | grep 'holds, around all'; echo "--- asked the VPN for"; sort /tmp/hosts | uniq -c; echo "--- connections"; lsof -nP -i -a -c Claude | head -20 || true
           echo "--- refused"; log show --last 60s --style compact --predicate 'eventMessage CONTAINS "deny" AND process == "kernel"' 2>/dev/null | grep -oE '(Claude|node|disclaimer)[^ ]*\([0-9]+\) deny.*' | sed -E 's/\([0-9]+\)//g' | sort | uniq -c | sort -rn | head -60 | cut -c1-200
           pkill -x Claude; sleep 4; open -a Claude; sleep 12; echo "--- the same, started the normal way"; /tmp/probe ask $(pgrep -x Claude) || true; "/Applications/Claude Check.app/Contents/MacOS/ClaudeCheck" --text | grep 'wall around' | grep 'none, started the normal way'
