@@ -1,6 +1,15 @@
 // What the answers mean: is it a risk, why, and what helps? Tested with made-up Macs in Tests.swift.
 import Foundation
 
+/// Whether a list from lsof (p: number of a program, R: number of the one that started it) has others than this app and its own helpers
+func otherPrograms(_ list: String, me: Int32) -> Bool {
+    var last = "", other = false, mine = false
+    for line in list.split(whereSeparator: \.isNewline).map(String.init) + ["p"] {
+        if line.hasPrefix("p") { if !last.isEmpty && !mine { other = true }; last = String(line.dropFirst()); mine = last == String(me) } else if line == "R\(me)" { mine = true }
+    }
+    return other
+}
+
 func quoted(_ name: String) -> String { "\"" + name.replacingOccurrences(of: #"([\\"$`])"#, with: #"\\$1"#, options: .regularExpression) + "\"" }
 func turnOffSix(_ names: [String]) -> Action { .copy(names.map { "sudo networksetup -setv6off \(quoted($0))" }.joined(separator: "; ")) }
 let everyday: Set<String> = ["local", "lan", "home", "home.arpa", "localdomain", "localhost", "internal", "router", "fritz.box", "workgroup"]

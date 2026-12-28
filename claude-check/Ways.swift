@@ -96,7 +96,7 @@ private func dials(_ host: String, over card: NWInterface?) async -> Bool {
                 return at(address, 443) { connect(s, $0, $1) == 0 }
             } }
         }
-        let me = String(getpid()), others = run("/usr/sbin/lsof", "-nP", "-i", "-F", "pn").split(whereSeparator: \.isNewline).contains { $0.hasPrefix("p") && $0.dropFirst() != me }
+        let others = otherPrograms(run("/usr/sbin/lsof", "-nP", "-i", "-F", "pR"), me: getpid())
         let wifi = CWWiFiClient.shared().interface()
         let read: [(String, Bool)] = [
             ("list of network cards", cardAddresses().contains { kind($0.address) != .itself }), ("details of network cards", table(0, 6, 0)), ("routes, IPv4", table(AF_INET, NET_RT_DUMP, 0)), ("routes, IPv6", table(AF_INET6, NET_RT_DUMP, 0)),
