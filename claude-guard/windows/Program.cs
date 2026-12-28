@@ -21,11 +21,11 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 
-[assembly: AssemblyTitle("Claude Guard"), AssemblyProduct("Claude Guard"), AssemblyVersion("2.0.1.0"), AssemblyFileVersion("2.0.1.0"), AssemblyCopyright("Not made by Anthropic.")]
+[assembly: AssemblyTitle("Claude Guard"), AssemblyProduct("Claude Guard"), AssemblyVersion("3.0.0.0"), AssemblyFileVersion("3.0.0.0"), AssemblyCopyright("Not made by Anthropic.")]
 [assembly: TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 
 static class Program {
-    public const string Version = "2.0.1";
+    public const string Version = "3.0";
     public static readonly string Exe = Assembly.GetExecutingAssembly().Location, Folder = Path.GetDirectoryName(Exe), Data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Claude Guard");
     /// "x" of --name=x, and "" of --name
     public static string Option(string name) { return Environment.GetCommandLineArgs().Skip(1).Where(a => a == name || a.StartsWith(name + "=", StringComparison.Ordinal)).Select(a => a.Length > name.Length ? a.Substring(name.Length + 1) : "").FirstOrDefault(); }

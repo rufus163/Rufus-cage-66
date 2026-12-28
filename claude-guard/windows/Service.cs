@@ -98,7 +98,7 @@ class Service : ServiceBase {
         rows.AddRange(Yours(how)); rows.AddRange(Abroad(how));
         rows.AddRange(Other());
         Phase("Putting up the wall"); Wall w; lock (one) { if (wall != null && wall.Session != session && !state.Running) { wall.Dispose(); wall = null; } if (wall == null) { wall = new Wall(session, () => port, () => gate.Open(), h => Places.Refuse(h, homes) ?? names.Refuse(h, port, homes)); Taste.Copy(userSid, wall.Sid.Value); } else wall.Again(); w = wall; Say(w.Said.ToString()); w.Said.Clear(); }
-        Phase("Opening your files to Claude"); Files(w); if (over) return;
+        Phase("Opening your files to Claude"); Files(w); if (over) return; state.Drives = Wall.Drives(false);
         Phase("Trying every way around the wall"); rows.AddRange(Tries(w));
         if (how == Why.Open) { string latest = null, from; try { latest = Claude.Latest(port, out from); } catch (Exception e) { Say("latest: " + e.Message); } state.Latest = latest ?? ""; string have = Claude.Version_; if (have == null || latest != null && latest != have && !state.Running) try { Claude.Fetch(port, (s, n) => Phase(s, n)); if (!state.Running) Claude.Tidy(); } catch (Exception e) { Say("fetch: " + e); if (have == null) rows.Add(Bad(Found.App, "The Claude app", "Could not be downloaded", e.Message, "Check again. It is fetched from Anthropic, through your VPN.")); } }
         if (Claude.Version_ == null) { if (!rows.Any(r => r.Group == Found.App && r.Title == "The Claude app")) rows.Add(Bad(Found.App, "The Claude app", "Not here yet", "Claude Guard fetches it from Anthropic as soon as your VPN is on.", "Turn on your VPN, then check again.")); }
@@ -166,7 +166,7 @@ class Service : ServiceBase {
             bool app = what == "claude", sees = Options.Screen; try {
                 wall.Again(); wall.Ready(sees); string line, folder; if (app) { string exe = Claude.Exe; wall.Links(exe); line = "\"" + exe + "\" " + Wall.Flags; folder = Path.GetDirectoryName(exe); } else { folder = Kept.Text("terminal") ?? home; if (!Directory.Exists(folder)) folder = home; line = Wall.Terminal; }
                 SafeFileHandle j; using (var p = wall.Start(line, folder, null, true, out j)) { runs.Add(new Run { Job = j, Kind = what }); state.Running = true; state.Problem = ""; Say(what + " started"); if (sees) for (int i = 0; i < 100 && !p.Wait(100) && Win.Count(j) < 3; i++) { } }
-                if (app && !Runs("links")) try { SafeFileHandle k; using (wall.Start("\"" + Program.Exe + "\" --links", Program.Folder, null, false, out k)) runs.Add(new Run { Job = k, Kind = "links" }); } catch (Exception e) { Say("links: " + e.Message); } if (owners == null) owners = new Owners(home, wall.Sid, new SecurityIdentifier(userSid));
+                if (app && !Runs("links")) try { SafeFileHandle k; using (wall.Start("\"" + Program.Exe + "\" --links", Program.Folder, null, false, out k)) runs.Add(new Run { Job = k, Kind = "links" }); } catch (Exception e) { Say("links: " + e.Message); } if (owners == null) owners = new Owners(new[] { home }.Concat(Wall.Drives(true).Where(d => !home.StartsWith(d, StringComparison.OrdinalIgnoreCase)).Select(d => d + "\\")), wall.Sid, new SecurityIdentifier(userSid));
             } catch (Exception e) { Say("" + e); state.Problem = (app ? "Claude" : "The terminal") + " could not be started: " + e.Message; }
             finally { if (sees) try { wall.Steady(); } catch (Exception e) { Say("" + e); End(); state.Problem = "Claude was closed again: " + e.Message; } }
         }
@@ -231,8 +231,11 @@ static class Taste {
 
 /// What Claude makes belongs to its own account. Git then refuses to let you work in a project that Claude made or fetched, so such a project is made yours
 class Owners : IDisposable {
-    readonly FileSystemWatcher all; readonly SecurityIdentifier claude, you;
-    public Owners(string home, SecurityIdentifier claude, SecurityIdentifier you) { this.claude = claude; this.you = you; try { all = new FileSystemWatcher(home, ".git") { IncludeSubdirectories = true, InternalBufferSize = 65536, NotifyFilter = NotifyFilters.DirectoryName | NotifyFilters.FileName }; all.Created += (s, e) => Task.Run(() => { Give(e.FullPath); Give(Path.GetDirectoryName(e.FullPath)); }); all.EnableRaisingEvents = true; } catch (ArgumentException) { } catch (IOException) { } }
+    readonly List<FileSystemWatcher> all = new List<FileSystemWatcher>(); readonly SecurityIdentifier claude, you;
+    /// `places`: your own folder, and your other drives
+    public Owners(IEnumerable<string> places, SecurityIdentifier claude, SecurityIdentifier you) {
+        this.claude = claude; this.you = you; foreach (string place in places) try { var w = new FileSystemWatcher(place, ".git") { IncludeSubdirectories = true, InternalBufferSize = 65536, NotifyFilter = NotifyFilters.DirectoryName | NotifyFilters.FileName }; w.Created += (s, e) => Task.Run(() => { Give(e.FullPath); Give(Path.GetDirectoryName(e.FullPath)); }); w.EnableRaisingEvents = true; all.Add(w); } catch (ArgumentException) { } catch (IOException) { } catch (UnauthorizedAccessException) { }
+    }
     void Give(string path) { using (var h = Win.CreateFile(path, 0xA0000, 7, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero)) if (!h.IsInvalid && claude.Equals(Win.Owner(h))) Win.Owner(h, you); }
-    public void Dispose() { if (all != null) all.Dispose(); }
+    public void Dispose() { foreach (var w in all) w.Dispose(); }
 }

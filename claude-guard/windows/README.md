@@ -10,10 +10,13 @@ Double-click **`Claude Guard.exe`** (or `build.cmd`, which makes it from the sou
 
 If Windows says that it does not know the publisher: the program is not signed. Choose **More info > Run anyway**. If Smart App Control is on, Windows does not start unsigned programs at all.
 
-1. Turn on your VPN app. Claude Guard finds its port by itself. (In the VPN app it is called HTTP port, mixed port or system proxy.)
-2. The first time, it shows the address that websites see. If that is your VPN's, press **This is my VPN**.
-3. When nothing is red, press **Start Claude**. The first time, Claude is downloaded from Anthropic, and you sign in once: Claude here does not share the sign-in of a Claude or browser you already have.
-4. Claude can use the files in your own folder. For a folder somewhere else, such as on another drive, press **Give a folder to Claude**. It has to be one that you can change yourself; what only administrators may use in it stays closed.
+Then it leads you through three pages:
+
+1. **What should be protected?** Each protection has a switch, in two parts: **A. Against a ban, and for your privacy** (what Claude's servers see of your connection) and **B. Only for your privacy** (what Claude could read or reach on this PC). What is the wall itself has no switch. Turn on your VPN app and press **Next**. Claude Guard finds the VPN app's port by itself. (In the VPN app it is called HTTP port, mixed port or system proxy.)
+2. **The check.** One line says whether it is safe to open Claude now, with how each protection did and everything that was found below it. The first time it asks whether the address that websites see is your VPN's: if it is, press **Yes, this is my VPN**. **Continue** can only be pressed when it is safe.
+3. **Open Claude.** The first time, Claude is downloaded from Anthropic, and you sign in once: Claude here does not share the sign-in of a Claude or browser you already have.
+
+Claude can use the files that you can use: your own folder with Desktop, Documents and Downloads, and every drive of this PC, also one you plug in later. In Claude you choose a folder as in any other program. Should Windows still say somewhere that Claude has no permission, press **Give a folder to Claude** on the last page. It has to be a folder that you can change yourself; what only administrators may use in it stays closed.
 
 **Terminal with Claude Code** opens Claude Code in a folder you choose, behind the same wall. The first time it is fetched from Anthropic (about 330 MB). It has your PATH, your Git settings, and Node, Python and servers at `localhost`.
 
@@ -22,7 +25,7 @@ If Windows says that it does not know the publisher: the program is not signed. 
 | | |
 |---|---|
 | **No VPN** | Claude is not started. If the VPN drops while it is open, Claude has no internet until it is back |
-| **An address you have not confirmed** | Claude is not started, or is paused: its programs stand still and every connection is closed |
+| **An address you have not confirmed** | Claude is not started, or is paused: its programs stand still and every connection is closed (unless you switched that off on the first page) |
 | **Something is red** | Claude is not started |
 | **Red** | gives away your real address, opens your private files, or is a gap in the protection |
 | **Orange** | might be a risk; Claude can still be started |
@@ -32,14 +35,22 @@ Closed to Claude: your real IPv4 and IPv6 address, your router, devices at home,
 
 Claude Guard also warns you, and changes nothing, when your VPN is suddenly in another country, or in one that does not fit your PC's time zone.
 
-### Switches
+### The protections
 
-| Switch | At first | What it means |
-|---|---|---|
-| **Keys, logins and history** | open | SSH keys, logins kept in files, and the history of your browsers and terminal. These can hold passwords, and traces of your real address or router. SSH keys are given to Claude as copies: with one more reader, Windows' own ssh would refuse yours |
-| **Your screen** | open | Windows' own dialogs in Claude, such as the one for choosing a file, and the terminal's window are only drawn while the Claude app and that window may see the screen. Programs that Claude or Claude Code starts may not in any case |
-| **Your microphone** | closed | Open, Claude and the programs it starts can listen, for speaking with Claude. From its next start on, Claude's account then counts among those who sit at this PC, as the app's engine gets no microphone otherwise |
-| **The name localhost for every program** | closed | Node, Python and curl know it anyway. For other programs a setting of Windows has to be open that also holds your name server, which is often your router's address |
+| | Protection | At first | What it means |
+|---|---|---|---|
+| A | **Only through my VPN** | always on | Claude's only way to the internet is your VPN app. This is the wall itself |
+| A | **Hide my real IPv4 and IPv6 address** | always on | And your router. Claude runs in a network of its own that has none of them in it |
+| A | **Pause Claude when my VPN's address changes** | on | Claude is only let out with addresses that you confirmed as your VPN's. Off, Claude goes on with whatever address your VPN app gives it, and the check says "safe, with less protection". With your real address it is stopped either way |
+| B | **Hide my keys, logins and history** | off | SSH keys, logins kept in files, and the history of your browsers and terminal. These can hold passwords, and traces of your real address or router. While they are open, SSH keys are given to Claude as copies: with one more reader, Windows' own ssh would refuse yours |
+| B | **Keep my microphone from Claude** | on | Off, Claude and the programs it starts can listen, for speaking with Claude. From its next start on, Claude's account then counts among those who sit at this PC, as the app's engine gets no microphone otherwise |
+| B | **Keep my screen from Claude** | off | Windows' own dialogs in Claude, such as the one for choosing a file or a folder, and the terminal's window are only drawn while the Claude app and that window may see the screen. Programs that Claude or Claude Code starts may not in any case |
+| B | **Hide my name servers and my network's name** | on | Node, Python and curl know the name `localhost` anyway. For other programs a setting of Windows has to be open that also holds your name server, which is often your router's address |
+| B | **Where I am, and my Wi-Fi** | always on | |
+| B | **Passwords that Windows keeps, and my other programs** | always on | Claude runs in a Windows account of its own |
+| B | **My VPN app's own files** | always on | |
+
+No app can promise that an account is never banned. Claude Guard keeps your real address from Claude's servers; it does not disguise that you use a VPN, or your region, time zone or language.
 
 Your own settings stay as they are, IPv6 stays on, and other apps and your router are not affected.
 
@@ -66,7 +77,7 @@ A native app cannot be kept from everything. Claude can still see
 - the name of your user folder, which is part of every path,
 - its hardware, which programs are installed, and your time zone, language and region,
 - the titles of your open windows and simple text in them, and what you copy,
-- your screen, unless you close it with the switch,
+- your screen, unless you keep it from Claude with the switch,
 - the keys you press in some apps from the Store and in the search of the Start menu. In ordinary programs, such as browsers, it cannot.
 
 Files that Claude changes stay changed. If it changes a program or script of yours and you start that yourself, it runs as you, outside of the wall.
@@ -105,7 +116,7 @@ Between two looks at the address a few seconds can pass. Before each new connect
 
 ```bat
 "Claude Guard.exe" --test                       judges made-up PCs
-"Claude Guard.exe" --demo=ready                 the window with a made-up PC (first, red, busy, running, paused, offline, setup)
+"Claude Guard.exe" --demo=ready --page=1        the window with a made-up PC (first, less, red, busy, running, paused, offline, setup), at page 1, 2 or 3
 "Claude Guard.exe" --do=state                   what the service knows, as JSON (also check, start, stop, confirm --what=ADDRESS)
 ```
 

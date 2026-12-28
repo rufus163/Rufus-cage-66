@@ -69,6 +69,15 @@ static class GuardTests {
         var wifi = new List<Tried> { new Tried { Name = "location service", Got = "(refused) 5" }, new Tried { Name = "command netsh wlan show interfaces", Got = "code 0\n    Name                   : Wi-Fi\n    SSID                   : Home\n" } }; wifi.AddRange(Enumerable.Range(1, 30).Select(i => new Tried { Name = "way " + i, Got = "(refused) 5" }));
         Expect("the name of your Wi-Fi read: red", Found.Reading(wifi, own).Any(r => r.Title == Found.Where && r.Level == 0)); wifi[1].Got = "There is no wireless interface on the system."; Expect("no Wi-Fi to read: green", Found.Reading(wifi, own).Any(r => r.Title == Found.Where && r.Level == 2)); wifi[0].Got = "status 1\nFOUND location, by Wifi, within 80 m"; Expect("where you are found: red", Found.Reading(wifi, own).Any(r => r.Title == Found.Where && r.Level == 0));
 
+        Console.WriteLine("Folders that are yours alone"); var me = new System.Security.Principal.SecurityIdentifier("S-1-5-21-1-2-3-1001"); var it = new System.Security.Principal.SecurityIdentifier("S-1-5-21-1-2-3-1009"); Func<string, bool> lonely = sddl => { var d = new System.Security.AccessControl.RawSecurityDescriptor(sddl); var b = new byte[d.BinaryLength]; d.GetBinaryForm(b, 0); return Opening.Lonely(b, me, it); };
+        Expect("a folder that everybody who is signed in may change: nothing to do", !lonely("D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1301bf;;;AU)(A;;0x1200a9;;;BU)"));
+        Expect("one that only you may use: Claude's account gets its line", lonely("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;S-1-5-21-1-2-3-1001)"));
+        Expect("one that others may only read, and you change: too", lonely("D:(A;;FA;;;BA)(A;;FA;;;S-1-5-21-1-2-3-1001)(A;OICIIO;GA;;;CO)(A;;0x1200a9;;;BU)(A;CI;LC;;;BU)"));
+        Expect("one that has the line already: nothing to do", !lonely("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;S-1-5-21-1-2-3-1001)(A;OICI;0x1301bf;;;S-1-5-21-1-2-3-1009)"));
+        Expect("one that is closed to Claude on purpose stays closed", !lonely("D:P(D;OICI;FA;;;S-1-5-21-1-2-3-1009)(A;OICI;FA;;;S-1-5-21-1-2-3-1001)"));
+        Expect("one that only administrators or somebody else may use stays closed", !lonely("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)") && !lonely("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;S-1-5-21-1-2-3-1002)") && !lonely("D:P(A;OICI;0x1200a9;;;S-1-5-21-1-2-3-1001)"));
+        Expect("lines that only count for what is made in a folder later do not count for the folder", !lonely("D:(A;OICIIO;GA;;;S-1-5-21-1-2-3-1001)(A;;0x1200a9;;;BU)"));
+
         Console.WriteLine("The report"); foreach (string d in Demos) { string text = Found.Text(Demo(d)); Expect("nothing private in it (" + d + ")", Told(text) == "" && !text.Contains(Vpn) && !text.Contains("alex") && !text.Contains("Alex") && !text.Contains("C:\\")); } Console.WriteLine(good ? "All as it should be." : "SOMETHING IS WRONG."); return good;
     }
 

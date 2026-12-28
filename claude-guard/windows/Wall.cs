@@ -134,7 +134,13 @@ class Wall : IDisposable {
         First(Sid, say); string last = Kept.Text("home"); if (last != null && !Shared.Same(last, yours)) { say("somebody else's files are closed again"); Shut(Sid, last, say, far); } Kept.Text("home", yours);
         var y = new Yours(Sid, yours) { Say = say, Far = far, Stop = stop, Unfinished = Kept.Text("unfinished"), Begin = p => Kept.Text("unfinished", p) }; var closed = Doors.Programs().Concat(vpn).ToList(); var was = Kept.List("shut"); Kept.List("shut", was.Concat(closed)); var now = y.Open(Options.Keys, closed, was); Kept.List("shut", stop() ? was.Concat(now) : now); if (stop()) return;
         var given = Kept.List("folders"); foreach (string f in Known(userSid, yours).Concat(given).Where(f => !Inside(f, yours) && Directory.Exists(f))) if (Opening.Has(f, Sid, false) != Opening.Use) { Kept.List("given", Kept.List("given").Concat(new[] { f })); Opening.Allow(f, Sid, Opening.Use, (n, bad) => far(n), stop, given.Contains(f) ? new SecurityIdentifier(userSid) : null); }
+        // and folders on your drives that their permissions keep for you alone: Claude's account gets its line there as well, as if you had given them
+        var you = new SecurityIdentifier(userSid); foreach (string drive in Drives(true)) foreach (string f in Opening.Lonely(drive, you, Sid, p => Shared.Wrong(p, yours) != null)) { if (stop()) return; say("a folder that is yours alone is opened to Claude, on " + drive); Kept.List("given", Kept.List("given").Concat(new[] { f })); Opening.Allow(f, Sid, Opening.Use, (n, bad) => far(n), stop, you); }
         Kept.List("copied", Copies.Copy(entered, yours, Home, Options.Keys, Kept.List("copied"))); Yours_(userSid, yours);
+    }
+    /// The drives of this PC that Claude can use: those with a letter, built in or plugged in. `rights`: only those that have permissions for each folder
+    public static List<string> Drives(bool rights) {
+        var all = new List<string>(); foreach (var d in DriveInfo.GetDrives()) try { if ((d.DriveType == DriveType.Fixed || d.DriveType == DriveType.Removable) && d.IsReady && (!rights || d.DriveFormat == "NTFS" || d.DriveFormat == "ReFS")) all.Add(d.Name.TrimEnd('\\')); } catch (IOException) { } catch (UnauthorizedAccessException) { } return all;
     }
     static bool Inside(string f, string d) { return (f.TrimEnd('\\') + "\\").StartsWith(d.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase); }
     static readonly string[] Places = { "Desktop", "Personal", "{374DE290-123F-4565-9164-39C4925E467B}", "My Pictures", "My Music", "My Video" }; const string Shell = @"\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders";

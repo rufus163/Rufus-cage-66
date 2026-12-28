@@ -69,7 +69,7 @@ class GuardWindow : Window {
 
     void Paint() {
         // where you are: with Claude open at the last page, and never there while something is red
-        if (now != null && trouble == null) { var n = now; if (step < 0) { int at; step = demo != null && int.TryParse(Program.Option("--page") ?? "", out at) ? at - 1 : n.Running ? 2 : demo != null ? 1 : 0; } if (step == 2 && !n.Running && !n.Busy && !(n.Checked && n.Good)) step = 1; }
+        if (now != null && trouble == null) { var n = now; if (step < 0) { int at; step = demo != null && int.TryParse(Program.Option("--page") ?? "", out at) ? at - 1 : n.Running ? 2 : demo != null ? 1 : 0; } if (step == 2 && !n.Running && !n.Busy && !(n.Checked && n.Good)) step = 1; if (n.Running && n.Pause != "" && demo == null) step = 2; }
         string key = (trouble ?? "") + (now == null ? "" : Talk.Json.Serialize(now)) + string.Join("|", opened) + step + more; if (key == shown) return; shown = key; var focus = FocusManager.GetFocusedElement(this) as FrameworkElement; string had = focus == null ? "" : AutomationProperties.GetName(focus);
         top.Children.Clear(); list.Children.Clear(); foot.Children.Clear(); steps.Children.Clear(); if (trouble != null) { Head("Real", "\uEA39", "Claude Guard does not work", trouble); return; } if (now == null) return; var s = now;
         for (int i = 0; i < 3; i++) { if (i > 0) steps.Children.Add(Space(Look.Icon("\uE76C", 9, "Grey"), 0, 0)); var t = Look.Text((i + 1) + "  " + Names[i], 13.5, i == step ? "Text" : "Dim", i == step); t.Margin = new Thickness(i == 0 ? 0 : 12, 0, 12, 0); AutomationProperties.SetName(t, "Step " + (i + 1) + " of 3: " + Names[i] + (i == step ? ", this page" : "")); steps.Children.Add(t); }

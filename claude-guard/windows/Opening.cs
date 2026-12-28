@@ -63,6 +63,28 @@ static class Opening {
     public static int Has(string path, SecurityIdentifier sid, bool refuse) {
         using (var h = Win.CreateFile(Long(path), 0x20000, 7, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero)) { var was = h.IsInvalid ? null : Win.Security(h); var acl = was == null ? null : new RawSecurityDescriptor(was, 0).DiscretionaryAcl; return acl == null ? 0 : acl.OfType<CommonAce>().Where(a => a.SecurityIdentifier == sid && a.AceQualifier == (refuse ? AceQualifier.AccessDenied : AceQualifier.AccessAllowed)).Select(a => a.AccessMask).FirstOrDefault(); }
     }
+    // ---------- folders on your drives whose permissions name you alone ----------
+    static readonly string[] Common = { "S-1-1-0", "S-1-5-11", "S-1-5-32-545" };
+    /// What these accounts may do there, by the lines that allow it. -1: a line refuses one of them something
+    static int May(RawAcl acl, HashSet<string> who) {
+        int all = 0; foreach (var a in acl.OfType<CommonAce>()) { if ((a.AceFlags & AceFlags.InheritOnly) != 0 || !who.Contains(a.SecurityIdentifier.Value)) continue; if (a.AceQualifier == AceQualifier.AccessDenied) return -1; int m = a.AccessMask; if (a.AceQualifier != AceQualifier.AccessAllowed) continue;
+            if ((m & 0x10000000) != 0) m |= All; if ((m & int.MinValue) != 0) m |= 0x120089; if ((m & 0x40000000) != 0) m |= 0x120116; if ((m & 0x20000000) != 0) m |= 0x1200A0; all |= m & All; } return all;
+    }
+    /// Whether `you` can read and change there, as somebody who sits at this PC, and Claude's account cannot
+    public static bool Lonely(byte[] permissions, SecurityIdentifier you, SecurityIdentifier claude) {
+        var acl = new RawSecurityDescriptor(permissions, 0).DiscretionaryAcl; if (acl == null) return false; int yours = May(acl, new HashSet<string>(Common) { you.Value, "S-1-5-4" }), its = May(acl, new HashSet<string>(Common) { claude.Value });
+        return yours != -1 && its != -1 && (yours & Mine) == Mine && (its & Mine) != Mine;
+    }
+    /// Such folders in the first levels of a drive, each without what is below it. `skip`: folders that are left alone, with all that is in them
+    public static List<string> Lonely(string drive, SecurityIdentifier you, SecurityIdentifier claude, Func<string, bool> skip, int deep = 3, int seconds = 6) {
+        var found = new List<string>(); var clock = System.Diagnostics.Stopwatch.StartNew(); var level = new List<string> { drive.TrimEnd('\\') };
+        for (int d = 1; d <= deep && level.Count > 0; d++) { var next = new List<string>(); foreach (string folder in level) { if (clock.ElapsedMilliseconds > seconds * 1000) return found;
+                foreach (var f in In(folder)) { if ((f.attributes & 0x10) == 0 || (f.attributes & 0x400) != 0 || (f.attributes & 6) == 6) continue; string p = folder + "\\" + f.name; if (skip(p)) continue;
+                    using (var h = Win.CreateFile(Long(p), 0x20000, 7, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero)) { var was = h.IsInvalid ? null : Win.Security(h); if (was == null) continue; if (Lonely(was, you, claude)) found.Add(p); else next.Add(p); } } }
+            level = next; }
+        return found;
+    }
+
     /// Paths may be longer than old Windows programs can
     static string Long(string p) { return p.StartsWith(@"\\") ? p : @"\\?\" + p; }
     static readonly IntPtr None = (IntPtr)(-1);
