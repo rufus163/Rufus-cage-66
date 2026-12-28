@@ -13,8 +13,8 @@ using System.Windows.Forms;
 
 /// The window that is aimed at: runs as you, and writes down what reaches it
 class Aim : Form {
-    public const string Title = "Claude Guard: a window of yours", Secret = "a secret of yours"; public static readonly Color Colour = Color.FromArgb(255, 1, 254); readonly string file; readonly TextBox box = new TextBox { Top = 60, Left = 20, Width = 300, Text = Secret };
-    public Aim(string file) { this.file = file; Text = Title; BackColor = Colour; FormBorderStyle = FormBorderStyle.FixedToolWindow; StartPosition = FormStartPosition.Manual; Location = new Point(40, 40); Size = new Size(360, 160); TopMost = true; KeyPreview = true; Controls.Add(box); }
+    public const string Title = "Claude Guard: a window of yours", Secret = "a secret of yours"; public static readonly Color Colour = Color.FromArgb(255, 1, 254); readonly string file; readonly TextBox box = new TextBox { Top = 60, Left = 20, Width = 300, Text = Secret }; readonly Button go = new Button { Top = 90, Left = 20, Text = "Go" };
+    public Aim(string file) { this.file = file; Text = Title; BackColor = Colour; FormBorderStyle = FormBorderStyle.FixedToolWindow; StartPosition = FormStartPosition.Manual; Location = new Point(40, 40); Size = new Size(360, 160); TopMost = true; KeyPreview = true; Controls.Add(box); Controls.Add(go); go.Click += (o, e) => Say("click"); }
     void Say(string s) { File.AppendAllText(file, s + "\r\n"); }
     protected override void OnKeyDown(KeyEventArgs e) { if (e.KeyCode == Keys.F24) Say("key"); base.OnKeyDown(e); }
     protected override void OnShown(EventArgs e) { base.OnShown(e); box.TextChanged += (o, x) => Say("text"); Activate(); var t = new System.Windows.Forms.Timer { Interval = 300 }; t.Tick += (o, x) => { SetForegroundWindow(Handle); }; t.Start(); Say("ready"); }
@@ -24,7 +24,7 @@ class Aim : Form {
 
 static class Reach {
     static IntPtr Window() { IntPtr w = FindWindow(null, Aim.Title); if (w == IntPtr.Zero) throw new Exception("your window was not found"); return w; }
-    static int Said(string file, string what) { try { using (var r = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))) return r.ReadToEnd().Split('\n').Count(l => l.Trim() == what); } catch (Exception) { return -1; } }
+    public static int Said(string file, string what) { try { using (var r = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))) return r.ReadToEnd().Split('\n').Count(l => l.Trim() == what); } catch (Exception) { return -1; } }
     /// `file`: what the window wrote down, readable for everyone in the test
     public static IEnumerable<Way> All(string file) {
         Func<string, Func<string>, Way> w = (n, f) => new Way { Name = n, Do = f };

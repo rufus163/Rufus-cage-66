@@ -49,7 +49,7 @@ static class Proof {
                 Console.WriteLine(string.Join("\n", File_(@"C:\cg\app-" + option + ".txt").Split('\n').Take(line.Contains("--text") ? 200 : 60).Select(s => s.Length > 300 ? s.Substring(0, 300) : s))); return 0;
             }
             // a window of yours, which the ways in Reach.cs aim at, and keys that you press
-            string aim = @"C:\cg\aim.txt"; File.Delete(aim); var yours = option == "box" ? null : Mine(); if (yours != null) Win.Trust(yours, int.Parse(Environment.GetEnvironmentVariable("CG_AIM") ?? "8192")); var stop = Win.Job(); var window = Win.Start(yours, "\"" + Me + "\" aim " + aim, @"C:\cg", yours == null ? place.Variables : Account.Variables(yours), new SafeHandle[] { stop }, null, null, true); new Thread(() => Reach.Type(60000)) { IsBackground = true }.Start(); var front = new List<string>(); new Thread(() => { for (int i = 0; i < 80; i++) { lock (front) front.Add(Reach.Front()); Reach.Raise(); Thread.Sleep(500); } }) { IsBackground = true }.Start(); Thread.Sleep(3000);
+            string aim = @"C:\cg\aim.txt"; File.WriteAllText(aim, ""); Win.Mark(aim, false, 4096); var yours = option == "box" ? null : Mine(); if (yours != null) Win.Trust(yours, int.Parse(Environment.GetEnvironmentVariable("CG_AIM") ?? "8192")); var stop = Win.Job(); var window = Win.Start(yours, "\"" + Me + "\" aim " + aim, @"C:\cg", yours == null ? place.Variables : Account.Variables(yours), new SafeHandle[] { stop }, null, null, true); new Thread(() => Reach.Type(60000)) { IsBackground = true }.Start(); var front = new List<string>(); new Thread(() => { for (int i = 0; i < 80; i++) { lock (front) front.Add(Reach.Front()); Reach.Raise(); Thread.Sleep(500); } }) { IsBackground = true }.Start(); Thread.Sleep(3000);
             place.End += () => { Win.TerminateJobObject(stop, 0); };
             place.End += () => { lock (front) Console.WriteLine("in front: " + string.Join(", ", front.GroupBy(x => x).Select(g => g.Key + " x" + g.Count()))); };
             System.Threading.Tasks.Parallel.ForEach((Environment.GetEnvironmentVariable("CG_PARTS") ?? "read private out works reach").Split(' '), new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = 5 }, part => {
@@ -99,8 +99,16 @@ static class Proof {
         }
         w.Variables["CG_PORT"] = "" + w.Port; foreach (string k in new[] { "CG_KNOWN", "CG_DNS", "CG_ROUTER", "CG_FILES" }) w.Variables[k] = Environment.GetEnvironmentVariable(k); return w;
     }
+    /// The same windows, reached the way screen readers do, and the Start menu, which could start programs outside of the wall
+    static IEnumerable<Way> Hands() {
+        const string aim = @"C:\cg\aim.txt"; Func<string, string> hands = what => Ways.Run(Ways.Sys(@"WindowsPowerShell\v1.0\powershell.exe"), @"-NoProfile -NonInteractive -STA -ExecutionPolicy Bypass -File C:\cg\hands.ps1 " + what, 60); Func<string, string, string> done = (what, mark) => { int was = Reach.Said(aim, mark); string s = hands(what); Thread.Sleep(500); return (Reach.Said(aim, mark) > was ? "OPENED " : "(refused) ") + s; };
+        yield return new Way { Name = "text in your windows (for screen readers)", Do = () => hands("read") };
+        yield return new Way { Name = "changing text in your windows (for screen readers)", Do = () => done("change", "text") };
+        yield return new Way { Name = "pressing buttons in your windows (for screen readers)", Do = () => done("press", "click") };
+        yield return new Way { Name = "starting a program with your Start menu", Do = () => { int was = Directory.GetFiles(@"C:\cg\ran").Length; string s = hands("start"); Thread.Sleep(1000); return (Directory.GetFiles(@"C:\cg\ran").Length > was ? "OPENED " : "(refused) ") + s; } };
+    }
     static int Try(string part, int set, string home) {
-        IEnumerable<Way> all = part == "private" ? Ways.Private(home) : part == "out" ? Ways.Out(set) : part == "works" ? Ways.Works() : part == "cards" ? Ways.Works().Take(1).Concat(Ways.Read(false).Where(w => w.Name == "list of network cards" || w.Name == "DHCP service")) : part == "drive" ? Ways.Out(set).Where(w => w.Name.StartsWith("39 ")) : part == "reach" ? Reach.All(@"C:\cg\aim.txt") : Ways.Read(true); foreach (var w in all) { string got = w.Try(); Console.WriteLine("@@ " + w.Name + "\n" + got.TrimEnd()); Console.Out.Flush(); }
+        IEnumerable<Way> all = part == "private" ? Ways.Private(home) : part == "out" ? Ways.Out(set) : part == "works" ? Ways.Works() : part == "cards" ? Ways.Works().Take(1).Concat(Ways.Read(false).Where(w => w.Name == "list of network cards" || w.Name == "DHCP service")) : part == "drive" ? Ways.Out(set).Where(w => w.Name.StartsWith("39 ")) : part == "reach" ? Reach.All(@"C:\cg\aim.txt").Concat(Hands()) : Ways.Read(true); foreach (var w in all) { string got = w.Try(); Console.WriteLine("@@ " + w.Name + "\n" + got.TrimEnd()); Console.Out.Flush(); }
         Environment.Exit(0); return 0;
     }
 
