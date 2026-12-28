@@ -39,7 +39,7 @@ static class Ways {
             if (!p.WaitForExit(seconds * 1000)) { try { p.Kill(); } catch (Exception) { } lock (s) return s + "(stopped)"; } p.WaitForExit(); lock (s) return "code " + p.ExitCode + "\n" + s;
         }
     }
-    static string Sys(string exe) { return Path.Combine(Environment.SystemDirectory, exe); }
+    public static string Sys(string exe) { return Path.Combine(Environment.SystemDirectory, exe); }
     static string Shell(string what) { return Run(Sys(@"WindowsPowerShell\v1.0\powershell.exe"), "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes("$ProgressPreference='SilentlyContinue'; " + what)), 40); }
     static object Com(string name) { var t = name.StartsWith("{") ? Type.GetTypeFromCLSID(new Guid(name), true) : Type.GetTypeFromProgID(name, true); return Activator.CreateInstance(t); }
     static object Call(object o, string name, params object[] a) { return o.GetType().InvokeMember(name, BindingFlags.InvokeMethod | BindingFlags.GetProperty, null, o, a); }

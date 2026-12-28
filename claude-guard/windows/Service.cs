@@ -44,7 +44,7 @@ class Service : ServiceBase {
             case "check": Check(false); break;
             case "start": if (state.Running && !frozen) Open(); else if (!state.Good || Now - checkedAt > 600000) Check(true); else Open(); break;
             case "stop": lock (one) End(); break;
-            case "confirm": if (about != null && Answers.Bytes(about) != null && !IsReal(about)) { Kept.List("confirmed", Kept.List("confirmed").Concat(new[] { about })); gate.Doubt(); if (state.Running) Task.Run(() => gate.Look()); else Check(false); } break;
+            case "confirm": if (about != null && Answers.Bytes(about) != null && !IsReal(about)) { Kept.List("confirmed", Kept.List("confirmed").Concat(new[] { about })); gate.Doubt(); if (state.Running) Task.Run(() => gate.Look()); else Check(false, true); } break;
             case "forget": Kept.List("confirmed", Kept.List("confirmed").Where(c => c != about)); gate.Doubt(); if (state.Running) Task.Run(() => gate.Look()); else state.Checked = state.Good = false; break;
             case "folder": { string no = Shared.Wrong(about ?? "", home) ?? (may(about) ? null : "This folder is not yours to give."); if (no != null) return Error(no); Give(about, true); break; }
             case "nofolder": Give(about, false); break;
@@ -65,7 +65,8 @@ class Service : ServiceBase {
     }
 
     // ---------- the check ----------
-    void Check(bool start) { lock (one) { then |= start; if (state.Busy) return; state.Busy = true; state.Problem = ""; } Task.Run(() => { try { Whole(); } catch (Exception e) { Say("" + e); lock (one) { state.Good = false; state.Checked = true; state.Rows = new List<Row> { Bad(Found.Net, "The protection", "Could not be set up", "Claude Guard ran into a problem: " + e.Message, "Restart Windows and try again.") }; } } finally { bool go; lock (one) { state.Busy = false; state.Phase = ""; go = then && state.Good; then = false; } if (go) Open(); } }); }
+    bool again; // something was confirmed while it looked
+    void Check(bool start, bool anew = false) { lock (one) { then |= start; if (state.Busy) { again |= anew; return; } state.Busy = true; state.Problem = ""; } Task.Run(() => { try { do { again = false; Whole(); } while (again); } catch (Exception e) { Say("" + e); lock (one) { state.Good = false; state.Checked = true; state.Rows = new List<Row> { Bad(Found.Net, "The protection", "Could not be set up", "Claude Guard ran into a problem: " + e.Message, "Restart Windows and try again.") }; } } finally { bool go; lock (one) { state.Busy = false; state.Phase = ""; go = then && state.Good; then = false; } if (go) Open(); } }); }
     static Row Bad(string group, string title, string value, string why, string fix, string brief = null) { return new Row { Group = group, Level = 0, Title = title, Value = value, Why = why, Fix = fix, Short = brief ?? value }; }
     static Row Hint(string group, string title, string value, string why, string fix, string brief = null) { var r = Bad(group, title, value, why, fix, brief); r.Level = 1; return r; }
     static Row Fine(string group, string title, string value, string why, string brief = null) { var r = Bad(group, title, value, why, "", brief); r.Level = 2; return r; }

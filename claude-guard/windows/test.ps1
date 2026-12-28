@@ -23,7 +23,7 @@ New-Item -ItemType File -Force 'C:\My letters\secret.txt' -Value 'made up' | Out
 $log = 'C:\proxy.log'; function Vpn($on) { if ($on) { $script:vpn = Start-Process python -ArgumentList "`"$here\proof\proxy.py`" 7890 $log" -WindowStyle Hidden -PassThru; Start-Sleep 2 } else { Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object CommandLine -match 'proxy\.py' | ForEach-Object { Stop-Process $_.ProcessId -Force } } }
 $app = 'C:\Program Files\Claude Guard\Claude Guard.exe'
 function Tell($do, $what) { $a = @("--do=$do"); if ($what) { $a += "--what=$what" }; $n = [IO.Path]::GetTempFileName(); Start-Process $app -ArgumentList ($a | ForEach-Object { "`"$_`"" }) -Wait -RedirectStandardOutput $n; $t = [IO.File]::ReadAllText($n); Remove-Item $n; try { $t | ConvertFrom-Json } catch { "answered: $t" } }
-function Settle($seconds = 150) { $t = [Diagnostics.Stopwatch]::StartNew(); do { Start-Sleep -Milliseconds 700; $s = Tell state } while (($s.Busy -or -not $s.Checked) -and $t.Elapsed.TotalSeconds -lt $seconds); Add-Member -InputObject $s Took ([int]$t.Elapsed.TotalSeconds); $s }
+function Settle($seconds = 280) { $t = [Diagnostics.Stopwatch]::StartNew(); do { Start-Sleep -Milliseconds 700; $s = Tell state } while (($s.Busy -or -not $s.Checked) -and $t.Elapsed.TotalSeconds -lt $seconds); Add-Member -InputObject $s Took ([int]$t.Elapsed.TotalSeconds); $s }
 function Until($seconds, $what) { $t = [Diagnostics.Stopwatch]::StartNew(); do { Start-Sleep -Milliseconds 400; $s = Tell state; if (& $what $s) { return [int]$t.Elapsed.TotalSeconds } } while ($t.Elapsed.TotalSeconds -lt $seconds); -1 }
 function Rows($s) { foreach ($r in $s.Rows | Sort-Object Level) { "        $(('RED   ', 'orange', 'green ')[$r.Level]) $($r.Group): $($r.Title): $($r.Short)" } }
 function Red($s) { ($s.Rows | Where-Object Level -eq 0 | ForEach-Object Title) -join '; ' }
@@ -46,11 +46,11 @@ if ($Part -eq 'use') {
 # from here on Claude Guard cannot find out this PC's address on the internet, so that of the made-up VPN counts as another one
 New-NetFirewallRule -DisplayName test -Direction Outbound -Program $app -Action Block -RemoteAddress '1.0.0.0-126.255.255.255', '128.0.0.0-203.0.112.255', '203.0.114.0-223.255.255.255' | Out-Null; if ($Part -ne 'use') { Vpn $true }
 Restart-Service ClaudeGuard -ErrorAction SilentlyContinue; Tell check | Out-Null; $s = Settle; if ($Part -eq 'use') { Rows $s }; Expect 'red: an address that is not confirmed' ((Red $s) -match 'have not confirmed' -and -not $s.Good)
-foreach ($a in $s.New) { Tell confirm ($a -split ' ')[0] | Out-Null }; $s = Settle 240; '---- after confirming it'; Rows $s; "took $($s.Took) s, Claude $($s.Version)"; Expect 'all green, and Claude is there' ($s.Good -and $s.Version)
+foreach ($a in $s.New) { Tell confirm ($a -split ' ')[0] | Out-Null }; $s = Settle; '---- after confirming it'; Rows $s; "took $($s.Took) s, Claude $($s.Version)"; Expect 'all green, and Claude is there' ($s.Good -and $s.Version)
 if (-not $s.Good) { Log; exit 1 }
-Remove-Item $log; Tell start | Out-Null; $t = Until 40 { param($s) $s.Running }; Expect "Claude starts ($t s)" ($t -ge 0); Start-Sleep 22; $c = Get-Process claude -ErrorAction SilentlyContinue; $w = $c | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1; Expect "its window is there: $($w.MainWindowTitle)" ([bool]$w)
+$old = @(Get-Content $log).Count; function Asked { Get-Content $log | Select-Object -Skip $old }; Tell start | Out-Null; $t = Until 90 { param($s) $s.Running }; Expect "Claude starts ($t s)" ($t -ge 0); Start-Sleep 22; $c = Get-Process claude -ErrorAction SilentlyContinue; $w = $c | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1; Expect "its window is there: $($w.MainWindowTitle)" ([bool]$w)
 $who = Get-CimInstance Win32_Process -Filter "Name='claude.exe'" | ForEach-Object { (Invoke-CimMethod $_ GetOwner).User } | Sort-Object -Unique; Expect "it runs in an account of its own: $who" ("$who" -eq 'ClaudeGuard'); Picture 'claude'
-'asked for, through the VPN:'; Get-Content $log | Group-Object | Sort-Object Count -Descending | Select-Object -First 12 | ForEach-Object { "   $($_.Count) $($_.Name)" }
+'asked for, through the VPN:'; Asked | Group-Object | Sort-Object Count -Descending | Select-Object -First 12 | ForEach-Object { "   $($_.Count) $($_.Name)" }
 
 if ($Part -eq 'use') {
     $g = Start-Process $app -PassThru; Start-Sleep 5; Picture 'window-running'
@@ -65,7 +65,7 @@ if ($Part -eq 'use') {
 if ($Part -eq 'signin') {
     $r = New-Object int[] 4; [W.U]::SetForegroundWindow($w.MainWindowHandle) | Out-Null; [W.U]::GetWindowRect($w.MainWindowHandle, $r) | Out-Null; [W.U]::SetCursorPos([int](($r[0] + $r[2]) / 2), [int]($r[1] + ($r[3] - $r[1]) * 0.875)) | Out-Null; Start-Sleep 1; [W.U]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); [W.U]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero); Start-Sleep 14; Picture 'signin-1'
     Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { "window: $($_.ProcessName): $($_.MainWindowTitle)" }; 'started by it:'; Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Select-Object -First 3 | ForEach-Object { '   ' + $(if ($_.CommandLine) { $_.CommandLine.Substring(0, [Math]::Min(300, $_.CommandLine.Length)) }) + ' as ' + (Invoke-CimMethod $_ GetOwner).User }
-    'asked for since:'; Get-Content $log | Group-Object | Sort-Object Count -Descending | Select-Object -First 25 | ForEach-Object { "   $($_.Count) $($_.Name)" }
+    'asked for since:'; Asked | Group-Object | Sort-Object Count -Descending | Select-Object -First 25 | ForEach-Object { "   $($_.Count) $($_.Name)" }
 }
 '---- remove'; Log; $p = Start-Process $app -ArgumentList '--remove', '--quiet' -Wait -PassThru; Expect "it removes itself ($($p.ExitCode))" ($p.ExitCode -eq 0); $t = 0; while ((Test-Path 'C:\Program Files\Claude Guard') -and $t++ -lt 30) { Start-Sleep 1 }; Expect "its folder is gone after $t s" (-not (Test-Path 'C:\Program Files\Claude Guard')); Expect 'its data is gone' (-not (Test-Path 'C:\ProgramData\Claude Guard') -and -not (Test-Path 'HKLM:\SOFTWARE\Claude Guard') -and -not (Test-Path 'C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Claude Guard.lnk'))
 $after = Touched; $diff = Compare-Object $before $after; Expect 'Windows is as it was before' (-not $diff); $diff | ForEach-Object { "      $($_.SideIndicator) " + $_.InputObject.Substring(0, [Math]::Min(700, $_.InputObject.Length)) }
