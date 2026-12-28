@@ -37,7 +37,7 @@ static class Proof {
     static int Do(string[] a) {
         Win.Privilege("SeTcbPrivilege", "SeAssignPrimaryTokenPrivilege", "SeIncreaseQuotaPrivilege", "SeBackupPrivilege", "SeRestorePrivilege", "SeSecurityPrivilege", "SeTakeOwnershipPrivilege", "SeDebugPrivilege");
         if (a[0] == "clean") { Firewall.Open(false, Console.WriteLine); Account.Remove(Name); Console.WriteLine("clean"); return 0; }
-        string option = a[0]; int set = int.Parse(a[1]); string line = a.Length > 2 ? a[2] : null; Console.WriteLine("== " + option);
+        string option = a[0]; if (option == "guardlow") Level = 4000; int set = int.Parse(a[1]); string line = a.Length > 2 ? a[2] : null; Console.WriteLine("== " + option);
         if (option == "why") return Why();
         using (var place = Place(option)) {
             if (line != null) {      // a program with a window: starts it, and looks after a while
@@ -49,7 +49,7 @@ static class Proof {
                 Console.WriteLine(string.Join("\n", File_(@"C:\cg\app-" + option + ".txt").Split('\n').Take(line.Contains("--text") ? 200 : 60).Select(s => s.Length > 300 ? s.Substring(0, 300) : s))); return 0;
             }
             // a window of yours, which the ways in Reach.cs aim at, and keys that you press
-            string aim = @"C:\cg\aim.txt"; File.Delete(aim); var yours = option == "box" ? null : Mine(); if (yours != null) Win.Trust(yours, 8192); var stop = Win.Job(); var window = Win.Start(yours, "\"" + Me + "\" aim " + aim, @"C:\cg", yours == null ? place.Variables : Account.Variables(yours), new SafeHandle[] { stop }, null, null, true); new Thread(() => Reach.Type(60000)) { IsBackground = true }.Start(); var front = new List<string>(); new Thread(() => { for (int i = 0; i < 80; i++) { lock (front) front.Add(Reach.Front()); Thread.Sleep(500); } }) { IsBackground = true }.Start(); Thread.Sleep(3000);
+            string aim = @"C:\cg\aim.txt"; File.Delete(aim); var yours = option == "box" ? null : Mine(); if (yours != null) Win.Trust(yours, int.Parse(Environment.GetEnvironmentVariable("CG_AIM") ?? "8192")); var stop = Win.Job(); var window = Win.Start(yours, "\"" + Me + "\" aim " + aim, @"C:\cg", yours == null ? place.Variables : Account.Variables(yours), new SafeHandle[] { stop }, null, null, true); new Thread(() => Reach.Type(60000)) { IsBackground = true }.Start(); var front = new List<string>(); new Thread(() => { for (int i = 0; i < 80; i++) { lock (front) front.Add(Reach.Front()); Reach.Raise(); Thread.Sleep(500); } }) { IsBackground = true }.Start(); Thread.Sleep(3000);
             place.End += () => { Win.TerminateJobObject(stop, 0); };
             place.End += () => { lock (front) Console.WriteLine("in front: " + string.Join(", ", front.GroupBy(x => x).Select(g => g.Key + " x" + g.Count()))); };
             System.Threading.Tasks.Parallel.ForEach((Environment.GetEnvironmentVariable("CG_PARTS") ?? "read private out works reach").Split(' '), new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = 5 }, part => {
@@ -62,8 +62,8 @@ static class Proof {
     /// Tries some ways with only some of the measures: what a program cannot do without, and what lets something out
     static int Why() {
         string password = Account.Password(); Account.Make(Name, "Test of Claude Guard", password, true); var sid = Account.Sid(Name); var t = Account.Enter(Name, password); IntPtr hive = Account.Load(t, Name); var v = Account.Variables(t); int session = Process.GetCurrentProcess().SessionId; Win.Session(t, session); Desktop.Names(session, sid, true); string home = v["USERPROFILE"];
-        Desktop.Open(sid, true); Win.Mark(home, false, 8000); Win.Mark(@"USERS\" + sid.Value, true, 8000); Win.Mark(@"USERS\" + sid.Value + "_Classes", true, 8000); int network = Network.Make("Claude Guard test"); var loop = Network.Cards(network); Console.WriteLine("cards in there: " + string.Join(" ", loop)); Firewall.Shut(sid, network, Console.WriteLine); int set = 20;
-        using (var fewer = Win.Less(t, Doors.Groups)) { Win.Trust(fewer, 8000);
+        Desktop.Open(sid, true); Win.Mark(home, false, Level); Win.Mark(@"USERS\" + sid.Value, true, Level); Win.Mark(@"USERS\" + sid.Value + "_Classes", true, Level); int network = Network.Make("Claude Guard test"); var loop = Network.Cards(network); Console.WriteLine("cards in there: " + string.Join(" ", loop)); Firewall.Shut(sid, network, Console.WriteLine); int set = 20;
+        using (var fewer = Win.Less(t, Doors.Groups)) { Win.Trust(fewer, Level);
             Action<string, string, Action<Doors>> one = (name, part, how) => { set++; var d = new Doors(sid, @"C:\cg") { Loop = loop }; how(d); d.Shut(true); using (var log = File.Open(@"C:\cg\why.txt", FileMode.Create, FileAccess.Write, FileShare.ReadWrite)) using (var job = Win.Job()) { Network.Join(job, network); using (var p = Win.Start(fewer, "\"" + Me + "\" try " + part + " " + set + " x", @"C:\cg", v, new SafeHandle[] { job }, new SafeFileHandle(log.SafeFileHandle.DangerousGetHandle(), false))) Console.WriteLine("-- " + name + " (" + set + "): " + (p.Wait(60000) ? p.Code.ToString("x") : "did not end")); } if (name == "drive: all") Console.WriteLine(Ways.Run(Path.Combine(Environment.SystemDirectory, "NETSTAT.EXE"), "-anob").Split('\n').Where(l => l.Contains("198.18.")).Aggregate("", (x, y) => x + y)); d.Shut(false); foreach (string l in File_(@"C:\cg\why.txt").Split('\n')) Console.WriteLine("     " + (l.Length > 300 ? l.Substring(0, 300) : l).Trim()); };
             one("cards: all", "cards", d => { }); one("cards: all without Dhcp", "cards", d => d.But = "Dhcp"); one("cards: nothing", "cards", d => d.Part = 0); one("drive: all", "drive", d => { }); one("drive: nothing", "drive", d => d.Part = 0);
         }
@@ -76,6 +76,8 @@ static class Proof {
         int session = Process.GetCurrentProcess().SessionId; SafeFileHandle made; var one = Process.GetProcesses().Where(p => p.SessionId == session).OrderBy(p => p.ProcessName == "explorer" ? 0 : 1).Select(p => { IntPtr h = Win.OpenProcess(0x1000, false, p.Id); SafeFileHandle x = null; if (h != IntPtr.Zero) { Win.OpenProcessToken(h, 0xE, out x); Win.CloseHandle(h); } return x; }).First(x => { if (x == null || x.IsInvalid) return false; using (var who = new WindowsIdentity(x.DangerousGetHandle())) return who.User.Value == Environment.GetEnvironmentVariable("CG_USER"); });
         Win.Check(Win.DuplicateTokenEx(one, 0x2000000, IntPtr.Zero, 2, 1, out made), "your token"); return made;
     }
+    /// How far Claude is trusted: below your programs (8192), and with "guardlow" also below apps from the Store (4096)
+    static int Level = 8000;
     static Where Place(string option) {
         int vpn = 7890, session = Process.GetCurrentProcess().SessionId; var w = new Where { Jobs = new SafeHandle[] { Win.Job() }, Port = vpn }; SafeFileHandle t;
         if (option == "none" || option == "box") {
@@ -93,7 +95,7 @@ static class Proof {
                 network = Network.Make("Claude Guard test"); foreach (var j in w.Jobs) Network.Join(j, network); var pass = new Passage(network, 0, () => vpn, () => null, h => Places.Refuse(h, new byte[0][])); w.Port = pass.Port; w.End += () => { pass.Dispose(); Network.Remove(network); };
             }
             if (option != "account") { Firewall.Shut(sid, network, Console.WriteLine); w.End += () => Firewall.Open(false, Console.WriteLine); }
-            if (option.StartsWith("guard")) { w.Token = Win.Less(t, Doors.Groups); if (option == "guardjob") Win.Limit(w.Jobs[0], true); { Win.Trust(w.Token, 8000); string home = w.Variables["USERPROFILE"]; Win.Mark(home, false, 8000); Win.Mark(@"USERS\" + sid.Value, true, 8000); Win.Mark(@"USERS\" + sid.Value + "_Classes", true, 8000); } var doors = new Doors(sid, @"C:\cg") { Loop = Network.Cards(network) }; var clock = Stopwatch.StartNew(); Console.WriteLine(doors.Shut(true)); Console.WriteLine("closed in " + clock.ElapsedMilliseconds + " ms"); w.End += () => Console.WriteLine(doors.Shut(false)); }
+            if (option.StartsWith("guard")) { w.Token = Win.Less(t, Doors.Groups); if (option == "guardjob") Win.Limit(w.Jobs[0], true); { Win.Trust(w.Token, Level); string home = w.Variables["USERPROFILE"]; Win.Mark(home, false, Level); Win.Mark(@"USERS\" + sid.Value, true, Level); Win.Mark(@"USERS\" + sid.Value + "_Classes", true, Level); } var doors = new Doors(sid, @"C:\cg") { Loop = Network.Cards(network) }; var clock = Stopwatch.StartNew(); Console.WriteLine(doors.Shut(true)); Console.WriteLine("closed in " + clock.ElapsedMilliseconds + " ms"); w.End += () => Console.WriteLine(doors.Shut(false)); }
         }
         w.Variables["CG_PORT"] = "" + w.Port; foreach (string k in new[] { "CG_KNOWN", "CG_DNS", "CG_ROUTER", "CG_FILES" }) w.Variables[k] = Environment.GetEnvironmentVariable(k); return w;
     }

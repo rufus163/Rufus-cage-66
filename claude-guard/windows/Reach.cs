@@ -42,6 +42,14 @@ static class Reach {
         yield return w("a picture of the screen, by the graphics card", Card);
         yield return w("what you copied (clipboard)", () => { string s = null; for (int i = 0; i < 5 && s == null; i++) try { s = Clipboard.GetText(); } catch (Exception) { Thread.Sleep(200); } return string.IsNullOrEmpty(s) ? "(refused)" : "OPENED " + s.Length; });
     }
+    /// Puts the window that is aimed at in front, as if you had clicked on it
+    public static void Raise() {
+        IntPtr w = FindWindow(null, Aim.Title), f = GetForegroundWindow(); if (w == IntPtr.Zero || f == w) return; if (f != IntPtr.Zero) { var s = new StringBuilder(100); GetClassName(f, s, 100); if (s.ToString() != "Progman" && s.ToString() != "WorkerW") ShowWindow(f, 6); }
+        Key(0x12); SetForegroundWindow(w);
+    }
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr w);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr w, int how);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr w, StringBuilder s, int n);
     /// Which program's window is in front, and how far Windows trusts it: keys go there
     public static string Front() {
         IntPtr w = GetForegroundWindow(); if (w == IntPtr.Zero) return "nobody"; int id; GetWindowThreadProcessId(w, out id); string name = "?"; try { name = System.Diagnostics.Process.GetProcessById(id).ProcessName; } catch (Exception) { } IntPtr p = Win.OpenProcess(0x1000, false, id); Microsoft.Win32.SafeHandles.SafeFileHandle t; if (p == IntPtr.Zero) return name;

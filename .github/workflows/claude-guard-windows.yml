@@ -27,13 +27,22 @@ jobs:
         run: if (Get-Command Set-DisplayResolution -ErrorAction SilentlyContinue) { Set-DisplayResolution -Width 1920 -Height 1080 -Force }; .\claude-guard\windows\proof\proof.ps1 -Option ${{ matrix.option }} -App
   reach:
     if: "contains(github.event.head_commit.message, '[reach]')"
-    strategy: { fail-fast: false, matrix: { on: [ windows-2025, windows-11-arm ], option: [ none, guard ] } }
+    strategy: { fail-fast: false, matrix: { on: [ windows-2025, windows-11-arm ], option: [ none, guard, guardlow ], aim: [ 8192, 4096 ] } }
     runs-on: ${{ matrix.on }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
       - shell: powershell
-        run: $env:CG_PARTS = 'reach works'; .\claude-guard\windows\proof\proof.ps1 -Option ${{ matrix.option }}
+        run: $env:CG_PARTS = 'reach works'; $env:CG_AIM = '${{ matrix.aim }}'; .\claude-guard\windows\proof\proof.ps1 -Option ${{ matrix.option }}
+  low:
+    if: "contains(github.event.head_commit.message, '[reach]')"
+    strategy: { fail-fast: false, matrix: { on: [ windows-2025, windows-11-arm ] } }
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+      - shell: powershell
+        run: if (Get-Command Set-DisplayResolution -ErrorAction SilentlyContinue) { Set-DisplayResolution -Width 1920 -Height 1080 -Force }; .\claude-guard\windows\proof\proof.ps1 -Option guardlow -App
   why:
     if: "contains(github.event.head_commit.message, '[why]')"
     strategy: { fail-fast: false, matrix: { on: [ windows-2025, windows-11-arm ] } }
