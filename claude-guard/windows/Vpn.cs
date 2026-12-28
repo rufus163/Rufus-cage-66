@@ -13,14 +13,10 @@ using System.Threading.Tasks;
 using Microsoft.Win32;
 
 static class Vpn {
-    const string Trace = "/cdn-cgi/trace";
-    /// Where Claude's servers and two others tell the address they see. The last one is in China, where VPN apps often make an exception
-    public static readonly string[] Claude = { "claude.ai", "api.anthropic.com", "claude.com" }; static readonly string[] Others = { "checkip.amazonaws.com", "myip.ipip.net" };
     static readonly int[] Usual = { 7890, 7897, 10809, 10808, 1087, 1089, 6152, 2080, 2081, 8889, 12334, 20170, 33210, 8080, 1080 };
     public static Uri By(int port) { return new Uri("http://127.0.0.1:" + port); }
-    public static Seen See(string site, int port) { try { return Net.SeenBy(site, Claude.Contains(site) ? Trace : "/", By(port)); } catch (Exception) { return null; } }
-    public static List<Seen> SeeAll(IEnumerable<string> sites, int port, int seconds = 12) { var all = sites.Select(s => Net.Within(seconds, () => See(s, port))).ToArray(); return all.Select(t => t.Result).Where(s => s != null).ToList(); }
-    public static List<Seen> SeeOthers(int port) { return SeeAll(Others, port); }
+    /// Which address a website sees through this port, or null
+    public static Seen See(string site, int port, int seconds = 6) { return Net.Within(seconds, () => Net.SeenBy(site, By(port))).Result; }
 
     /// The port of your VPN app that takes requests for websites (HTTP or mixed), or 0. `sid`: whose proxy setting to look at first
     public static int Find(string sid, int saved) {
@@ -29,12 +25,12 @@ static class Vpn {
         foreach (int p in first.Distinct().Where(open.Contains)) if (Works(p)) return p;
         int found = 0; Parallel.ForEach(open.Except(first).Where(p => p < 49152 && p != 135 && p != 139 && p != 445 && p != 3389), new ParallelOptions { MaxDegreeOfParallelism = 24 }, (p, s) => { if (found == 0 && Works(p)) { Interlocked.CompareExchange(ref found, p, 0); s.Stop(); } }); return found;
     }
-    /// Whether a port leads to Claude's website, and the certificate there is right
-    public static bool Works(int port) { if (!Speaks(port)) return false; return See("claude.ai", port) != null || See("api.anthropic.com", port) != null; }
+    /// Whether a port leads to websites, and the certificate there is right. Not asked with Claude's own: the way there may be one with your real address
+    public static bool Works(int port) { return Speaks(port) && Gate.Big.Any(s => See(s, port) != null); }
     static bool Speaks(int port) {
         try {
             using (var s = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp) { SendTimeout = 5000, ReceiveTimeout = 5000 }) {
-                var w = s.BeginConnect(IPAddress.Loopback, port, null, null); if (!w.AsyncWaitHandle.WaitOne(700)) return false; s.EndConnect(w); s.Send(Encoding.ASCII.GetBytes("CONNECT claude.ai:443 HTTP/1.1\r\nHost: claude.ai:443\r\n\r\n")); var b = new byte[64]; int n = s.Receive(b); return Regex.IsMatch(Encoding.ASCII.GetString(b, 0, n), @"^HTTP/1\.\d 200\b");
+                var w = s.BeginConnect(IPAddress.Loopback, port, null, null); if (!w.AsyncWaitHandle.WaitOne(700)) return false; s.EndConnect(w); s.Send(Encoding.ASCII.GetBytes("CONNECT www.cloudflare.com:443 HTTP/1.1\r\nHost: www.cloudflare.com:443\r\n\r\n")); var b = new byte[64]; int n = s.Receive(b); return Regex.IsMatch(Encoding.ASCII.GetString(b, 0, n), @"^HTTP/1\.\d 200\b");
             }
         } catch (SocketException) { return false; }
     }
@@ -51,7 +47,18 @@ static class Vpn {
         int size = 0; GetExtendedTcpTable(IntPtr.Zero, ref size, false, 2, 3, 0); size += 4096; IntPtr p = Marshal.AllocHGlobal(size);
         try { if (GetExtendedTcpTable(p, ref size, false, 2, 3, 0) == 0) for (int i = 0, n = Marshal.ReadInt32(p); i < n; i++) { int at = 4 + i * 24; if ((Marshal.ReadByte(p, at + 8) << 8 | Marshal.ReadByte(p, at + 9)) == port) return Marshal.ReadInt32(p, at + 20); } } finally { Marshal.FreeHGlobal(p); } return 0;
     }
-    /// Other ports of the same program that lead to Claude's website: some VPN apps have one for each way of sorting websites
+    /// Which programs take connections at this port right now, each with the moment it was started, or null if there is none. Two can share one: the one that names this PC's own address gets them
+    public static string Behind(int port) {
+        if (port <= 0) return null; var all = new List<string>();
+        foreach (int family in new[] { 2, 23 }) {
+            int size = 0; GetExtendedTcpTable(IntPtr.Zero, ref size, false, family, 3, 0); size += 4096; IntPtr p = Marshal.AllocHGlobal(size); int one = family == 2 ? 24 : 56, at_ = family == 2 ? 8 : 20, by = family == 2 ? 20 : 52;
+            try { if (GetExtendedTcpTable(p, ref size, false, family, 3, 0) == 0) for (int i = 0, n = Marshal.ReadInt32(p); i < n; i++) { int at = 4 + i * one; if ((Marshal.ReadByte(p, at + at_) << 8 | Marshal.ReadByte(p, at + at_ + 1)) == port) { int id = Marshal.ReadInt32(p, at + by); all.Add(family + " " + (family == 2 ? "" + Marshal.ReadInt32(p, at + 4) : "") + " " + id + " " + Began(id)); } } } finally { Marshal.FreeHGlobal(p); }
+        }
+        return all.Any(x => x.StartsWith("2 ")) ? port + ": " + string.Join(", ", all.OrderBy(x => x, StringComparer.Ordinal)) : null;
+    }
+    static long Began(int id) { IntPtr h = Win.OpenProcess(0x1000, false, id); if (h == IntPtr.Zero) return 0; try { long made, x, y, z; return GetProcessTimes(h, out made, out x, out y, out z) ? made : 0; } finally { Win.CloseHandle(h); } }
+    [DllImport("kernel32.dll")] static extern bool GetProcessTimes(IntPtr p, out long made, out long ended, out long kernel, out long user);
+    /// Other ports of the same program that lead to websites: some VPN apps have one for each way of sorting websites
     public static List<int> Siblings(int port) { int by = Owner(port); return by == 0 ? new List<int>() : Listening().Where(p => p != port && Owner(p) == by).OrderBy(p => Math.Abs(p - port)).Take(12).Where(Works).ToList(); }
 
     // ---------- the VPN app itself ----------
@@ -68,6 +75,8 @@ static class Vpn {
         foreach (string p in new[] { home, home + @"\Desktop", home + @"\Downloads", home + @"\Documents", home + @"\AppData", home + @"\AppData\Local", home + @"\AppData\Roaming", Path.GetPathRoot(exe), Path.GetPathRoot(exe) + "Program Files" }) if (string.Equals(d.TrimEnd('\\'), p.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) return null;
         return d.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.Windows) + "\\", StringComparison.OrdinalIgnoreCase) || d.StartsWith(Program.Folder, StringComparison.OrdinalIgnoreCase) ? null : d;
     }
+    /// The folder of the program behind a port, or null
+    public static string Home(int port, string home) { string exe = PathOf(Owner(port)); return exe == null ? null : Root(exe, home, File.Exists); }
     /// Where your VPN app is, and where it keeps its servers, passwords and logs, some with your real address in them
     public static List<string> Folders(int port, string home) {
         var all = new List<string>(); var exes = new List<string> { port == 0 ? null : PathOf(Owner(port)) }; foreach (string a in Apps) foreach (var p in System.Diagnostics.Process.GetProcessesByName(a)) exes.Add(PathOf(p.Id)); foreach (string e in exes) { string r = e == null ? null : Root(e, home, File.Exists); if (r != null) all.Add(r); }
@@ -89,6 +98,39 @@ static class Vpn {
     }
     /// The first halves of your IPv6 addresses: your devices at home share them
     public static List<byte[]> Homes(List<Card> cards) { return cards.Where(c => c.Own).SelectMany(c => c.Addresses).Where(a => Answers.IsSix(a.Text) && Answers.IsOwn(a.Text)).Select(a => IPAddress.Parse(a.Text.Split('%')[0]).GetAddressBytes().Take(8).ToArray()).ToList(); }
+}
+
+/// Websites that your VPN app sends around the VPN by a rule of its own, as far as its settings say so in a way that can be read here: those that v2rayN writes for xray and sing-box.
+/// Asking a few websites cannot find a rule for just one other
+static class Exceptions {
+    /// Each as "full:", "domain:" (with all that ends in it), "word:", "like:" or "list:". `json`: such settings. Nothing in them that can be read: none
+    public static List<string> Read(string json) {
+        var found = new List<string>(); try {
+            var all = Talk.Json.DeserializeObject(json) as Dictionary<string, object>; Func<object, string, object> of = (o, k) => { var d = o as Dictionary<string, object>; object v; return d != null && d.TryGetValue(k, out v) ? v : null; };
+            Func<object, List<string>> words = o => o is string ? new List<string> { (string)o } : o is object[] ? ((object[])o).OfType<string>().ToList() : new List<string>(); var direct = new HashSet<string>((of(all, "outbounds") as object[] ?? new object[0]).Where(o => "" + of(o, "protocol") == "freedom" || "" + of(o, "type") == "direct").Select(o => "" + of(o, "tag")));
+            foreach (var r in (of(of(all, "routing"), "rules") as object[] ?? new object[0]).Concat(of(of(all, "route"), "rules") as object[] ?? new object[0])) {
+                if (!direct.Contains("" + (of(r, "outboundTag") ?? of(r, "outbound"))) || of(r, "inboundTag") != null || of(r, "inbound") != null) continue; bool sing = of(r, "outbound") != null;
+                foreach (string d in words(of(r, "domain")).Concat(sing ? new string[0] : words(of(r, "domains")).ToArray())) { int i = d.IndexOf(':'); string kind = i < 0 ? "" : d.Substring(0, i), rest = d.Substring(i + 1); found.Add(sing ? "full:" + d : kind == "" || kind == "keyword" ? "word:" + rest : kind == "domain" || kind == "full" ? d : kind == "regexp" ? "like:" + rest : "list:" + d); }
+                foreach (string d in words(of(r, "domain_suffix"))) found.Add("domain:" + d.TrimStart('.')); foreach (string d in words(of(r, "domain_keyword"))) found.Add("word:" + d); foreach (string d in words(of(r, "domain_regex"))) found.Add("like:" + d);
+                foreach (string d in words(of(r, "geosite")).Concat(words(of(r, "geoip"))).Concat(words(of(r, "rule_set"))).Concat(words(of(r, "ip")).Where(x => x.StartsWith("geoip:")))) found.Add("list:" + d);
+            }
+        } catch (ArgumentException) { } catch (InvalidOperationException) { }
+        // what is at home is refused to Claude anyway
+        return found.Where(f => !(f.StartsWith("list:") && f.Contains("private"))).Distinct().ToList();
+    }
+    public static bool Has(IEnumerable<string> all, string host) {
+        return all.Any(f => { int i = f.IndexOf(':'); string what = f.Substring(i + 1); switch (f.Substring(0, i)) {
+            case "full": return host == what.ToLowerInvariant(); case "domain": return host == what.ToLowerInvariant() || host.EndsWith("." + what.ToLowerInvariant()); case "word": return host.Contains(what.ToLowerInvariant());
+            case "like": try { return Regex.IsMatch(host, what, RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(100)); } catch (ArgumentException) { return false; } catch (RegexMatchTimeoutException) { return true; } default: return false; } });
+    }
+    static string file, stamp = "-"; static List<string> known = new List<string>(); static readonly object one = new object();
+    /// Those of the program at this port now
+    public static List<string> Now(int port, string home) {
+        string behind = Vpn.Behind(port); lock (one) try {
+            if (!stamp.StartsWith(behind + "|")) { string at = Vpn.Home(port, home); file = at == null ? null : Path.Combine(at, @"binConfigs\config.json"); stamp = behind + "|"; known = new List<string>(); }
+            var f = file == null ? null : new FileInfo(file); if (f == null || !f.Exists || f.Length > 8 << 20) return known; string now = behind + "|" + f.LastWriteTimeUtc.Ticks; if (now != stamp) { using (var r = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))) known = Read(r.ReadToEnd()); stamp = now; }
+        } catch (IOException) { } catch (UnauthorizedAccessException) { } return known;
+    }
 }
 
 /// Whether the time zone of this PC is one of a country

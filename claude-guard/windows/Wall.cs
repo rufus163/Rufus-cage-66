@@ -57,8 +57,8 @@ class Wall : IDisposable {
     readonly SafeFileHandle entered, token, hears; readonly IntPtr hive; readonly int network; readonly Passage passage; readonly Doors doors; readonly object one = new object();
     public Passage Passage { get { return passage; } }
 
-    /// `open`: null while websites may be asked for, or why not. `allowed`: the same for one website
-    public Wall(int session, Func<int> vpn, Func<string> open, Func<string, string> allowed) {
+    /// `open`: null while websites may be asked for, or why not. `sure`: the same, found out only now. `allowed`: the same for one website
+    public Wall(int session, Func<int> vpn, Func<string> open, Func<string> sure, Func<string, string> allowed) {
         Session = session; Win.Privilege("SeTcbPrivilege", "SeAssignPrimaryTokenPrivilege", "SeIncreaseQuotaPrivilege", "SeBackupPrivilege", "SeRestorePrivilege", "SeSecurityPrivilege", "SeTakeOwnershipPrivilege", "SeDebugPrivilege");
         string password = Kept.Secret("account"); bool anew = password == null; if (anew) password = Account.Password(); Account.Make(Name, About, password, anew); if (anew) Kept.Secret("account", password);
         try { entered = Account.Enter(Name, password); } catch (System.ComponentModel.Win32Exception) { password = Account.Password(); Account.Make(Name, About, password, true); Kept.Secret("account", password); entered = Account.Enter(Name, password); }
@@ -71,7 +71,7 @@ class Wall : IDisposable {
             hears = Win.Less(entered, Doors.Groups.Where(g => g != Doors.Here).ToArray()); Win.Trust(hears, Trust); Win.Policy(hears, 0);
             if (Kept.Text("marked") != Sid.Value) { Gently(Home); Win.Mark(Home, false, Trust); Win.Mark(@"USERS\" + Sid.Value, true, Trust); Win.Mark(@"USERS\" + Sid.Value + "_Classes", true, Trust); Kept.Text("marked", Sid.Value); }
             There(session, Sid, "on"); Desktop.Names(session, Sid, true);
-            network = Old(); if (network == 0) { network = Network.Make("Claude Guard"); Kept.Text("network", network + "@" + Boot); } passage = new Passage(network, Door, vpn, open, allowed); Firewall.Shut(Sid, network, s => Said.AppendLine(s));
+            network = Old(); if (network == 0) { network = Network.Make("Claude Guard"); Kept.Text("network", network + "@" + Boot); } passage = new Passage(network, Door, vpn, open, sure, allowed); Rules();
             doors = new Doors(Sid) { Loop = Network.Cards(network), Localhost = Options.Localhost }; doors.Was = Kept.Bytes("programs"); Said.Append(doors.Shut(true)); Kept.Text("programs", doors.Was == null ? null : Convert.ToBase64String(doors.Was)); Settings();
         } catch { Dispose(); throw; }
     }
@@ -125,6 +125,9 @@ class Wall : IDisposable {
     public void Steady() { There(Session, Sid, "on"); }
     /// To be called again and again: Windows forgets a part of it when a service starts anew or a network card comes. Returns whether it had to do something
     public bool Again() { if (!doors.Changed) return false; doors.Again(true); return true; }
+    void Rules() { Firewall.Shut(Sid, network, s => Said.AppendLine(s)); }
+    /// Whether the rules in Windows' filter are all still there. If something took them out, they are put back
+    public bool Whole() { if (Firewall.Whole()) return true; Rules(); return false; }
     /// The name "localhost" for every program, or no longer
     public void Localhost(bool on) { doors.Localhost = on; Said.Append(doors.Shut(true)); Settings(); }
 

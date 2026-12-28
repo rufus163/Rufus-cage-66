@@ -31,7 +31,7 @@ If a part could not be looked at, it says so instead of calling it safe. It look
 ## What it does and does not do
 
 - It changes nothing on your PC and keeps nothing. Private files are only looked at to count things, such as lines with a password in them.
-- To find your addresses it asks Claude's servers, Cloudflare, Google, Xiaomi, Akamai, Amazon, myip.ipip.net and your router. What it finds is not sent anywhere.
+- To find your addresses it asks Claude's servers, Cloudflare, Google, Xiaomi, Akamai, Amazon, ipinfo.io, myip.ipip.net and your router. What it finds is not sent anywhere.
 - It shows what an app *can* read. It cannot tell what Claude does read.
 - It runs with the rights that Claude has. Do not start it as administrator, or it sees more than Claude does.
 

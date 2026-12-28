@@ -1,5 +1,7 @@
 // The passage: the one way out of the empty network. It listens in there and hands connections on to your VPN app's port on this PC.
 // It only does so while `open` says that your VPN is on with an address you confirmed, and closes everything the moment it does not.
+// A connection that was just begun is held back until websites were asked once more (`sure`): it chose its way before that and keeps it, so
+// nothing that a program sends, and nothing that is sent to it, ever passes over a way that nobody has looked at.
 // It takes requests for websites and nothing else: not for this PC, your router or other devices at home, which a VPN app might reach
 // directly, and not in the other languages that such a port may understand.
 using System;
@@ -13,11 +15,13 @@ using System.Text.RegularExpressions;
 using System.Threading;
 
 class Passage : IDisposable {
-    readonly TcpListener door; readonly Func<int> to; readonly Func<string> open; readonly Func<string, string> allowed; readonly HashSet<Socket> live = new HashSet<Socket>(); volatile bool over;
+    readonly TcpListener door; readonly Func<int> to; readonly Func<string> open, sure; readonly Func<string, string> allowed; readonly HashSet<Socket> live = new HashSet<Socket>(); volatile bool over;
     public readonly int Port; public long Refused, Passed;
-    /// `to`: your VPN app's port. `open`: null, or why nothing may pass. `allowed`: null, or why not to this website
-    public Passage(int network, int port, Func<int> to, Func<string> open, Func<string, string> allowed) {
-        this.to = to; this.open = open; this.allowed = allowed; door = Network.Inside(network, () => { var l = new TcpListener(IPAddress.Loopback, port); l.Start(200); return l; }); Port = ((IPEndPoint)door.LocalEndpoint).Port; new Thread(Keep) { IsBackground = true }.Start();
+    /// When somebody last asked for a new connection
+    public long Asked { get { return Interlocked.Read(ref asked); } } long asked = long.MinValue / 2; static readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew(); public long Quiet { get { return clock.ElapsedMilliseconds - Asked; } }
+    /// `to`: your VPN app's port. `open`: null, or why nothing may pass. `sure`: the same, found out only now. `allowed`: null, or why not to this website
+    public Passage(int network, int port, Func<int> to, Func<string> open, Func<string> sure, Func<string, string> allowed) {
+        this.to = to; this.open = open; this.sure = sure; this.allowed = allowed; door = Network.Inside(network, () => { var l = new TcpListener(IPAddress.Loopback, port); l.Start(200); return l; }); Port = ((IPEndPoint)door.LocalEndpoint).Port; new Thread(Keep) { IsBackground = true }.Start();
     }
     void Keep() { while (!over) { Socket c; try { c = door.AcceptSocket(); } catch (SocketException) { if (over) return; Thread.Sleep(50); continue; } catch (ObjectDisposedException) { return; } catch (InvalidOperationException) { return; } new Thread(() => One(c), 256 * 1024) { IsBackground = true }.Start(); } }
     /// Ends every connection at once
@@ -28,17 +32,25 @@ class Passage : IDisposable {
     void One(Socket c) {
         using (c) using (var s = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp)) try {
             Hold(c, true); Hold(s, true); c.NoDelay = s.NoDelay = true; c.ReceiveTimeout = 60000; byte[] rest; string head = Head(c, out rest); if (head == null) return;
-            string host; int port; string first, no = Read(head, out host, out port, out first) ?? open() ?? allowed(host); if (no != null) { Interlocked.Increment(ref Refused); Answer(c, no); return; }
-            try { s.Connect(IPAddress.Loopback, to()); } catch (SocketException) { Answer(c, "your VPN app does not answer"); return; }
-            c.ReceiveTimeout = 0; Interlocked.Increment(ref Passed); bool tunnel = first.StartsWith("CONNECT "); s.Send(Encoding.GetEncoding(28591).GetBytes(first + (tunnel ? Kept(head, false) : Kept(head, true)) + "\r\n"));
-            // closed between the question and now?
-            if (open() != null) return; var back = new Thread(() => Pour(s, c, -1), 256 * 1024) { IsBackground = true }; back.Start();
+            Interlocked.Exchange(ref asked, clock.ElapsedMilliseconds); string host; int port; string first, no = Read(head, out host, out port, out first) ?? open() ?? allowed(host); if (no != null) { Interlocked.Increment(ref Refused); Answer(c, no); return; }
+            int by = to(); try { s.Connect(IPAddress.Loopback, by); } catch (SocketException) { Answer(c, "your VPN app does not answer"); return; }
+            bool tunnel = first.StartsWith("CONNECT "); var asks = Encoding.GetEncoding(28591).GetBytes(first + (tunnel ? Kept(head, false) : Kept(head, true)) + "\r\n");
+            // a tunnel: your VPN app chooses its way when it is asked for one, and what is in it follows only after that. Anything else goes out with the question itself
+            if (tunnel) s.Send(asks); else if (Shut(c, by)) return; else s.Send(asks);
+            if (tunnel && !s.Poll(60000000, SelectMode.SelectRead) || tunnel && Shut(c, by)) return; c.ReceiveTimeout = 0; Interlocked.Increment(ref Passed);
+            // the answer to such a question is held back too: a website could tell a program in it which address it saw
+            var back = new Thread(() => { try { if (tunnel || Ready(s) && !Shut(c, by)) Pour(s, c, -1); else c.Close(); } catch (Exception e) { Wrong(e); } }, 256 * 1024) { IsBackground = true }; back.Start();
             // a request that is not a tunnel is one request: what comes after it could be for somewhere else
             if (tunnel) { if (rest.Length > 0) s.Send(rest); Pour(c, s, -1); } else { long left = Length(head); int now = (int)Math.Min(left, rest.Length); if (now > 0) s.Send(rest, now, SocketFlags.None); Pour(c, s, left - now); }
             back.Join();
-        } catch (SocketException) { } catch (ObjectDisposedException) { } finally { Hold(c, false); Hold(s, false); }
+        } catch (SocketException) { } catch (ObjectDisposedException) { } catch (Exception e) { Wrong(e); } finally { Hold(c, false); Hold(s, false); }
     }
-    static void Answer(Socket c, string why) { string text = "Claude Guard: " + why + "\n"; try { c.Send(Encoding.UTF8.GetBytes("HTTP/1.1 503 Not Let Through\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: " + Encoding.UTF8.GetByteCount(text) + "\r\nConnection: close\r\n\r\n" + text)); c.Shutdown(SocketShutdown.Send); } catch (SocketException) { } }
+    /// Whether this connection must not go on. Tells the program why
+    bool Shut(Socket c, int by) { string no = sure() ?? (to() == by ? null : "your VPN app has another port now"); if (no == null) return false; Interlocked.Increment(ref Refused); Answer(c, no); return true; }
+    static bool Ready(Socket s) { try { return s.Poll(-1, SelectMode.SelectRead); } catch (SocketException) { return false; } catch (ObjectDisposedException) { return false; } }
+    /// Something that was not thought of: that connection ends, and the others go on
+    public volatile Action<Exception> Wrong = e => { };
+    static void Answer(Socket c, string why) { string text = "Claude Guard: " + why + "\n"; try { c.Send(Encoding.UTF8.GetBytes("HTTP/1.1 503 Not Let Through\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: " + Encoding.UTF8.GetByteCount(text) + "\r\nConnection: close\r\n\r\n" + text)); c.Shutdown(SocketShutdown.Send); } catch (SocketException) { } catch (ObjectDisposedException) { } }
     static string Head(Socket c, out byte[] rest) {
         var all = new MemoryStream(); var b = new byte[8192]; rest = new byte[0];
         for (;;) {

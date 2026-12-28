@@ -55,7 +55,8 @@ static class Answers {
         return (text ?? "").Split('\n').Select(l => l.Trim()).Where(l => l.StartsWith(name + "=", StringComparison.Ordinal)).Select(l => l.Substring(name.Length + 1)).FirstOrDefault();
     }
     public static string FirstAddress(string text) {
-        var m = Regex.Match(text ?? "", @"(?<![\d.])(\d{1,3}\.){3}\d{1,3}(?![\d.])"); return m.Success && Bytes(m.Value) != null ? m.Value : null;
+        var m = Regex.Match(text ?? "", @"(?<![\d.])(\d{1,3}\.){3}\d{1,3}(?![\d.])"); if (m.Success) return Bytes(m.Value) != null ? m.Value : null;
+        return Regex.Matches(text ?? "", @"(?<![0-9A-Za-z:.])[0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{0,4}){2,7}(?![0-9A-Za-z:.])").Cast<Match>().Select(x => x.Value).FirstOrDefault(x => IsOwn(x));
     }
     /// The body of an answer over HTTP, also one that comes in chunks
     public static string Body(string answer) {

@@ -120,6 +120,9 @@ static class Net {
     static Seen Read(string site, string text) {
         string ip = Answers.Field("ip", text) ?? Answers.FirstAddress(text); return ip == null ? null : new Seen { Site = site, Address = ip, Country = Answers.Field("loc", text) ?? "" };
     }
+    /// Where a website tells which address it sees. Those of Cloudflare's kind, as Claude's, all have the same page for it
+    static string Tells(string site) { return site == "ipinfo.io" ? "/ip" : site == "api.bilibili.com" ? "/x/web-interface/zone" : site == "checkip.amazonaws.com" || site == "api.ipify.org" || site == "myip.ipip.net" ? "/" : "/cdn-cgi/trace"; }
+    public static Seen SeenBy(string site, Uri proxy) { return SeenBy(site, Tells(site), proxy); }
     /// How a website sees this PC
     public static Seen SeenBy(string site, string path, Uri proxy) { return Read(site, Page(site, path, proxy)); }
     /// The addresses this PC has when a connection goes around the VPN. Names are looked up over that card as well, as a VPN may answer with made-up ones

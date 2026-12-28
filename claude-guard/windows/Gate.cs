@@ -1,35 +1,85 @@
-// Whether anything may pass to your VPN app right now. It asks again and again which address Claude's servers see, and shuts at once when
-// your VPN does not answer, when that address is your real one, or when you have not said that it is your VPN's.
+// Whether anything may pass to your VPN app right now. It asks websites which address they see, and shuts at once when your VPN does not
+// answer, when that address is your real one, or when you have not said that it is your VPN's.
+// It does not rely on looking in time: every new connection has to wait for an answer that was asked for after it was begun (Sure). One
+// that has passed cannot change its address any more, so there is no moment between two looks in which something could slip out.
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 
 enum Why { Open, NotLooked, NoVpn, Real, New }
 class Gate {
-    readonly Func<string, Seen> see; readonly Func<string, bool> real, confirmed; readonly Func<long> now; readonly object one = new object(); long last = long.MinValue / 2; int turn;
-    public Why State = Why.NotLooked; public string Address = ""; public Seen Last; public readonly List<Seen> New = new List<Seen>(); public event Action<Why> Changed = delegate { };
-    public const int Fresh = 4000; static readonly string[] First = { "claude.ai", "api.anthropic.com" }, Rest = { "claude.com", "checkip.amazonaws.com", "myip.ipip.net" };
-    /// `see`: which address a website sees through your VPN, or null. `real`: whether an address is your own. `confirmed`: whether you said it is your VPN's
-    public Gate(Func<string, Seen> see, Func<string, bool> real, Func<string, bool> confirmed, Func<long> now) { this.see = see; this.real = real; this.confirmed = confirmed; this.now = now; }
-    /// Null, or why nothing may pass. Never goes by an answer that is older than a few seconds
-    public string Open() { if (now() - last > Fresh) Look(); return Text(State); }
+    /// Big ones that everybody uses, asked first and in turn. Only when they see a VPN's address that you confirmed are Claude's own servers asked, so that
+    /// not even a question of Claude Guard itself shows them your real one. The others from time to time: some VPN apps send some websites around the VPN, most often those in China
+    public static readonly string[] Big = { "www.cloudflare.com", "checkip.amazonaws.com", "api.ipify.org" }, Claude = { "claude.ai", "api.anthropic.com" }, Rest = { "myip.ipip.net", "ipinfo.io", "api.bilibili.com", "claude.com" };
+    static bool Theirs(string site) { return Claude.Contains(site) || site == "claude.com"; }
+    /// What a look came to. Never changed, so that nobody sees half of one
+    class Result { public Why Why = Why.NotLooked; public long Begun = long.MinValue, Ended = long.MinValue; public int Doubts = -1; public string Who; public List<Seen> Said = new List<Seen>(), New = new List<Seen>(); public Seen Last; }
+
+    readonly Func<string, Seen> see; readonly Func<string, bool> real, confirmed; readonly Func<long> now; readonly Func<string> behind; readonly object one = new object(); volatile Result last = new Result(); int doubts, turn, rest; public event Action<Why> Changed = delegate { };
+    public const int Fresh = 4000;
+    public Why State { get { return last.Why; } } public Seen Last { get { return last.Last; } } public List<Seen> New { get { return last.New; } } public List<Seen> Said { get { return last.Said; } }
+    /// How long ago the last look began
+    public long Age { get { long b = last.Begun; return b == long.MinValue ? long.MaxValue : now() - b; } }
+    /// `see`: which address a website sees through your VPN, or null. `real`: whether an address is your own. `confirmed`: whether you said it is your VPN's.
+    /// `behind`: which program is at your VPN app's port right now, or null
+    public Gate(Func<string, Seen> see, Func<string, bool> real, Func<string, bool> confirmed, Func<long> now, Func<string> behind = null) { this.see = see; this.real = real; this.confirmed = confirmed; this.now = now; this.behind = behind ?? (() => "it"); }
+
+    /// Null, or why nothing may pass. Never lets anything pass by an answer that is older than a few seconds, counted from the question
+    public string Open() { var l = last; return Text(Counts(l) && now() - (l.Why == Why.Open ? l.Begun : l.Ended) <= Fresh ? l.Why : Look()); }
+    /// The same, by a question that is asked only now. For a connection that was just begun: whatever way your VPN app chose for it, the answer is newer
+    public string Sure() { return Text(Look()); }
+    /// Whether the last look still says something: nothing changed in the network since, and the same program is at the port
+    public bool Counts() { return Counts(last); }
+    bool Counts(Result l) { return l.Doubts == Volatile.Read(ref doubts) && l.Who != null && l.Who == Behind(); }
+    string Behind() { try { return behind(); } catch (Exception) { return null; } }
     public static string Text(Why w) { return w == Why.Open ? null : w == Why.NoVpn ? "your VPN does not answer, so there is no internet for Claude" : w == Why.Real ? "your VPN app would let Claude out with your real address" : w == Why.New ? "your VPN has an address that you have not confirmed" : "your VPN has not been looked at yet"; }
-    /// Looks now. Several at once wait for the same answer
+
+    /// Looks now. Several at once wait for the same answer, if it was asked for after they came. (A "no" is taken from an earlier question as well.) `all`: every website, whatever was known
     public Why Look(bool all = false) {
-        long asked = now(); Why was; lock (one) {
-            if (!all && last > asked) return State; var seen = new List<Seen>(); foreach (string s in First) { var x = see(s); if (x != null) seen.Add(x); if (x != null && !all) break; }
-            // the others in turn: some VPN apps send some websites around the VPN
-            turn++; if (seen.Count > 0) foreach (string s in all ? Rest : turn % 3 == 0 ? new[] { Rest[turn / 3 % Rest.Length] } : new string[0]) { var x = see(s); if (x != null) seen.Add(x); }
-            was = State; State = Judge(seen); last = now();
+        long came = now(); Why was, w; lock (one) {
+            var l = last; if (!all && (l.Why == Why.Open ? l.Begun : l.Ended) > came && Counts(l)) return l.Why; was = l.Why; Result r = null;
+            // something changed meanwhile: what was heard before that does not count
+            for (int i = 0; i < 4; i++) { int d = Volatile.Read(ref doubts); string who = Behind(); r = Ask(who, d, all || !Counts(l)); if (d == Volatile.Read(ref doubts) && who == Behind()) break; r = new Result { Why = Why.NoVpn }; }
+            r.Ended = now(); last = r; w = r.Why;
         }
-        if (State != was) Changed(State); return State;      // not while others wait
+        if (w != was) Changed(w); return w;      // not while others wait
     }
-    Why Judge(List<Seen> seen) {
-        New.Clear(); if (seen.Count == 0) { Last = null; return Why.NoVpn; } Last = seen[0]; Address = seen[0].Address; if (seen.Any(s => real(s.Address))) return Why.Real;
-        foreach (var s in seen.Where(s => !confirmed(s.Address))) if (!New.Any(x => Same(x.Address, s.Address))) New.Add(s); return New.Count > 0 ? Why.New : Why.Open;
+    /// One look. `anew`: nothing that was heard before counts, and every website is asked
+    Result Ask(string who, int d, bool anew) {
+        var r = new Result { Begun = now(), Doubts = d, Who = who, Why = Why.NoVpn }; if (who == null) return r; int n = turn++; var known = new Dictionary<string, Seen>();
+        if (anew) {
+            Hear(known, Big.Concat(Rest.Where(s => !Theirs(s)))); if (!known.Keys.Any(Big.Contains)) return r;
+            if (known.Values.All(Good)) { Hear(known, Claude.Concat(Rest.Where(Theirs))); if (!known.Keys.Any(Claude.Contains)) return r; } return Judge(r, known);
+        }
+        foreach (var s in last.Said) known[s.Site] = s; var big = Enumerable.Range(0, Big.Length).Select(i => Big[(n + i) % Big.Length]).ToList(); var bad = known.Values.Where(s => !Good(s)).ToList();
+        // those that saw something else than the big ones did, or around the VPN. They are asked each time until they see something good. Should one no longer answer, what it saw still counts
+        var odd = bad.Where(s => !Big.Contains(s.Site) && !bad.Any(x => Big.Contains(x.Site) && Same(x.Address, s.Address))).ToList(); r.Said = odd;
+        if (!Hear(known, big.Take(1)) && !Hear(known, big.Skip(1))) return r; Hear(known, bad.Where(s => Big.Contains(s.Site) && known[s.Site] == s).Select(s => s.Site)); if (!known.Values.Where(s => Big.Contains(s.Site)).All(Good)) return Judge(r, known);
+        foreach (var s in bad.Where(s => !Big.Contains(s.Site) && !odd.Contains(s))) known.Remove(s.Site); foreach (bool theirs in new[] { false, true }) { Hear(known, odd.Select(s => s.Site).Where(s => Theirs(s) == theirs)); if (!known.Values.Where(s => theirs || !Theirs(s.Site)).All(Good)) return Judge(r, known); }
+        // after anything was wrong, it only opens again once every website was asked
+        if (last.Why != Why.Open) return Ask(who, d, true); return Hear(known, new[] { Claude[n % Claude.Length] }) || Hear(known, new[] { Claude[(n + 1) % Claude.Length] }) ? Judge(r, known) : r;
+    }
+    bool Good(Seen s) { return !real(s.Address) && confirmed(s.Address); }
+    /// Asks these at the same time. Whether one of them answered
+    bool Hear(Dictionary<string, Seen> known, IEnumerable<string> sites) {
+        var all = sites.ToList(); if (all.Count == 0) return false; var got = all.Count == 1 ? new[] { Try(all[0]) } : Task.WhenAll(all.Select(s => Task.Factory.StartNew(() => Try(s), TaskCreationOptions.LongRunning))).Result;
+        bool any = false; for (int i = 0; i < all.Count; i++) if (got[i] != null) { known[all[i]] = got[i]; any = true; } return any;
+    }
+    Seen Try(string site) { try { return see(site); } catch (Exception) { return null; } }
+    Result Judge(Result r, Dictionary<string, Seen> known) {
+        r.Said = known.Values.ToList(); r.Last = r.Said.OrderBy(s => Claude.Contains(s.Site) ? 0 : s.Country != "" ? 1 : 2).FirstOrDefault(); r.New = new List<Seen>(); if (r.Said.Any(s => real(s.Address))) { r.Why = Why.Real; return r; }
+        foreach (var s in r.Said.Where(s => !confirmed(s.Address))) if (!r.New.Any(x => Same(x.Address, s.Address))) r.New.Add(s); r.Why = r.New.Count > 0 ? Why.New : Why.Open; return r;
+    }
+    /// Asks one of the others, in turn, without making anybody wait. Right after a look: one of them is Claude's
+    public void Also() {
+        var l = last; if (l.Why != Why.Open || !Counts(l)) return; var x = Try(Rest[(Interlocked.Increment(ref rest) & 0xFFFF) % Rest.Length]); if (x == null) return; bool bad;
+        lock (one) { var o = last; if (!Counts(o) || o.Doubts != l.Doubts || o.Who != l.Who || o.Why != Why.Open) return; var known = o.Said.ToDictionary(s => s.Site); known[x.Site] = x; last = Judge(new Result { Begun = o.Begun, Ended = o.Ended, Doubts = o.Doubts, Who = o.Who }, known); bad = last.Why != Why.Open; }
+        if (bad) Changed(State);
     }
     /// A VPN gives out many IPv6 addresses with the same first half
     public static bool Same(string a, string b) { return a == b || Answers.IsSix(a) && Answers.SameHome(a, b); }
-    /// Something changed in the network, or in what you confirmed: the last answer no longer counts
-    public void Doubt() { last = long.MinValue / 2; }
+    /// Something changed in the network, or in what you confirmed: no answer to an earlier question counts any more, not even one that is still on its way
+    public void Doubt() { Interlocked.Increment(ref doubts); }
 }

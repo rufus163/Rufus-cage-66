@@ -25,7 +25,7 @@ class GuardWindow : Window {
         var page = new DockPanel(); var bar = Look.Paint(Look.Paint(new Border { Child = steps, Padding = new Thickness(28, 12, 28, 12), BorderThickness = new Thickness(0, 0, 0, 1) }, Border.BackgroundProperty, "Page"), Border.BorderBrushProperty, "Line"); DockPanel.SetDock(bar, Dock.Top); page.Children.Add(bar);
         var below = Look.Paint(Look.Paint(new Border { Child = foot, Padding = new Thickness(28, 12, 28, 12), BorderThickness = new Thickness(0, 1, 0, 0) }, Border.BackgroundProperty, "Page"), Border.BorderBrushProperty, "Line"); DockPanel.SetDock(below, Dock.Bottom); page.Children.Add(below);
         var head = new Border { Child = top, Padding = new Thickness(28, 18, 28, 10) }; DockPanel.SetDock(head, Dock.Top); page.Children.Add(head); page.Children.Add(new ScrollViewer { Content = new Border { Child = list, Padding = new Thickness(28, 4, 28, 24) }, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false }); Content = page;
-        Loaded += (s, e) => Begin(); clock.Tick += (s, e) => Ask();
+        Loaded += (s, e) => Begin(); clock.Tick += (s, e) => Ask(); Activated += (s, e) => { if (clock.IsEnabled) Ask(); }; StateChanged += (s, e) => { if (clock.IsEnabled) Ask(); };
     }
 
     async void Begin() {
@@ -49,7 +49,9 @@ class GuardWindow : Window {
     }
 
     // ---------- talking to the service ----------
-    async void Ask() { if (asking) return; asking = true; try { await Send("state", null); } finally { asking = false; } if (!looked && now != null) { looked = true; if (!now.Checked && !now.Busy && !now.Running) Do("check", null); } }
+    /// Often only while something happens and you can see it
+    void Pace() { int ms = WindowState == WindowState.Minimized ? 5000 : now == null || now.Busy || now.Code != "" || !now.Running && IsActive ? 700 : 2000; if (clock.Interval.TotalMilliseconds != ms) clock.Interval = TimeSpan.FromMilliseconds(ms); }
+    async void Ask() { Pace(); if (asking) return; asking = true; try { await Send("state", null); } finally { asking = false; } if (!looked && now != null) { looked = true; if (!now.Checked && !now.Busy && !now.Running) Do("check", null); } }
     async void Do(string what, string about) { string no = await Send(what, about); if (no != null) MessageBox.Show(this, no, "Claude Guard"); }
     async Task<string> Send(string what, string about) {
         if (demo != null) return null; var q = new Dictionary<string, string> { { "do", what } }; if (about != null) q["what"] = about; string s = await Task.Run(() => { string t = Talk.Say(q); if (t == null && Setup.Wake() == null) t = Talk.Say(q); return t; });
@@ -73,7 +75,7 @@ class GuardWindow : Window {
         string key = (trouble ?? "") + (now == null ? "" : Talk.Json.Serialize(now)) + string.Join("|", opened) + step + more; if (key == shown) return; shown = key; var focus = FocusManager.GetFocusedElement(this) as FrameworkElement; string had = focus == null ? "" : AutomationProperties.GetName(focus);
         top.Children.Clear(); list.Children.Clear(); foot.Children.Clear(); steps.Children.Clear(); if (trouble != null) { Head("Real", "\uEA39", "Claude Guard does not work", trouble); return; } if (now == null) return; var s = now;
         for (int i = 0; i < 3; i++) { if (i > 0) steps.Children.Add(Space(Look.Icon("\uE76C", 9, "Grey"), 0, 0)); var t = Look.Text((i + 1) + "  " + Names[i], 13.5, i == step ? "Text" : "Dim", i == step); t.Margin = new Thickness(i == 0 ? 0 : 12, 0, 12, 0); AutomationProperties.SetName(t, "Step " + (i + 1) + " of 3: " + Names[i] + (i == step ? ", this page" : "")); steps.Children.Add(t); }
-        if (s.Problem != "" && !s.Busy && !s.Running) Note(s.Problem); if (s.Warn != "") Note(s.Warn); if (s.Code != "") Note(s.Code);
+        if (s.Problem != "" && !s.Busy && !s.Running) Note(s.Problem); if (s.Warn != "") Note(s.Warn); if (s.Loose) Note("Another Claude is open without protection: the one that you installed yourself. It can read your real addresses, and its connections may go around your VPN.", Look.Button("Close it now", null, () => Do("closeother", null))); if (s.Code != "") Note(s.Code);
         if (step == 0) Choose(s); else if (step == 1) Check(s); else Launch(s);
         if (had != "") foreach (var b in All(this).OfType<ButtonBase>().Where(b => AutomationProperties.GetName(b) == had).Take(1)) b.Focus();
     }
@@ -82,7 +84,7 @@ class GuardWindow : Window {
         top.Children.Add(Space((FrameworkElement)Line(Look.Tile(glyph, colour, 52), "", "", null), 0, 0)); var s = (StackPanel)((Grid)top.Children[top.Children.Count - 1]).Children[1]; s.Children.Clear(); var t = Look.Text(title, 24, "Text", true); AutomationProperties.SetLiveSetting(t, AutomationLiveSetting.Polite); s.Children.Add(t); if (text != "") s.Children.Add(Look.Text(text, 14, "Dim"));
         var row = new WrapPanel { Margin = new Thickness(66, 14, 0, 4) }; foreach (var b in buttons.Where(b => b != null)) { b.Margin = new Thickness(0, 0, 10, 6); row.Children.Add(b); } if (row.Children.Count > 0) top.Children.Add(row);
     }
-    void Note(string text) { var b = Look.Paint(new Border { CornerRadius = new CornerRadius(6), Padding = new Thickness(14, 9, 14, 10), Margin = new Thickness(0, 0, 0, 14), Child = Look.Text(text, 13.5) }, Border.BackgroundProperty, "HintBack"); top.Children.Add(b); }
+    void Note(string text, Button does = null) { FrameworkElement what = Look.Text(text, 13.5); if (does != null) { var s = new StackPanel(); s.Children.Add(what); does.HorizontalAlignment = HorizontalAlignment.Left; s.Children.Add(Space(does, 8, 2)); what = s; } var b = Look.Paint(new Border { CornerRadius = new CornerRadius(6), Padding = new Thickness(14, 9, 14, 10), Margin = new Thickness(0, 0, 0, 14), Child = what }, Border.BackgroundProperty, "HintBack"); top.Children.Add(b); }
     /// The buttons at the bottom: `left` ones, then the ones on the right
     void Foot(Button[] left, params Button[] right) {
         foreach (var b in left.Where(b => b != null)) { b.Margin = new Thickness(0, 0, 10, 0); DockPanel.SetDock(b, Dock.Left); foot.Children.Add(b); }

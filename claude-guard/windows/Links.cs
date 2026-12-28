@@ -17,13 +17,15 @@ static class Links {
     public static string Browser() { return new[] { "msedge.exe", "chrome.exe", "brave.exe", "firefox.exe" }.Select(b => Pc.Words(@"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\" + b, "")).Where(b => b != null).Select(b => b.Trim('"')).FirstOrDefault(File.Exists); }
     /// Until no Claude is left
     public static int Run() {
-        var seen = new HashSet<IntPtr>(); for (int without = 0; without < 60; Thread.Sleep(250)) {
-            var ids = new HashSet<int>(Process.GetProcessesByName("claude").Select(p => p.Id)); without = ids.Count == 0 ? without + 1 : 0; var now = new List<IntPtr>();
-            EnumWindows((w, x) => { int id; GetWindowThreadProcessId(w, out id); var s = new StringBuilder(50); if (ids.Contains(id) && IsWindowVisible(w) && GetClassName(w, s, 50) > 0 && "" + s == "#32770") now.Add(w); return true; }, IntPtr.Zero);
+        // only windows of the kind that messages are, which Windows finds by itself: that costs next to nothing. Whose they are is only asked for new ones
+        var seen = new HashSet<IntPtr>(); var other = new HashSet<IntPtr>(); int round = 0; for (int without = 0; without < 4; Thread.Sleep(300)) {
+            if (round++ % 50 == 0) without = Ours().Count == 0 ? without + 1 : 0; var all = new List<IntPtr>(); for (IntPtr w = IntPtr.Zero; all.Count < 500 && (w = FindWindowEx(IntPtr.Zero, w, "#32770", null)) != IntPtr.Zero; ) all.Add(w);
+            other.IntersectWith(all); var now = all.Where(w => !other.Contains(w) && IsWindowVisible(w)).ToList(); if (now.Any(w => !seen.Contains(w))) { var ids = Ours(); foreach (IntPtr w in now.Where(w => { int id; GetWindowThreadProcessId(w, out id); return !ids.Contains(id); })) other.Add(w); now.RemoveAll(other.Contains); }
             seen.IntersectWith(now); foreach (IntPtr w in now) if (seen.Add(w)) try { One(w); } catch (Exception e) { Console.WriteLine("a message: " + e.Message); }
         }
         return 0;
     }
+    static HashSet<int> Ours() { var all = new HashSet<int>(); foreach (var p in Process.GetProcessesByName("claude")) using (p) all.Add(p.Id); return all; }
     static void One(IntPtr w) {
         string link = null; for (int i = 0; i < 10 && link == null; i++) { Thread.Sleep(100); link = LinkIn.One(AutomationElement.FromHandle(w).FindAll(TreeScope.Descendants, Condition.TrueCondition).Cast<AutomationElement>().Select(e => e.Current.Name)); }
         if (link == null || !Open(link)) return; PostMessage(w, 0x10, IntPtr.Zero, IntPtr.Zero); Console.WriteLine("a link opened");
@@ -33,10 +35,8 @@ static class Links {
         string browser = Browser(); if (browser == null) return false;
         Process.Start(new ProcessStartInfo(browser, (Path.GetFileName(browser).ToLowerInvariant() == "firefox.exe" ? "" : "--no-first-run " + Wall.Flags + " ") + "\"" + link + "\"") { UseShellExecute = false }).Dispose(); return true;
     }
-    delegate bool Each(IntPtr w, IntPtr x);
-    [DllImport("user32.dll")] static extern bool EnumWindows(Each f, IntPtr x);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr above, IntPtr after, string kind, string title);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr w);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr w, StringBuilder s, int n);
     [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr w, out int id);
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr w, int m, IntPtr a, IntPtr b);
 }

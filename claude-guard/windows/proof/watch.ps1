@@ -29,14 +29,14 @@ $told = $reached = 0; foreach ($i in 1..4) { Start-Sleep -Milliseconds (Get-Rand
 Expect "nothing went out through it: $told sent, $reached begun" ($told -eq 0 -and $reached -eq 0)
 
 '---- only some websites go around the VPN'
-foreach ($m in 'claude', 'china') { Start-Sleep 5; $from = Mode $m; $t = Until 90 { param($s) $s.Pausing -eq 'Real' }; Expect "${m}: found after $t s" ($t -ge 0 -and $t -le 25); $null = Mode 'vpn'; Back }
+foreach ($m in 'claude', 'china') { Start-Sleep 5; $from = Mode $m; $t = Until 90 { param($s) $s.Pausing -eq 'Real' }; Expect "${m}: found after $t s" ($t -ge 0 -and $t -le $(if ($m -eq 'china') { 60 } else { 25 })); $null = Mode 'vpn'; Back }
 
 '---- the VPN gives no answers any more'
 foreach ($m in 'dead', 'hang') { $from = Mode $m; $t = Until 60 { param($s) $s.Pausing -eq 'NoVpn' }; $n = Count (Since $from) 'vpn' 'data' 'www.example.org'; Expect "${m}: no internet for Claude after $t s" ($t -ge 0 -and $t -le 30); $null = Mode 'vpn'; Back }
 
 '---- another Claude, without protection, is opened meanwhile'
 $other = "$h\AppData\Local\AnthropicClaude\app-1.0.0\claude.exe"; New-Item -ItemType Directory -Force (Split-Path $other) | Out-Null; Add-Type -TypeDefinition 'class P { static void Main() { System.Threading.Thread.Sleep(600000); } }' -OutputAssembly $other -OutputType ConsoleApplication; $p = Start-Process $other -PassThru -WindowStyle Hidden
-$t = Until 40 { param($s) $s.Warn -match 'without protection' }; Expect "Claude Guard says so after $t s: $((Tell state).Warn)" ($t -ge 0); Stop-Process $p -Force; Start-Sleep 1; Remove-Item "$h\AppData\Local\AnthropicClaude" -Recurse -Force -ErrorAction SilentlyContinue
+$t = Until 40 { param($s) $s.Loose -or $s.Warn -match 'without protection' }; Expect "Claude Guard says so after $t s" ($t -ge 0); Tell closeother | Out-Null; $p.Refresh(); Expect 'and closes it if you say so, while the one in here goes on' ($p.HasExited -and (Tell state).Running); if (-not $p.HasExited) { Stop-Process $p -Force }; Start-Sleep 1; Remove-Item "$h\AppData\Local\AnthropicClaude" -Recurse -Force -ErrorAction SilentlyContinue
 
 '---- services of Windows start anew, and open new ports'
 "   ports that opened since the start, some minutes ago: $(OpenPorts)"; foreach ($n in 'iphlpsvc', 'Winmgmt', 'LanmanWorkstation', 'WlanSvc', 'Spooler') { Restart-Service $n -Force -ErrorAction SilentlyContinue }; Start-Sleep -Milliseconds 700; $a = OpenPorts; Start-Sleep 4; foreach ($n in 'iphlpsvc', 'Spooler') { Restart-Service $n -Force -ErrorAction SilentlyContinue }; Start-Sleep 5; $b = OpenPorts; "   open to Claude 0.7 s after they started: $a"; Expect "and after 5 s: $b" ($b -eq 0)

@@ -31,9 +31,20 @@ class Service : ServiceBase {
     static string Clean(string s) { s = Regex.Replace(s, @"\\Users\\[^\\'"":]+", @"\Users\..."); s = Regex.Replace(s, @"(?<![\d.])\d{1,3}(\.\d{1,3}){3}(?![\d.])", "(address)"); return Regex.Replace(s, @"(?<![0-9A-Fa-f:])[0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{0,4}){3,7}", "(address)"); }
 
     protected override void OnStart(string[] args) {
-        Prepare(); asked = Now; gate = new Gate(s => port == 0 ? null : Vpn.SeeAll(new[] { s }, port, 7).FirstOrDefault(), IsReal, a => Options.Unpaused || Kept.List("confirmed").Any(c => Gate.Same(c, a)), () => Now); gate.Changed += Passes;
-        NetworkChange.NetworkAddressChanged += (s, e) => { gate.Doubt(); Task.Run(() => { Known(); }); }; Talk.Listen(() => Account.Sid(Wall.Name), Answer); new Thread(Watch) { IsBackground = true }.Start(); Say("started, " + Program.Version);
+        Prepare(); asked = Now; gate = new Gate(s => port == 0 ? null : Vpn.See(s, port), IsReal, a => Kept.List("confirmed").Any(c => Gate.Same(c, a)) || Options.Unpaused && Cleared(a), () => Now, () => Vpn.Behind(port)); gate.Changed += Passes;
+        NetworkChange.NetworkAddressChanged += (s, e) => Moved(); Talk.Listen(() => Account.Sid(Wall.Name), Answer); foreach (ThreadStart t in new ThreadStart[] { Watch, Eyes }) new Thread(t) { IsBackground = true }.Start(); Say("started, " + Program.Version);
     }
+    /// The network of this PC is another one, or may be: nothing that was found out before counts
+    void Moved() { gate.Doubt(); lock (cleared) cleared.Clear(); Task.Run(() => Known()); }
+    /// Before this PC sleeps everything is closed, and when it wakes everything is looked at anew: it may be somewhere else by then
+    protected override bool OnPowerEvent(PowerBroadcastStatus how) { Say("power: " + how); if (how == PowerBroadcastStatus.PowerStatusChange || how == PowerBroadcastStatus.BatteryLow) return true; gate.Doubt(); Cut(); Moved(); return true; }
+    /// Ends every connection over the passages at once
+    void Cut() { var w = wall; if (w != null) w.Passage.Cut(); var a = aside; if (a != null) a.Cut(); }
+    /// What this service fetches itself goes the same way as what Claude asks for: over a passage that looks before each connection. This one is only there for so long
+    void Through(Action<int> what) { using (var p = new Passage(1, 0, () => port, gate.Open, gate.Sure, h => null)) { aside = p; try { what(p.Port); } finally { aside = null; } } }
+    volatile Passage aside;
+    /// Your VPN app takes connections at another port
+    void At(int p) { if (p == port) return; port = p; gate.Doubt(); Cut(); }
     protected override void OnStop() { over = true; Say("ending"); lock (one) { End(); Say("taking the wall down"); if (wall != null) { wall.Step = Say; try { wall.Dispose(); } catch (Exception e) { Say("" + e); } wall = null; } } Say("ended"); }
     protected override void OnShutdown() { OnStop(); }
     /// The folder for what only the service may read
@@ -49,11 +60,11 @@ class Service : ServiceBase {
             case "terminal": { string f = string.IsNullOrEmpty(about) ? home : about; if (!Options.Screen) return Error("Windows only draws the terminal while your screen is open to it. Switch off \"Keep my screen from Claude\" on the first page."); if (!Directory.Exists(f) || !may(f)) return Error("This folder cannot be opened."); Kept.Text("terminal", f); Begin("terminal"); break; }
             case "stop": lock (one) End(); break;
             case "again": lock (one) End(); Begin("claude"); break;
-            case "confirm": if (about != null && Answers.Bytes(about) != null && !IsReal(about)) { Kept.List("confirmed", Kept.List("confirmed").Concat(new[] { about })); gate.Doubt(); if (state.Running) Task.Run(() => gate.Look()); else Check(null, true); } break;
+            case "confirm": if (about != null && Answers.Bytes(about) != null) { if (Now - ownAt > 30000) Known(); if (!IsReal(about)) Kept.List("confirmed", Kept.List("confirmed").Concat(new[] { about })); gate.Doubt(); if (state.Running) Task.Run(() => gate.Look()); else Check(null, true); } break;
             case "forget": Kept.List("confirmed", Kept.List("confirmed").Where(c => c != about)); gate.Doubt(); if (state.Running) Task.Run(() => gate.Look()); else state.Checked = state.Good = false; break;
             case "folder": { string no = Shared.Wrong(about ?? "", home) ?? (may(about) ? null : "You cannot change what is in this folder yourself, so you cannot give it to Claude either."); if (no != null) return Error(no); Give(about, true); break; }
             case "nofolder": Give(about, false); break;
-            case "closeother": foreach (var p in Others()) try { p.Kill(); } catch (Exception e) { Say("" + e); } Thread.Sleep(500); Check(null); break;
+            case "closeother": foreach (var p in Others()) try { p.Kill(); } catch (Exception e) { Say("" + e); } Thread.Sleep(500); state.Loose = false; if (!state.Running) Check(null); break;
             case "switch": { var p = (about ?? "").Split(' '); if (p.Length == 2 && Options.All().Any(x => x.Id == p[0] && x.Lock == "")) Turn(p[0], p[1] == "open"); break; }
             case "country": Kept.Text("country", about); state.Warn = ""; lock (one) state.Rows = state.Rows.Where(r => r.Title != Found.Moved).ToList(); break;
             case "update": if (!state.Running && !state.Busy) { state.Latest = "?"; Check(null); } break;
@@ -78,7 +89,19 @@ class Service : ServiceBase {
 
     // ---------- your addresses ----------
     bool IsReal(string a) { return own.Any(o => (o.Key == "IPv4" || o.Key == "IPv6") && (o.Value == a || Answers.IsSix(a) && Answers.IsSix(o.Value) && Answers.SameHome(o.Value, a))); }
+    readonly object finding = new object(); long ownAt = long.MinValue / 2; readonly HashSet<string> cleared = new HashSet<string>();
+    /// Finds them out. Several at once wait for one that began after they came
     void Known() {
+        long came = Now; lock (finding) { if (ownAt > came) return; long begun = Now; Find(); ownAt = begun; }
+    }
+    /// With "Pause Claude when my VPN's address changes" switched off: whether an address that you have not confirmed may pass all the same. Only one that is surely
+    /// not yours. For that yours has to be known, and found out only now: your provider may have given you another one. Nor one that begins like yours, which could be your provider's too
+    bool Cleared(string a) {
+        lock (cleared) if (cleared.Contains(a)) return true; Known(); if (IsReal(a)) return false; bool six = Answers.IsSix(a); var mine = own.Where(o => o.Key == (six ? "IPv6" : "IPv4") && Answers.IsOwn(o.Value)).Select(o => o.Value).ToList();
+        if (six ? cards.Count == 0 : mine.Count == 0 || mine.Any(m => Alike(m, a))) return false; lock (cleared) cleared.Add(a); Say("an address that is surely not your own"); return true;
+    }
+    static bool Alike(string a, string b) { return Answers.Bytes(a).Take(2).SequenceEqual(Answers.Bytes(b).Take(2)); }
+    void Find() {
         try { var c = Net.Cards(); var mine = c.Where(x => x.Own).ToList(); var around = mine.SelectMany(x => Net.Within(16, () => Net.Around(x)).Result ?? new List<string>()).ToList(); var o = Vpn.Own(c, around); if (Environment.MachineName.Length > 2) o.Add(new KeyValuePair<string, string>("name", Environment.MachineName)); homes = Vpn.Homes(c); cards = c; own = o; } catch (Exception e) { Say("cards: " + e); }
     }
 
@@ -93,15 +116,15 @@ class Service : ServiceBase {
     void Phase(string s, int percent = -1) { state.Phase = s; state.Percent = percent; }
 
     void Whole() {
-        var rows = new List<Row>(); state.Good = false; Phase("Looking at your VPN"); var known = Task.Run(() => Known()); int found = Vpn.Find(userSid, port > 0 ? port : Number(Kept.Text("port"))); port = found; if (port > 0) Kept.Text("port", "" + port); known.Wait(); var how = port == 0 ? Why.NoVpn : gate.Look(true);
+        var rows = new List<Row>(); state.Good = false; Phase("Looking at your VPN"); var known = Task.Run(() => Known()); int found = Vpn.Find(userSid, port > 0 ? port : Number(Kept.Text("port"))); At(found); if (port > 0) Kept.Text("port", "" + port); known.Wait(); var how = port == 0 ? Why.NoVpn : gate.Look(true);
         // another port of the same VPN app may send all websites through the VPN
-        if (how == Why.Real && !state.Running) { int first = port; foreach (int p in Vpn.Siblings(first)) { port = p; if ((how = gate.Look(true)) != Why.Real) break; } if (how == Why.Real && port != first) { port = first; how = gate.Look(true); } if (port != first) { Kept.Text("port", "" + port); Say("another port of the VPN app"); } }
+        if (how == Why.Real && !state.Running) { int first = port; foreach (int p in Vpn.Siblings(first)) { At(p); if ((how = gate.Look(true)) != Why.Real) break; } if (how == Why.Real && port != first) { At(first); how = gate.Look(true); } if (port != first) { Kept.Text("port", "" + port); Say("another port of the VPN app"); } }
         rows.AddRange(Yours(how)); rows.AddRange(Abroad(how));
         rows.AddRange(Other());
-        Phase("Putting up the wall"); Wall w; lock (one) { if (wall != null && wall.Session != session && !state.Running) { wall.Dispose(); wall = null; } if (wall == null) { wall = new Wall(session, () => port, () => gate.Open(), h => Places.Refuse(h, homes) ?? names.Refuse(h, port, homes)); Taste.Copy(userSid, wall.Sid.Value); } else wall.Again(); w = wall; Say(w.Said.ToString()); w.Said.Clear(); }
+        Phase("Putting up the wall"); Wall w; lock (one) { if (wall != null && wall.Session != session && !state.Running) { wall.Dispose(); wall = null; } if (wall == null) { wall = new Wall(session, () => port, gate.Open, gate.Sure, h => Places.Refuse(h, homes) ?? (Exceptions.Has(Exceptions.Now(port, home), h) ? "your VPN app sends this website around the VPN, by a rule in its settings" : null) ?? names.Refuse(h, port, homes)); wall.Passage.Wrong = e => Say("passage: " + e); Taste.Copy(userSid, wall.Sid.Value); } else wall.Again(); w = wall; Say(w.Said.ToString()); w.Said.Clear(); }
         Phase("Opening your files to Claude"); Files(w); if (over) return;
         Phase("Trying every way around the wall"); rows.AddRange(Tries(w));
-        if (how == Why.Open) { string latest = null, from; try { latest = Claude.Latest(port, out from); } catch (Exception e) { Say("latest: " + e.Message); } state.Latest = latest ?? ""; string have = Claude.Version_; if (have == null || latest != null && latest != have && !state.Running) try { Claude.Fetch(port, (s, n) => Phase(s, n)); if (!state.Running) Claude.Tidy(); } catch (Exception e) { Say("fetch: " + e); if (have == null) rows.Add(Bad(Found.App, "The Claude app", "Could not be downloaded", e.Message, "Check again. It is fetched from Anthropic, through your VPN.")); } }
+        if (how == Why.Open) Through(by => { string latest = null, from; try { latest = Claude.Latest(by, out from); } catch (Exception e) { Say("latest: " + e.Message); } state.Latest = latest ?? ""; string have = Claude.Version_; if (have == null || latest != null && latest != have && !state.Running) try { Claude.Fetch(by, (s, n) => Phase(s, n)); if (!state.Running) Claude.Tidy(); } catch (Exception e) { Say("fetch: " + e); if (have == null) rows.Add(Bad(Found.App, "The Claude app", "Could not be downloaded", e.Message, "Check again. It is fetched from Anthropic, through your VPN.")); } });
         if (Claude.Version_ == null) { if (!rows.Any(r => r.Group == Found.App && r.Title == "The Claude app")) rows.Add(Bad(Found.App, "The Claude app", "Not here yet", "Claude Guard fetches it from Anthropic as soon as your VPN is on.", "Turn on your VPN, then check again.")); }
         else if (!Claude.Genuine) rows.Add(Bad(Found.App, "The Claude app", "Is not Anthropic's own", "The program was changed since Anthropic signed it.", "Uninstall Claude Guard and install it again.")); else rows.Add(Fine(Found.App, "The Claude app", "Version " + Claude.Version_ + ", signed by Anthropic", "The ordinary Claude app, unchanged. Claude Guard keeps it up to date."));
         rows.AddRange(Found.Sent(Environment.OSVersion.Version, TimeZoneInfo.Local.BaseUtcOffset, CultureOf(userSid))); Phase("");
@@ -118,12 +141,16 @@ class Service : ServiceBase {
 
     IEnumerable<Row> Yours(Why how) {
         const string g = Found.Vpn; if (port == 0) { yield return Bad(g, "Your VPN", "Not found, or off", "Claude Guard looks for the port on this PC through which your VPN app takes connections, called HTTP or mixed port. None of them answered with Claude's website.", "Turn on your VPN app. If it is on, look in its settings for \"HTTP port\", \"mixed port\" or \"system proxy\" and turn that on."); yield break; }
-        if (how == Why.NoVpn) { yield return Bad(g, "Your VPN", "Does not answer", "Your VPN app is there (port " + port + "), but Claude's website cannot be reached through it.", "Choose another server in your VPN app, then check again."); yield break; } yield return Fine(g, "Your VPN", "On, at port " + port, "Claude's only way to the internet.", "on");
+        if (how == Why.NoVpn) { yield return Bad(g, "Your VPN", "Does not answer", "Your VPN app is there (port " + port + "), but websites, or Claude's servers, do not answer through it.", "Choose another server in your VPN app, then check again."); yield break; } yield return Fine(g, "Your VPN", "On, at port " + port, "Claude's only way to the internet.", "on");
         var near = gate.Last; var hidden = own.Count(o => o.Key == "IPv4" && Answers.IsOwn(o.Value)); string seen = near.Address + (near.Country == "" ? "" : "  (" + near.Country + ")");
-        if (how == Why.Real) { bool claude = IsReal(near.Address); yield return Bad(g, claude ? "What Claude's servers would see" : "Some websites see your real address", claude ? "Your real address" : "Your VPN app sends them around the VPN", claude ? "Your VPN app is on, but it passes Claude's connections on without the VPN." : "Claude's servers see your VPN, but your VPN app makes an exception for some websites. A program that Claude runs could learn your real address there.", Found.Global(Vpn.App(port)), claude ? "the real address" : "some websites go around the VPN"); }
-        else if (how == Why.New) foreach (var n in gate.New.ToList()) yield return new Row { Group = g, Level = 0, Title = "An address you have not confirmed", Value = n.Address + (n.Country == "" ? "" : "  (" + n.Country + ")"), Why = "This is how " + n.Site + " sees Claude. It is none of the addresses of your own connection that Claude Guard knows of" + (hidden == 0 ? ", but it could not find out your real IPv4 address to compare" : "") + ".", Fix = "Compare it with the address or country that your VPN app shows. If it is your VPN's, confirm it. Claude is only let out with addresses you confirmed.", Short = "not confirmed yet", Do = "confirm " + n.Address, DoName = "This is my VPN" };
+        if (how == Why.Real) {
+            var odd = gate.Said.Where(x => IsReal(x.Address)).Select(x => x.Site).ToList(); bool claude = odd.Any(Gate.Claude.Contains) || gate.Said.Select(x => x.Site).Where(Gate.Big.Contains).All(odd.Contains);
+            yield return Bad(g, claude ? "What Claude's servers would see" : "Some websites see your real address", claude ? "Your real address" : "Your VPN app sends them around the VPN: " + string.Join(", ", odd), claude ? "Your VPN app is on, but it passes connections on without the VPN." : "Your VPN app makes an exception for some websites. A program that Claude runs could learn your real address there.", Found.Global(Vpn.App(port)), claude ? "the real address" : "some websites go around the VPN");
+        }
+        else if (how == Why.New) foreach (var n in gate.New.ToList()) yield return new Row { Group = g, Level = 0, Title = "An address you have not confirmed", Value = n.Address + (n.Country == "" ? "" : "  (" + n.Country + ")"), Why = "This is how " + n.Site + " sees what comes from your VPN app. It is none of the addresses of your own connection that Claude Guard knows of" + (hidden == 0 ? ", but it could not find out your real IPv4 address to compare" : !Answers.IsSix(n.Address) && own.Any(o => o.Key == "IPv4" && Answers.IsOwn(o.Value) && Alike(o.Value, n.Address)) ? ", but it begins like your real one, so look twice" : "") + ".", Fix = "Compare it with the address or country that your VPN app shows. If it is your VPN's, confirm it. Claude is only let out with addresses you confirmed.", Short = "not confirmed yet", Do = "confirm " + n.Address, DoName = "This is my VPN" };
         else { bool mine = Kept.List("confirmed").Any(c => Gate.Same(c, near.Address)); yield return Fine(g, Found.Sees, seen, (mine ? "Your VPN's address, which you confirmed." : "The address that your VPN app gives Claude. It is none of your own.") + " Claude's servers can tell that it is a VPN's; Claude Guard does not hide that.", mine ? "a confirmed address" : "an address of your VPN app"); if (Options.Unpaused) yield return Found.Unpaused(); }
-        string by = null; try { by = Net.Within(12, () => Net.Opener("claude.ai", Vpn.By(port))).Result; } catch (Exception e) { Say("opener: " + e.Message); } if (!string.IsNullOrEmpty(by)) yield return Hint(g, "Something reads along", "\"" + by + "\" opens the encrypted connection to Claude", "Your VPN app or an antivirus can read everything you send to Claude and what it answers.", "Turn off HTTPS decryption (often called MITM) in that app.", "the connection is opened on this PC");
+        var rules = Exceptions.Now(port, home); if (how != Why.Real && rules.Count > 0) { bool lists = rules.Any(r => r.StartsWith("list:")); yield return Hint(g, "Your VPN app has rules for websites that go around the VPN", string.Join(", ", rules.Take(8).Select(r => r.Substring(r.IndexOf(':') + 1))) + (rules.Count > 8 ? " and " + (rules.Count - 8) + " more" : ""), "Such a website sees your real address." + (rules.Any(r => !r.StartsWith("list:")) ? " Claude Guard refuses those that stand there by name to Claude." : "") + (lists ? " What is in a whole list, it cannot tell. A program that Claude runs could learn your real address from a website in it." : ""), Found.Global(Vpn.App(port)), rules.Count == 1 ? "one rule" : rules.Count + " rules"); }
+        if (how != Why.Open) yield break; string by = null; try { Through(at => { by = Net.Within(12, () => Net.Opener("claude.ai", Vpn.By(at))).Result; }); } catch (Exception e) { Say("opener: " + e.Message); } if (!string.IsNullOrEmpty(by)) yield return Hint(g, "Something reads along", "\"" + by + "\" opens the encrypted connection to Claude", "Your VPN app or an antivirus can read everything you send to Claude and what it answers.", "Turn off HTTPS decryption (often called MITM) in that app.", "the connection is opened on this PC");
     }
     /// Claude as you may have it besides: that one has no wall around it
     List<Process> Others() {
@@ -167,7 +194,7 @@ class Service : ServiceBase {
 
     // ---------- Claude ----------
     void Open(string what) {
-        if (what == "terminal") try { state.Code = "Looking for the newest Claude Code"; Code.Fetch(port, (t, n) => state.Code = t + ", " + n + "%"); } catch (Exception e) { Say("Claude Code: " + e); state.Problem = "Claude Code could not be fetched: " + e.Message; return; } finally { state.Code = ""; }
+        if (what == "terminal") try { state.Code = "Looking for the newest Claude Code"; if (gate.Open() == null) Through(by => Code.Fetch(by, (t, n) => state.Code = t + ", " + n + "%")); } catch (Exception e) { Say("Claude Code: " + e); state.Problem = "Claude Code could not be fetched: " + e.Message; return; } finally { state.Code = ""; }
         string shut = gate.Open(); lock (one) {
             if (wall == null || Claude.Exe == null || state.Busy) return; if (shut != null) { state.Good = false; state.Problem = "Claude was not started: " + Gate.Text(gate.State) + "."; return; } if (Others().Count > 0) { state.Good = false; state.Problem = "Claude was not started: another Claude without protection is open."; return; }
             bool app = what == "claude", sees = Options.Screen; try {
@@ -183,19 +210,34 @@ class Service : ServiceBase {
     void End() { if (frozen) foreach (var r in runs) Win.Freeze(r.Job, false); foreach (var r in runs) Kill(r); runs.Clear(); if (owners != null) { owners.Dispose(); owners = null; } frozen = state.Running = false; }
     /// The gate opened or shut
     void Passes(Why now) {
-        Say("gate: " + now); var w = wall; if (w == null) return; if (now != Why.Open) w.Passage.Cut(); lock (one) { now = gate.State; if (runs.Count == 0) return; bool ice = now == Why.New || now == Why.Real; if (ice == frozen) return; foreach (var r in runs) Win.Freeze(r.Job, ice); frozen = ice; }
-        if (now == Why.New || now == Why.Real) Task.Run(() => { try { Show(); } catch (Exception e) { Say("window: " + e.Message); } });
+        Say("gate: " + now); if (now != Why.Open) Cut(); if (wall == null) return; lock (one) { now = gate.State; if (runs.Count == 0) return; bool ice = now == Why.New || now == Why.Real; if (ice == frozen) return; foreach (var r in runs) Win.Freeze(r.Job, ice); frozen = ice; }
+        // an address that was not seen before could be a new one of your own provider's: yours are found out anew
+        if (now == Why.New || now == Why.Real) Task.Run(() => { try { Show(); if (now == Why.New) { Known(); gate.Look(); } } catch (Exception e) { Say("window: " + e.Message); } });
     }
     /// Brings up the window, as you, to say why Claude is paused
     void Show() { SafeFileHandle t; if (!WTSQueryUserToken(session, out t)) return; using (t) using (Win.Start(t, "\"" + Program.Exe + "\"", Program.Folder, Account.Variables(t), new SafeHandle[0], null, null, true)) { } }
     [DllImport("wtsapi32.dll", SetLastError = true)] static extern bool WTSQueryUserToken(int session, out SafeFileHandle token);
 
+    /// Looks at your VPN every now and then. No protection depends on how often: each new connection waits for a look of its own (Gate.Sure), and one that has passed keeps
+    /// its address. This is so that Claude is paused, and the window tells, also while nothing is asked for. So it may be seldom while Claude has nothing to say
+    void Eyes() {
+        long also = 0; while (!over) {
+            Thread.Sleep(1500); try {
+                Wall w = wall; if (w == null || !state.Running && (state.Busy || Now - asked > 20000)) continue; long quiet = w.Passage.Quiet, pace = gate.State != Why.Open ? 5000 : !state.Running ? 15000 : quiet < 30000 ? 5000 : quiet < 600000 ? 15000 : 60000;
+                // another program at your VPN app's port, or another network, is seen at once: that takes no question to anybody
+                if (gate.Age < pace && gate.Counts()) continue; if (gate.Look() == Why.Open && Now - also > (quiet < 30000 ? 14000 : 55000)) { also = Now; gate.Also(); }
+            } catch (Exception e) { Say("" + e); }
+        }
+    }
+
     string warned = "";
     void Watch() {
-        while (!over) {
+        long rules = 0, loose = 0; bool told = false; while (!over) {
             Thread.Sleep(2000); try {
                 Wall w = wall; bool looked = Now - asked < 20000;
-                if (w != null && (state.Running || looked)) { gate.Open(); lock (one) if (wall != null && wall.Again()) wall.Said.Clear(); }
+                if (w != null && (state.Running || looked)) lock (one) if (wall != null) { if (wall.Again()) wall.Said.Clear(); if (Now - rules > 10000) { rules = Now; if (!wall.Whole()) { Say("the rules in Windows' filter were gone, and are back"); wall.Said.Clear(); } } }
+                // your other Claude, opened meanwhile, has no protection
+                if (state.Running && Now - loose > 10000) { loose = Now; state.Loose = Others().Count > 0; if (state.Loose && !told) { Say("another Claude is open"); Show(); } told = state.Loose; } else if (!state.Running) state.Loose = told = false;
                 lock (one) { foreach (var r in runs.Where(r => Win.Count(r.Job) == 0).ToList()) { runs.Remove(r); Kill(r); } if (runs.Count > 0 && !Runs("claude") && !Runs("terminal") || runs.Count == 0 && state.Running) End();
                     // the program that was started is gone, and others of the app go on: it started itself anew
                     foreach (var r in runs.Where(r => r.First != null)) { if (!r.First.Wait(0)) r.Left = 0; else if (r.Left == 0) r.Left = Now; } bool anew = runs.Any(r => r.First != null && r.Left != 0 && Now - r.Left > 8000); if (anew && !state.Restarted) Say("the Claude app started itself anew"); state.Restarted = anew; }

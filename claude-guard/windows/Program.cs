@@ -21,11 +21,11 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 
-[assembly: AssemblyTitle("Claude Guard"), AssemblyProduct("Claude Guard"), AssemblyVersion("3.0.0.0"), AssemblyFileVersion("3.0.0.0"), AssemblyCopyright("Not made by Anthropic.")]
+[assembly: AssemblyTitle("Claude Guard"), AssemblyProduct("Claude Guard"), AssemblyVersion("3.1.0.0"), AssemblyFileVersion("3.1.0.0"), AssemblyCopyright("Not made by Anthropic.")]
 [assembly: TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 
 static class Program {
-    public const string Version = "3.0";
+    public const string Version = "3.1";
     public static readonly string Exe = Assembly.GetExecutingAssembly().Location, Folder = Path.GetDirectoryName(Exe), Data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Claude Guard");
     /// "x" of --name=x, and "" of --name
     public static string Option(string name) { return Environment.GetCommandLineArgs().Skip(1).Where(a => a == name || a.StartsWith(name + "=", StringComparison.Ordinal)).Select(a => a.Length > name.Length ? a.Substring(name.Length + 1) : "").FirstOrDefault(); }
@@ -39,7 +39,7 @@ static class Program {
         if (Option("--do") != null) { Terminal(); var q = new Dictionary<string, string> { { "do", Option("--do") } }; if (Option("--what") != null) q["what"] = Option("--what"); Setup.Wake(); string s = Talk.Say(q); Console.WriteLine(s ?? "nobody answers: " + Talk.Why); return s == null ? 1 : 0; }
         return Window();
     }
-    [MethodImpl(MethodImplOptions.NoInlining)] static void Serve() { System.ServiceProcess.ServiceBase.Run(new Service { ServiceName = Service.Id, CanShutdown = true }); }
+    [MethodImpl(MethodImplOptions.NoInlining)] static void Serve() { System.ServiceProcess.ServiceBase.Run(new Service { ServiceName = Service.Id, CanShutdown = true, CanHandlePowerEvent = true }); }
     /// Behind the wall: every n-th way of one kind, starting with way i. What they get is passed on and judged out there
     static int Probe(string part, string share, string home) {
         int i = int.Parse(share.Split('/')[0]), n = int.Parse(share.Split('/')[1]); if (part == "check") { Console.WriteLine(Inside()); Console.Out.Flush(); Environment.Exit(0); }
