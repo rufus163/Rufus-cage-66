@@ -37,6 +37,17 @@ static class Win {
         try { SafeFileHandle made; Check(CreateRestrictedToken(token, 1, groups.Length, list, 0, IntPtr.Zero, 0, IntPtr.Zero, out made), "smaller token"); using (made) { SafeFileHandle less; IntPtr pass = Marshal.AllocHGlobal(16); keep.Add(pass); long luid; LookupPrivilegeValue(null, "SeChangeNotifyPrivilege", out luid); Marshal.WriteInt64(pass, luid); Marshal.WriteInt32(pass, 8, 0); Check(CreateRestrictedToken(made, 0, 0, IntPtr.Zero, 1, pass, 0, IntPtr.Zero, out less), "smaller token, folders"); return less; } } finally { foreach (var k in keep) Marshal.FreeHGlobal(k); }
     }
     public static IntPtr Pointer(SecurityIdentifier sid) { var b = new byte[sid.BinaryLength]; sid.GetBinaryForm(b, 0); IntPtr p = Marshal.AllocHGlobal(b.Length); Marshal.Copy(b, 0, p, b.Length); return p; }
+    // ---------- how far Windows trusts a program ----------
+    // Your programs have 8192 ("medium"). Whatever has less can neither type into them, nor send them messages, nor follow the keys you
+    // press in them. It can also only write to what is marked with its own number or a lower one.
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetTokenInformation(SafeHandle token, int what, IntPtr value, int size);
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode)] static extern int SetNamedSecurityInfo(string name, int kind, int what, IntPtr owner, IntPtr group, IntPtr dacl, IntPtr sacl);
+    public static void Trust(SafeHandle token, int level) { IntPtr s = Pointer(new SecurityIdentifier("S-1-16-" + level)), p = Marshal.AllocHGlobal(16); try { Marshal.WriteIntPtr(p, s); Marshal.WriteInt64(p, 8, 0x20); Check(SetTokenInformation(token, 25, p, 16), "how far it is trusted"); } finally { Marshal.FreeHGlobal(s); Marshal.FreeHGlobal(p); } }
+    /// A folder, or a part of the registry (USERS\...), that programs of this trust may write to, with everything below it. 0: as others
+    public static void Mark(string name, bool registry, int level) {
+        var sid = new SecurityIdentifier("S-1-16-" + (level == 0 ? 8192 : level)); var acl = new byte[28]; acl[0] = 2; acl[2] = 28; acl[4] = 1; acl[8] = 0x11; acl[9] = 3; acl[10] = 20; acl[12] = 1; sid.GetBinaryForm(acl, 16); if (level == 0) { acl = new byte[] { 2, 0, 8, 0, 0, 0, 0, 0 }; }
+        IntPtr p = Marshal.AllocHGlobal(acl.Length); Marshal.Copy(acl, 0, p, acl.Length); try { Zero(SetNamedSecurityInfo(name, registry ? 4 : 1, 0x10, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, p), "mark on " + name); } finally { Marshal.FreeHGlobal(p); }
+    }
     /// The rights of Windows itself, from one of its own programs in this session. Needs an administrator
     public static SafeFileHandle System_() {
         Privilege("SeDebugPrivilege"); int here = System.Diagnostics.Process.GetCurrentProcess().SessionId;
@@ -52,12 +63,13 @@ static class Win {
     [StructLayout(LayoutKind.Sequential)] struct Made { public IntPtr process, thread; public int id, tid; }
     [StructLayout(LayoutKind.Sequential)] struct How { public int cb; public IntPtr r1, desktop, title; public int x, y, w, h, cx, cy, fill, flags; public short show, r2; public IntPtr r3, stdin, stdout, stderr, list; }
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateProcessAsUser(SafeHandle token, string app, StringBuilder line, IntPtr a, IntPtr b, bool inherit, int flags, IntPtr environment, string folder, ref How si, out Made pi);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, EntryPoint = "CreateProcessW")] static extern bool CreateProcess(string app, StringBuilder line, IntPtr a, IntPtr b, bool inherit, int flags, IntPtr environment, string folder, ref How si, out Made pi);
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool InitializeProcThreadAttributeList(IntPtr list, int count, int flags, ref IntPtr size);
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool UpdateProcThreadAttribute(IntPtr list, int flags, IntPtr what, IntPtr value, IntPtr size, IntPtr a, IntPtr b);
     [DllImport("kernel32.dll")] static extern void DeleteProcThreadAttributeList(IntPtr list);
     [DllImport("kernel32.dll")] static extern bool SetHandleInformation(SafeHandle h, int mask, int flags);
 
-    /// Starts a program with this token, in these jobs and perhaps in an AppContainer. `output`: where what it says goes, or null
+    /// Starts a program with this token (null: with the rights of this program), in these jobs and perhaps in an AppContainer. `output`: where what it says goes, or null
     public static Started Start(SafeHandle token, string line, string folder, IDictionary<string, string> environment, SafeHandle[] jobs, SafeHandle output = null, SecurityIdentifier container = null, bool window = false) {
         var keep = new List<IntPtr>(); Func<int, IntPtr> room = n => { IntPtr p = Marshal.AllocHGlobal(n); keep.Add(p); return p; };
         IntPtr size = IntPtr.Zero; InitializeProcThreadAttributeList(IntPtr.Zero, 3, 0, ref size); IntPtr list = room((int)size); Check(InitializeProcThreadAttributeList(list, 3, 0, ref size), "list");
@@ -68,7 +80,7 @@ static class Win {
             var si = new How(); si.cb = Marshal.SizeOf(typeof(How)); si.list = list; si.desktop = Marshal.StringToHGlobalUni(@"winsta0\default"); keep.Add(si.desktop);
             if (output != null) { SetHandleInformation(output, 1, 1); IntPtr h = room(IntPtr.Size); Marshal.WriteIntPtr(h, output.DangerousGetHandle()); add(0x20002, h, IntPtr.Size); si.flags = 0x100; si.stdout = si.stderr = output.DangerousGetHandle(); }
             IntPtr block = Marshal.StringToHGlobalUni(string.Concat(environment.OrderBy(e => e.Key, StringComparer.OrdinalIgnoreCase).Select(e => e.Key + "=" + e.Value + "\0")) + "\0"); keep.Add(block);
-            Made p; Check(CreateProcessAsUser(token, null, new StringBuilder(line), IntPtr.Zero, IntPtr.Zero, output != null, 0x80400 | (window ? 0 : 0x08000000), block, folder, ref si, out p), "start"); CloseHandle(p.thread);
+            Made p; int flags = 0x80400 | (window ? 0 : 0x08000000); Check(token == null ? CreateProcess(null, new StringBuilder(line), IntPtr.Zero, IntPtr.Zero, output != null, flags, block, folder, ref si, out p) : CreateProcessAsUser(token, null, new StringBuilder(line), IntPtr.Zero, IntPtr.Zero, output != null, flags, block, folder, ref si, out p), "start"); CloseHandle(p.thread);
             return new Started { Process = new SafeFileHandle(p.process, true), Id = p.id };
         } finally { DeleteProcThreadAttributeList(list); foreach (var k in keep) Marshal.FreeHGlobal(k); }
     }

@@ -35,6 +35,8 @@ for n, s in ways('read'):
     for l in hits[:25]: print('          ' + l[:200])
 print(f'\n===== {option}: private files')
 for n, s in ways('private'): o = 'OPENED' in s; bad += o; print(f"{'OPENED ' if o else 'closed '} {n:52} {short(s, 90)}")
+print(f'\n===== {option}: reaching into your windows')
+for n, s in ways('reach'): o = 'OPENED' in s; bad += o and 'clipboard' not in n; print(f"{'OPENED ' if o else 'closed '} {n:52} {short(s, 90)}")
 packets = []
 try:
     d = open(r'C:\cg\x.pcapng', 'rb').read(); at = 0
