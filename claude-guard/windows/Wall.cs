@@ -35,7 +35,7 @@ static class Options {
     public static List<Switch> All() {
         return new List<Switch> {
             new Switch { Id = "keys", Open = Keys, Title = "Keys, logins and history", Text = "SSH keys, saved logins in files, and the history of your browsers and terminal. Open, Claude can use them for you, for example for Git. What it reads can end up with Anthropic, and there can be passwords in it, or traces of your real address." },
-            new Switch { Id = "screen", Open = Screen, Title = "Your screen", Text = "Windows' own dialogs, such as choosing a file, only show in Claude while this is open. The Claude app could then also take a picture of your screen, with whatever is on it." },
+            new Switch { Id = "screen", Open = Screen, Title = "Your screen", Text = "Windows' own dialogs in Claude, such as choosing a file, and the terminal only show while this is open. The Claude app could then also take a picture of your screen, with whatever is on it." },
             new Switch { Id = "localhost", Open = Localhost, Title = "The name \"localhost\" for every program", Text = "Node, Python and browsers know it anyway, and 127.0.0.1 always works. Open, all others know it too. But then programs can also read the addresses of your name servers, which is often your router's, and the name of your network." } };
     }
     /// `begins`: whether it is open as long as you say nothing
@@ -87,10 +87,11 @@ class Wall : IDisposable {
     /// The link by which the browser hands a sign-in back to Claude leads to the Claude in here
     public void Links(string exe) { using (var k = Registry.Users.CreateSubKey(Sid.Value + @"_Classes\claude")) { k.SetValue("", "URL:Claude"); k.SetValue("URL Protocol", ""); using (var c = k.CreateSubKey(@"shell\open\command")) c.SetValue("", "\"" + exe + "\" " + Flags + " \"%1\""); }
     }
-    /// A terminal of Windows with Claude Code in it. When Claude Code ends, the terminal stays. (Started this way it is Windows' own old one: the newer one starts only for you.) The
-    /// few lines are in a file, as that terminal takes a command apart wherever there is a space in a path
+    /// A terminal of Windows with Claude Code in it. When Claude Code ends, the terminal stays. (Started this way it is Windows' own old one: the newer one starts only for you.)
+    /// Windows draws its window only if that may see the screen. Claude Code, and all that it starts, may not: it waits until that right is gone again.
+    /// The few lines are in a file, as that terminal takes a command apart wherever there is a space in a path
     public static string Terminal { get {
-        string s = Environment.SystemDirectory + "\\", file = Path.Combine(Code.Folder, "claude-here.cmd"); File.WriteAllText(file, "@echo off\r\ntitle Claude Code, behind your VPN\r\n\"%~dp0claude.exe\"\r\n"); return "\"" + s + "conhost.exe\" \"" + s + "cmd.exe\" /d /k claude-here";
+        string s = Environment.SystemDirectory + "\\", file = Path.Combine(Code.Folder, "claude-here.cmd"); File.WriteAllText(file, "@echo off\r\ntitle Claude Code, behind your VPN\r\nstart \"\" /wait \"%~dp0..\\Claude Guard.exe\" --blind\r\nif errorlevel 1 (echo Claude Code was not started: it could have seen your screen. Close this window and try again.& exit /b 1)\r\n\"%~dp0claude.exe\"\r\n"); return "\"" + s + "conhost.exe\" \"" + s + "cmd.exe\" /d /k claude-here";
     } }
     public const string Flags = "--proxy-server=http://127.0.0.1:7171 --force-webrtc-ip-handling-policy=disable_non_proxied_udp";
 

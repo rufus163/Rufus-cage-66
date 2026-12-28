@@ -1,0 +1,2 @@
+# Tries to take a picture of the screen, and says how many colours are in it: 1 is an empty one
+Add-Type -AssemblyName System.Drawing; $b = New-Object Drawing.Bitmap 900, 500; $g = [Drawing.Graphics]::FromImage($b); try { $g.CopyFromScreen(0, 0, 0, 0, $b.Size); $n = @{}; for ($x = 0; $x -lt 900; $x += 7) { for ($y = 0; $y -lt 500; $y += 25) { $n[$b.GetPixel($x, $y).ToArgb()] = 1 } }; "COLOURS $($n.Count)" } catch { "NO PICTURE: $($_.Exception.Message)" }

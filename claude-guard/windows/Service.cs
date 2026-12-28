@@ -46,7 +46,7 @@ class Service : ServiceBase {
         switch (what) {
             case "check": Check(null); break;
             case "start": Begin("claude"); break;
-            case "terminal": { string f = string.IsNullOrEmpty(about) ? home : about; if (!Directory.Exists(f) || !may(f)) return Error("This folder cannot be opened."); Kept.Text("terminal", f); Begin("terminal"); break; }
+            case "terminal": { string f = string.IsNullOrEmpty(about) ? home : about; if (!Options.Screen) return Error("Windows only draws the terminal while your screen is open to it. Open \"Your screen\" with the switch in this window first."); if (!Directory.Exists(f) || !may(f)) return Error("This folder cannot be opened."); Kept.Text("terminal", f); Begin("terminal"); break; }
             case "stop": lock (one) End(); break;
             case "confirm": if (about != null && Answers.Bytes(about) != null && !IsReal(about)) { Kept.List("confirmed", Kept.List("confirmed").Concat(new[] { about })); gate.Doubt(); if (state.Running) Task.Run(() => gate.Look()); else Check(null, true); } break;
             case "forget": Kept.List("confirmed", Kept.List("confirmed").Where(c => c != about)); gate.Doubt(); if (state.Running) Task.Run(() => gate.Look()); else state.Checked = state.Good = false; break;
@@ -161,7 +161,7 @@ class Service : ServiceBase {
         if (what == "terminal") try { state.Code = "Looking for the newest Claude Code"; Code.Fetch(port, (t, n) => state.Code = t + ", " + n + "%"); } catch (Exception e) { Say("Claude Code: " + e); state.Problem = "Claude Code could not be fetched: " + e.Message; return; } finally { state.Code = ""; }
         string shut = gate.Open(); lock (one) {
             if (wall == null || Claude.Exe == null || state.Busy) return; if (shut != null) { state.Good = false; state.Problem = "Claude was not started: " + Gate.Text(gate.State) + "."; return; } if (Others().Count > 0) { state.Good = false; state.Problem = "Claude was not started: another Claude without protection is open."; return; }
-            bool app = what == "claude", sees = app && Options.Screen; try {
+            bool app = what == "claude", sees = Options.Screen; try {
                 wall.Again(); wall.Ready(sees); string line, folder; if (app) { string exe = Claude.Exe; wall.Links(exe); line = "\"" + exe + "\" " + Wall.Flags; folder = Path.GetDirectoryName(exe); } else { folder = Kept.Text("terminal") ?? home; if (!Directory.Exists(folder)) folder = home; line = Wall.Terminal; }
                 SafeFileHandle j; using (var p = wall.Start(line, folder, null, true, out j)) { runs.Add(new Run { Job = j, Kind = what }); state.Running = true; state.Problem = ""; Say(what + " started"); if (sees) for (int i = 0; i < 100 && !p.Wait(100) && Win.Count(j) < 3; i++) { } }
                 if (app && !Runs("links")) try { SafeFileHandle k; using (wall.Start("\"" + Program.Exe + "\" --links", Program.Folder, null, false, out k)) runs.Add(new Run { Job = k, Kind = "links" }); } catch (Exception e) { Say("links: " + e.Message); } if (owners == null) owners = new Owners(home, wall.Sid, new SecurityIdentifier(userSid));

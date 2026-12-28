@@ -32,6 +32,8 @@ static class Desktop {
         IntPtr station = OpenWindowStation("winsta0", false, 0x60000), was = GetProcessWindowStation(); Win.Check(station != IntPtr.Zero, "screen"); SetProcessWindowStation(station);
         try { Allow(station, sid, onStation); IntPtr d = OpenDesktop("default", 0, false, 0x60000 | 0x81); Win.Check(d != IntPtr.Zero, "desktop"); try { Allow(d, sid, onDesktop); } finally { CloseDesktop(d); } } finally { SetProcessWindowStation(was); CloseWindowStation(station); }
     }
+    /// Asked by a program behind the wall: waits until programs that start now can no longer see the screen
+    public static bool Blind(int patience) { for (var clock = System.Diagnostics.Stopwatch.StartNew(); clock.ElapsedMilliseconds < patience; System.Threading.Thread.Sleep(40)) { IntPtr s = OpenWindowStation("winsta0", false, 0x200); if (s == IntPtr.Zero) return true; CloseWindowStation(s); } return false; }
     public static void Close(SecurityIdentifier sid) { Open(sid, 0, 0); }
     static void Allow(IntPtr h, SecurityIdentifier sid, int access) {
         int what = 4, n; GetUserObjectSecurity(h, ref what, null, 0, out n); var b = new byte[n]; Win.Check(GetUserObjectSecurity(h, ref what, b, n, out n), "permissions of the screen"); var sd = new RawSecurityDescriptor(b, 0); var acl = sd.DiscretionaryAcl; if (acl == null) return;
