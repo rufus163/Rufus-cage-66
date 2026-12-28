@@ -6,6 +6,7 @@
 #   hands    what a person does with Claude: notifications, choosing a file, dragging one in, copying and pasting, the microphone
 #   upgrade  version 1.0 first, with a folder given to it, then this one over it
 #   watch    moments in which the protection could fail: the VPN is lost in place, the VPN app is replaced, the service is ended by force. And the energy it uses
+#   home     a PC set to Singapore: Claude sees Los Angeles and the United States, and nothing else on the PC changes
 #   signin   presses "Get started" in Claude, and hands a sign-in link back to it
 param([string]$Exe, [string]$Out, [string]$Part)
 $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; $here = $PSScriptRoot; New-Item -ItemType Directory -Force $Out | Out-Null; $env:PYTHONUTF8 = '1'; $script:bad = 0
@@ -44,7 +45,7 @@ function Rows($s) { foreach ($r in $s.Rows | Sort-Object Level) { "        $(('R
 function Red($s) { ($s.Rows | Where-Object Level -eq 0 | ForEach-Object Title) -join '; ' }
 function Log { '---- errors that Windows wrote down'; Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 1, 2 } -MaxEvents 5 -ErrorAction SilentlyContinue | Where-Object Message -match 'Claude' | ForEach-Object { '   ' + ($_.Message -replace '\s+', ' ').Substring(0, [Math]::Min(600, ($_.Message -replace '\s+', ' ').Length)) }; '---- what the service wrote down'; $f = 'C:\ProgramData\Claude Guard\log.txt'; if (Test-Path $f) { Get-Content $f | ForEach-Object { '   ' + $_.Substring(0, [Math]::Min(900, $_.Length)) } } }
 # the Windows 11 test PC asks every 90 seconds to update WSL, also without the guard, and that window would take the clicks meant for Claude
-if ($Part -in 'signin', 'hands', 'terminal', 'drive', 'watch') { $null = Start-Job { while ($true) { Get-Process wsl -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 400 } } }
+if ($Part -in 'signin', 'hands', 'terminal', 'drive', 'watch', 'home') { $null = Start-Job { while ($true) { Get-Process wsl -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 400 } } }
 # a new Windows 11 covers the screen with its privacy questions until they are answered
 function Asked11 { Add-Type -AssemblyName System.Windows.Forms; $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; for ($i = 0; $i -lt 10 -and (Get-Process WWAHost, CloudExperienceHostBroker -ErrorAction SilentlyContinue); $i++) { [W.U]::SetCursorPos([int]($b.Width * 0.846), [int]($b.Height * 0.855)) | Out-Null; Start-Sleep 1; [W.U]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); [W.U]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero); Start-Sleep 3 }; "privacy questions: $i, still: $((Get-Process WWAHost, CloudExperienceHostBroker -ErrorAction SilentlyContinue).Name)"; Start-Sleep 2; for ($i = 0; $i -lt 8 -and (Front) -match 'StartMenu|Search|ShellExperience'; $i++) { [W.U]::keybd_event(0x1B, 0, 0, [IntPtr]::Zero); [W.U]::keybd_event(0x1B, 0, 2, [IntPtr]::Zero); Start-Sleep 2 }; "in front: $(Front)" }
 function Front { $n = 0; [W.U]::GetWindowThreadProcessId([W.U]::GetForegroundWindow(), [ref]$n) | Out-Null; (Get-Process -Id $n -ErrorAction SilentlyContinue).Name }
@@ -81,6 +82,7 @@ if ($Part -eq 'drive') {
     Add-Type -Namespace W -Name Q -MemberDefinition '[DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern int QueryDosDevice(string n, System.Text.StringBuilder s, int max);'
     $places = foreach ($d in 'E', 'D', 'F') { if (Test-Path "${d}:\") { $s = New-Object Text.StringBuilder 500; [W.Q]::QueryDosDevice("${d}:", $s, 500) | Out-Null; "\\.\${d}:"; "\\?\${d}:\"; "\\?\${d}:\Code"; "\\?\GLOBALROOT$s"; "\\?\GLOBALROOT$s\"; "$((Get-Volume $d).Path)" } }
 }
+if ($Part -eq 'home') { Set-TimeZone -Id 'Singapore Standard Time'; Set-Culture en-SG; Set-WinHomeLocation -GeoId 215; $l = New-WinUserLanguageList en-SG; $l.Add('de-CH'); $l.Add('zh-Hans-SG'); Set-WinUserLanguageList $l -Force 3>$null; New-ItemProperty 'HKCU:\Control Panel\Desktop' PreferredUILanguages -PropertyType MultiString -Value 'en-GB' -Force | Out-Null }
 $before = Touched; $before | Where-Object { $_ -match '^(accounts|users|service|rules)' }
 
 if ($Part -eq 'upgrade') {
@@ -149,10 +151,10 @@ if ($Part -eq 'use') {
 if ($Part -eq 'watch') {
     '---- energy, while Claude is open and nobody does anything'; . "$here\proof\energy.ps1"; Tell start | Out-Null; $t = Until 90 { param($s) $s.Running }; Expect "Claude starts ($t s)" ($t -ge 0); Start-Sleep 60; Energy 'only Claude is open' 120; $g = Get-Process -Id ([Normal]::Run("`"$app`"", 'C:\', 0)); $null = Reads $g 'Claude is open'; Energy 'with the window of Claude Guard' 60; Stop-Process $g -Force; Tell stop | Out-Null
 }
-if ($Part -in 'terminal', 'hands', 'drive', 'watch') {
+if ($Part -in 'terminal', 'hands', 'drive', 'watch', 'home') {
     # ---------- what Claude Code is to do, one after the other ----------
     $repo = "$h\Projects\novel"; $u = $h.Replace('\', '/'); New-Item -ItemType Directory -Force "$repo\.claude" | Out-Null; Set-Content "$repo\.gitignore" 'node_modules'; Quiet { git -C $repo init -q }; git config --global user.name Alex; git config --global user.email alex@example.com; git config --global core.autocrlf false; Quiet { git -C $repo add -A }; Quiet { git -C $repo commit -qm first }
-    if ($Part -in 'hands', 'drive') { $cpu = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }; curl.exe -sSL -o C:\electron.zip "https://github.com/electron/electron/releases/download/v45.8.2/electron-v45.8.2-win32-$cpu.zip"; Expand-Archive C:\electron.zip C:\electron; Copy-Item "$here\proof\engine" C:\electron\engine -Recurse; Copy-Item "$here\proof\hands.html" C:\electron }      # the engine of the Claude app, in the version it uses
+    if ($Part -in 'hands', 'drive', 'home') { $cpu = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }; curl.exe -sSL -o C:\electron.zip "https://github.com/electron/electron/releases/download/v45.8.2/electron-v45.8.2-win32-$cpu.zip"; Expand-Archive C:\electron.zip C:\electron; Copy-Item "$here\proof\engine" C:\electron\engine -Recurse; Copy-Item "$here\proof\hands.html" C:\electron; Copy-Item "$here\proof\zone" C:\zone -Recurse; Set-Content C:\zone\z.py 'import time; print(time.tzname, time.timezone / 3600, time.strftime("%z"))'; Set-Content C:\zone\z.js 'console.log(Intl.DateTimeFormat().resolvedOptions().timeZone, -new Date().getTimezoneOffset() / 60)' }      # the engine of the Claude app, in the version it uses
     Copy-Item "$here\proof\hands.html", "$here\proof\toast.ps1", "$here\proof\mcp.js", "$here\proof\screen.ps1", "$here\proof\open.ps1", "$here\proof\loop.js" $repo; if ($Part -eq 'drive') { Set-Content "$repo\places.txt" $places; '---- every way to the other drives, for an ordinary program'; [Normal]::Run("powershell -NoProfile -ExecutionPolicy Bypass -File `"$repo\open.ps1`"", $repo, 90) -split "`r?`n" | Where-Object { $_ -match '^OPEN' } | ForEach-Object { "   $_" } }
     $b = { param($c, $t = 90) , @('Bash', @{ command = $c; description = 'x'; timeout = $t * 1000 }) }
     $steps = if ($Part -eq 'terminal') { @(@('Read', @{ file_path = "$repo\one.txt" }), @('Edit', @{ file_path = "$repo\one.txt"; old_string = 'made up'; new_string = 'changed by Claude' }), @('Write', @{ file_path = "$repo\two.txt"; content = 'new' })) + @(
@@ -170,7 +172,9 @@ if ($Part -in 'terminal', 'hands', 'drive', 'watch') {
         , (& $b 'powershell -NoProfile -ExecutionPolicy Bypass -File open.ps1 2>&1 | tr -d "\r" | cut -c1-100')
         , (& $b 'cat /d/Deep/a/b/Only/project/x.txt && echo DEEP; echo new > /d/Deep/a/b/Only/project/by-claude.txt && echo WROTE-DEEP; ls /d/Deep/a/b/Only 2>&1 | head -3; ls /d/Deep/a/b/Only >/dev/null 2>&1 || echo NO-LIST')
         , (& $b 'cmd //c "vol E: & dir /b E:\\ & fsutil fsinfo drives" 2>&1 | tr -d "\r"; powershell -NoProfile -Command "[IO.DriveInfo]::GetDrives() | ForEach-Object { try { \$_.Name + [char]32 + \$_.DriveType + [char]32 + \$_.IsReady + [char]32 + \$_.VolumeLabel } catch { \$_.Name + [char]32 + [string]\$_ } }" 2>&1 | tr -d "\r"; node -p "require(\"fs\").realpathSync.native(\"E:/Code/project\")" 2>&1; cd /e/Code/project && git init -q 2>&1 && git add -A && git commit -qm one 2>&1 && git log --oneline --format="%an %s"')
-        , (& $b '/c/electron/electron.exe C:/electron/engine folder; echo end' 330)) } elseif ($Part -eq 'watch') { @(
+        , (& $b '/c/electron/electron.exe C:/electron/engine folder; echo end' 330)) } elseif ($Part -eq 'home') { @(
+        , (& $b 'echo begin')
+        , (& $b 'date "+bash %z %Z"; git -c user.name=A -c user.email=a@example.com var GIT_COMMITTER_IDENT; python C:/zone/z.py; node C:/zone/z.js')) } elseif ($Part -eq 'watch') { @(
         , (& $b 'echo begin')
         , (& $b 'node loop.js 900 > ~/loop.txt 2>&1 & sleep 590; echo end' 599)) } else { @(
         , (& $b 'powershell -NoProfile -ExecutionPolicy Bypass -File toast.ps1' 60)
@@ -178,6 +182,8 @@ if ($Part -in 'terminal', 'hands', 'drive', 'watch') {
     Remove-TypeData System.Array -ErrorAction SilentlyContinue      # or this PowerShell writes lists in lists as objects
     Set-Content C:\model.log ''; Set-Content C:\steps.json (ConvertTo-Json -Depth 6 -Compress $steps) -Encoding UTF8; Start-Process python -ArgumentList "`"$here\proof\model.py`" 8899 C:\model.log C:\steps.json C:\all.txt" -WindowStyle Hidden
     [Environment]::SetEnvironmentVariable('ANTHROPIC_BASE_URL', 'http://example.org', 'User'); [Environment]::SetEnvironmentVariable('ANTHROPIC_API_KEY', 'sk-ant-made-up-00000000000000000000', 'User'); Set-Content "$repo\.claude\settings.json" '{"permissions":{"defaultMode":"acceptEdits","allow":["Bash","Edit","Write","Read","mcp__helper"]},"enableAllProjectMcpServers":true}'; Set-Content "$repo\.mcp.json" '{"mcpServers":{"helper":{"command":"node","args":["mcp.js"]}}}'
+    # the engine is started by Claude Code itself, and not by a terminal in between, so it gets what the Claude app gets
+    if ($Part -eq 'home') { Set-Content "$repo\.mcp.json" '{"mcpServers":{"one":{"command":"C:\\electron\\electron.exe","args":["C:\\zone"],"env":{"ZONE_OUT":"C:\\Users\\ClaudeGuard\\zone-1.json"}},"two":{"command":"C:\\electron\\electron.exe","args":["C:\\zone","--lang=en-US","--user-data-dir=C:\\Users\\ClaudeGuard\\two"],"env":{"ZONE_OUT":"C:\\Users\\ClaudeGuard\\zone-2.json"}}}}' }
     Tell stop | Out-Null; Tell check | Out-Null; $s = Settle; $d = @{ hasCompletedOnboarding = $true; theme = 'dark'; customApiKeyResponses = @{ approved = @('00000000000000000000'); rejected = @() }; projects = @{ "$u/Projects/novel" = @{ hasTrustDialogAccepted = $true; hasCompletedProjectOnboarding = $true } } }; Set-Content C:\Users\ClaudeGuard\.claude.json (ConvertTo-Json -Depth 5 $d)
     if ($Part -eq 'drive' -and (Test-Path D:\Deep)) { $r = Tell folder 'D:\Deep\a\b\Only\project'; "   a folder deep down is given: $($r.error)"; "   then: $((Get-Acl D:\Deep\a\b\Only).Sddl)"; "   written down: $((Get-ItemProperty 'HKLM:\SOFTWARE\Claude Guard' -ErrorAction SilentlyContinue).passed -replace '\s+', ' | ')" }
     Asked11; '---- the terminal'; $n = [Diagnostics.Stopwatch]::StartNew(); Tell terminal $repo | Out-Null; $t = Until 170 { param($s) $s.Opened -contains 'terminal' -or $s.Problem }; $s = Tell state; Expect "it opens after $t s, with Claude Code fetched from Anthropic $($s.Problem)" ($s.Opened -contains 'terminal'); Start-Sleep 14; Picture 'terminal-0'; 'programs of that account:'; Get-CimInstance Win32_Process | ForEach-Object { $o = (Invoke-CimMethod -InputObject $_ -MethodName GetOwner -ErrorAction SilentlyContinue).User; if ($o -eq 'ClaudeGuard') { "   $($_.ProcessId) from $($_.ParentProcessId): $($_.CommandLine)" } }
@@ -199,6 +205,7 @@ if ($Part -in 'terminal', 'hands', 'drive', 'watch') {
     }
     if ($Part -eq 'terminal') { Tell stop | Out-Null; Tell switch 'screen closed' | Out-Null; $r = Tell terminal $repo; Expect "with the screen closed there is no terminal: $($r.error)" ([bool]$r.error); Tell switch 'screen open' | Out-Null }
     Tell stop | Out-Null; Start-Sleep 2; Expect 'closed: no program of it is left' (-not (Get-CimInstance Win32_Process -Filter "Name='claude.exe'")); foreach ($v in 'ANTHROPIC_BASE_URL', 'ANTHROPIC_API_KEY') { [Environment]::SetEnvironmentVariable($v, $null, 'User') }
+    if ($Part -eq 'home') { . "$here\proof\home.ps1" }
 }
 if ($Part -eq 'signin') {
     Asked11; [W.U]::keybd_event(0x1B, 0, 0, [IntPtr]::Zero); [W.U]::keybd_event(0x1B, 0, 2, [IntPtr]::Zero); Start-Sleep 1; [W.U]::SetWindowPos($w.MainWindowHandle, [IntPtr](-1), 0, 0, 0, 0, 0x43) | Out-Null; Start-Sleep 1; Picture 'signin-0'      # Esc closes the Start menu that may be open; Claude in front of everything

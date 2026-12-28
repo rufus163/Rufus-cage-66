@@ -26,6 +26,9 @@ static class Shown {
     public static string Variable(string s) { return Regex.Replace(s ?? "", @"^([a-z]{2,3})_([A-Z]{2})(?=$|[.@])", "$1_" + Place); }
     public static bool Speaks(string variable) { return Regex.IsMatch(variable, "^(LANG|LANGUAGE|LC_[A-Z]+)$", RegexOptions.IgnoreCase); }
 
+    /// The Claude app takes its first language from the one that Windows itself speaks, and that one cannot always be had with another region. So it is told, if it has to be
+    public static string Speak(string userSid) { string[] own; using (var k = Registry.Users.OpenSubKey(userSid + @"\Control Panel\Desktop")) own = k == null ? null : k.GetValue("PreferredUILanguages") as string[]; string was = own != null && own.Length > 0 ? own[0] : CultureInfo.InstalledUICulture.Name, now = Tag(was); return now == was ? "" : " --lang=" + now; }
+
     // how dates, numbers and money are written, as Windows itself writes them down for a region
     static readonly Dictionary<string, int> Forms = new Dictionary<string, int> { { "s1159", 0x28 }, { "s2359", 0x29 }, { "sCurrency", 0x14 }, { "sDate", 0x1D }, { "sDecimal", 0xE }, { "sGrouping", 0x10 }, { "sLanguage", 3 }, { "sList", 0xC }, { "sLongDate", 0x20 }, { "sMonDecimalSep", 0x16 }, { "sMonGrouping", 0x18 }, { "sMonThousandSep", 0x17 }, { "sNativeDigits", 0x13 }, { "sNegativeSign", 0x51 }, { "sPositiveSign", 0x50 }, { "sShortDate", 0x1F }, { "sThousand", 0xF }, { "sTime", 0x1E }, { "sTimeFormat", 0x1003 }, { "sShortTime", 0x79 }, { "sYearMonth", 0x1006 },
         { "iCalendarType", 0x1009 }, { "iCountry", 5 }, { "iCurrDigits", 0x19 }, { "iCurrency", 0x1B }, { "iDate", 0x21 }, { "iDigits", 0x11 }, { "NumShape", 0x1014 }, { "iFirstDayOfWeek", 0x100C }, { "iFirstWeekOfYear", 0x100D }, { "iLZero", 0x12 }, { "iMeasure", 0xD }, { "iNegCurr", 0x1C }, { "iNegNumber", 0x1010 }, { "iPaperSize", 0x100A }, { "iTime", 0x23 }, { "iTimePrefix", 0x1005 }, { "iTLZero", 0x25 } };

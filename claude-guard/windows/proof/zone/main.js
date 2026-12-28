@@ -1,6 +1,6 @@
 // The engine that the Claude app is built on, and what it says about where this PC is: electron.exe FOLDER OUT. The program itself, a page, and a helper process
 const { app, BrowserWindow, utilityProcess } = require('electron'), fs = require('fs'), path = require('path');
-const out = process.env.ZONE_OUT, all = {}, safe = (f) => { try { return f(); } catch (e) { return 'error ' + e.message; } };
+const out = process.env.ZONE_OUT, all = { tz: process.env.TZ }, safe = (f) => { try { return f(); } catch (e) { return 'error ' + e.message; } };
 const says = `(() => { const d = new Date(), o = Intl.DateTimeFormat().resolvedOptions(); return { zone: o.timeZone, offset: -d.getTimezoneOffset() / 60, date: d.toString(), locale: o.locale, text: d.toLocaleString(), number: (1234.5).toLocaleString(), languages: typeof navigator === 'object' && navigator.languages ? navigator.languages.join(',') : '' }; })()`;
 app.whenReady().then(async () => {
   all.main = safe(() => eval(says)); all.app = { locale: safe(() => app.getLocale()), country: safe(() => app.getLocaleCountryCode()), system: safe(() => app.getSystemLocale()), preferred: safe(() => app.getPreferredSystemLanguages().join(',')) };

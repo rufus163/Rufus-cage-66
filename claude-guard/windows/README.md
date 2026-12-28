@@ -12,7 +12,7 @@ If Windows says that it does not know the publisher: the program is not signed. 
 
 Then it leads you through three pages:
 
-1. **What should be protected?** Each protection has a switch, in two parts: **A. Against a ban, and for your privacy** (what Claude's servers see of your connection) and **B. Only for your privacy** (what Claude could read or reach on this PC). What is the wall itself has no switch. Turn on your VPN app and press **Next**. Claude Guard finds the VPN app's port by itself. (In the VPN app it is called HTTP port, mixed port or system proxy.)
+1. **What should be protected?** Each protection has a switch, in two parts: **A. Against a ban, and for your privacy** (what Claude's servers see of your connection, and where Claude thinks you are) and **B. Only for your privacy** (what Claude could read or reach on this PC). What is the wall itself has no switch. Turn on your VPN app and press **Next**. Claude Guard finds the VPN app's port by itself. (In the VPN app it is called HTTP port, mixed port or system proxy.)
 2. **The check.** One line says whether it is safe to open Claude now, with how each protection did and everything that was found below it. The first time it asks whether the address that websites see is your VPN's: if it is, press **Yes, this is my VPN**. **Continue** can only be pressed when it is safe.
 3. **Open Claude.** The first time, Claude is downloaded from Anthropic, and you sign in once: Claude here does not share the sign-in of a Claude or browser you already have.
 
@@ -35,7 +35,7 @@ At each check Claude Guard tries, behind the wall, whether your own folder, Desk
 
 Closed to Claude: your real IPv4 and IPv6 address, your router, devices at home, Wi-Fi details, your location, other apps' connections, name servers, event logs, the folder of your VPN app, folders of other programs in `C:\ProgramData`, passwords that Windows or a browser keeps for you, and the places from which programs start with Windows.
 
-Claude Guard also warns you, and changes nothing, when your VPN is suddenly in another country, or in one that does not fit your PC's time zone.
+Claude Guard also warns you, and changes nothing, when your VPN is suddenly in another country, or in one that does not fit the time zone Claude sees.
 
 ### The protections
 
@@ -44,6 +44,8 @@ Claude Guard also warns you, and changes nothing, when your VPN is suddenly in a
 | A | **Only through my VPN** | always on | Claude's only way to the internet is your VPN app. This is the wall itself |
 | A | **Hide my real IPv4 and IPv6 address** | always on | And your router. Claude runs in a network of its own that has none of them in it |
 | A | **Pause Claude when my VPN's address changes** | on | Claude is only let out with addresses that you confirmed as your VPN's. Off, Claude goes on with whatever address your VPN app gives it, and the check says "safe, with less protection". With your real address it is stopped either way |
+| A | **Always show Los Angeles time** | on | The Claude app and Claude Code see the time zone America/Los_Angeles, wherever you are. This PC's own clock and time zone stay as they are |
+| A | **Always show the United States as region** | on | Your languages and their order stay the same, and only their region is another one for Claude: en-SG becomes en-US. Your own Windows settings stay as they are |
 | B | **Hide my keys, logins and history** | off | SSH keys, logins kept in files, and the history of your browsers and terminal. These can hold passwords, and traces of your real address or router. While they are open, SSH keys are given to Claude as copies: with one more reader, Windows' own ssh would refuse yours |
 | B | **Keep my microphone from Claude** | on | Off, Claude and the programs it starts can listen, for speaking with Claude. From its next start on, Claude's account then counts among those who sit at this PC, as the app's engine gets no microphone otherwise |
 | B | **Keep my screen from Claude** | off | Windows' own dialogs in Claude, such as the one for choosing a file or a folder, and the terminal's window are only drawn while the Claude app and that window may see the screen. Programs that Claude or Claude Code starts may not in any case |
@@ -52,9 +54,19 @@ Claude Guard also warns you, and changes nothing, when your VPN is suddenly in a
 | B | **Passwords that Windows keeps, and my other programs** | always on | Claude runs in a Windows account of its own |
 | B | **My VPN app's own files** | always on | |
 
-No app can promise that an account is never banned. Claude Guard keeps your real address from Claude's servers; it does not disguise that you use a VPN, or your region, time zone or language.
+No app can promise that an account is never banned. Claude Guard keeps your real address from Claude's servers; it does not disguise that you use a VPN.
 
 Your own settings stay as they are, IPv6 stays on, and other apps and your router are not affected.
+
+### Time zone and region
+
+Windows keeps the region and the languages for each account, and Claude has an account of its own: there they are written with the United States. The time zone is one for the whole PC. That one is not touched, and Claude's programs get theirs from the variable `TZ`, which the Claude app and Claude Code follow. The check looks at both from behind the wall: if a switch is on and Claude would see something else, it is red, and Claude is not started.
+
+This is about what the Claude app sees by itself. Not covered:
+
+- a command that Claude runs for you and that asks Windows directly, for example in PowerShell or cmd: it gets this PC's own time. Git, Node and Python get that of Los Angeles,
+- the page in the browser on which you sign in: Edge, Chrome and Firefox always take this PC's own time zone,
+- dates and times that stand in your files, and Windows' setting for old programs (the "system locale").
 
 ## How it works, and why it needs administrator rights
 
@@ -79,7 +91,7 @@ A native app cannot be kept from everything. Claude can still see
 - the serial number that the PC's maker stored in it, and the number of its drives,
 - the name of the PC, if a program looks for it on purpose. When asked the usual ways, Windows says "PC",
 - the name of your user folder, which is part of every path,
-- its hardware, which programs are installed, and your time zone, language and region,
+- its hardware, which programs are installed, and your languages,
 - the titles of your open windows and simple text in them, and what you copy,
 - your screen, unless you keep it from Claude with the switch,
 - the keys you press in some apps from the Store and in the search of the Start menu. In ordinary programs, such as browsers, it cannot.
@@ -94,7 +106,7 @@ Listened to on a test PC, with the app of December 2026 before signing in, and w
 - the VPN's address and so its country. That it is a VPN's can be told, and is not disguised,
 - versions of the app and of Windows, kind of processor, amount of memory, the language of the app, and a random number made for this installation,
 - from Claude Code: the path of the folder it works in (with the name of your user folder), your name in Git, the branch and the latest commits,
-- the name of the PC (the app sends it once you are signed in; here it is "PC") and your time zone (for scheduled tasks). Seen in the app's code, not on the line,
+- the name of the PC (the app sends it once you are signed in; here it is "PC") and the time zone it sees (for scheduled tasks). Seen in the app's code, not on the line,
 - how you use the app, and errors.
 
 Not found in there: real addresses, the router, Wi-Fi, location, serial numbers, the hardware address of network cards.
@@ -126,6 +138,17 @@ What remains:
 
 - A VPN app that goes on without its VPN is found out by the first question after that. Until then it may have begun a connection to a website with your real address, with nothing in it: no name, no account, nothing of what Claude sends.
 - A rule in your VPN app that sends one particular website around the VPN. With v2rayN, Claude Guard reads its rules, refuses those websites to Claude, and says so in the check. It cannot tell what is in a whole list (`geosite:...`), nor read the rules of other VPN apps. For those it has the websites it asks.
+
+## Energy
+
+Measured on two test PCs while Claude was open and nobody did anything, in percent of a single processor:
+
+| | Version 3.0 | Now |
+|---|---|---|
+| Windows 11 (ARM) | 1.2 % | 0.5 % |
+| Windows Server 2025 | 0.8 % | 0.4 % |
+
+With the window of Claude Guard open as well it was up to 3.3 % before, and up to 1.9 % now. It rests in the background, and nothing runs once Claude and Claude Guard are closed. Where protection and energy pull apart, protection comes first: connections are always looked at, however long that takes.
 
 ## Remove it
 

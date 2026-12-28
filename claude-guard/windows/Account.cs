@@ -25,12 +25,21 @@ static class Account {
     }
     public static void Remove(string name) {
         var sid = Sid(name); using (var k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList", true)) if (k != null) k.DeleteValue(name, false); if (sid == null) return;
-        Rights(sid, false); string at = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\" + sid.Value; Func<string> home = () => { using (var k = Registry.LocalMachine.OpenSubKey(at)) return k == null ? null : k.GetValue("ProfileImagePath") as string; };
+        Loose(name, sid); Rights(sid, false); string at = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\" + sid.Value; Func<string> home = () => { using (var k = Registry.LocalMachine.OpenSubKey(at)) return k == null ? null : k.GetValue("ProfileImagePath") as string; };
         // its folder first: as long as that is there the account is needed to find it again
         for (int i = 0; home() != null; i++) { if (DeleteProfile(sid.Value, null, null)) break; int why = Marshal.GetLastWin32Error(); if (why == 2) break; if (i == 15) throw new System.ComponentModel.Win32Exception(why);
             // a service that was ended by force could not close the account's settings any more
             if (why == 32 && i > 1) { Win.Privilege("SeBackupPrivilege", "SeRestorePrivilege"); foreach (string s in new[] { "_Classes", "" }) RegUnLoadKey((IntPtr)unchecked((int)0x80000003), sid.Value + s); } System.Threading.Thread.Sleep(1000); }
         int rc = NetUserDel(null, name); if (rc != 2221) Win.Zero(rc, "removing the account");
+    }
+    /// A service that was ended by force could not give the account's settings back, and Windows still counts it among those who use them. Then the account cannot be removed.
+    /// So they are given back for it, with a new password, as the account has no use for the old one any more
+    static void Loose(string name, SecurityIdentifier sid) {
+        try {
+            for (int i = 0; i < 6; i++) { using (var k = Registry.Users.OpenSubKey(sid.Value)) if (k == null) return; System.Threading.Thread.Sleep(500); }      // the usual way: the service has just ended, and Windows is still at it
+            var p = new Password_ { password = Password() }; int bad; Win.Zero(NetUserSetInfo(null, name, 1003, ref p, out bad), "password"); Win.Privilege("SeBackupPrivilege", "SeRestorePrivilege");
+            using (var t = Enter(name, p.password)) for (int i = 0; i < 9; i++) { IntPtr h; if (RegOpenKeyEx((IntPtr)unchecked((int)0x80000003), sid.Value, 0, 0x20019, out h) != 0) return; UnloadUserProfile(t, h); System.Threading.Thread.Sleep(300); }
+        } catch (System.ComponentModel.Win32Exception) { }
     }
     public static SafeFileHandle Enter(string name, string password) { SafeFileHandle t; Win.Check(LogonUser(name, ".", password, 2, 0, out t), "signing in"); return t; }
     /// Its settings (registry) and folders; made the first time
@@ -56,6 +65,7 @@ static class Account {
     [DllImport("userenv.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool LoadUserProfile(SafeHandle token, ref Profile p);
     [DllImport("userenv.dll")] static extern bool UnloadUserProfile(SafeHandle token, IntPtr hive);
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode)] static extern int RegUnLoadKey(IntPtr root, string name);
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode)] static extern int RegOpenKeyEx(IntPtr root, string name, int options, int access, out IntPtr k);
     [DllImport("userenv.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool DeleteProfile(string sid, string path, string server);
     [DllImport("userenv.dll", SetLastError = true)] static extern bool CreateEnvironmentBlock(out IntPtr block, SafeHandle token, bool inherit);
     [DllImport("userenv.dll")] static extern bool DestroyEnvironmentBlock(IntPtr block);

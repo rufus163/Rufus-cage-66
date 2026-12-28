@@ -59,7 +59,7 @@ static class Found {
     public static string Six(int set, int i) { return "2001:db8:77:" + set + "::" + i.ToString("x"); }
 
     // ---------- the lines of the check ----------
-    public const string Net = "Your Real Address", Files = "Your Private Files", Out = "Ways Around the VPN", App = "Claude Itself", Seen = "What Claude Can Still Read", Sends = "What Anthropic's Servers Receive", Vpn = "Your VPN", Yours = "Your Files";
+    public const string Net = "Your Real Address", Files = "Your Private Files", Out = "Ways Around the VPN", App = "Claude Itself", Seen = "What Claude Can Still Read", Sends = "What Anthropic's Servers Receive", Vpn = "Your VPN", Yours = "Your Files", Home_ = "Where Claude Sees You", Hours = "Time zone", Land = "Region and languages";
     public const string Moved = "Your VPN is in another country now", Secrets = "Keys, logins and history", Sees = "What Claude's servers see", Where = "Where you are, and your Wi-Fi", Paused = "Pausing when your VPN's address changes";
     static Row Line(string group, int level, string title, string value, string why, string fix = "", string brief = null) { return new Row { Group = group, Level = level, Title = title, Value = value, Why = why, Fix = fix, Short = brief ?? value }; }
     const string Gap = "The protection has a gap here, so Claude is not started. Restart Windows and check again. If it stays red, copy the report and tell whoever gave you Claude Guard: it has no addresses or names in it.";
@@ -84,6 +84,19 @@ static class Found {
             if (open.Count > 0) all.Add(Line(Files, 0, g.Key, "Claude can open them", "Opened: " + string.Join(", ", open) + ".", Gap, "can be opened: " + string.Join(", ", open))); else all.Add(Line(Files, 2, g.Key, any || !secret ? "Closed to Claude" : "Closed to Claude (none found here)", About[g.Key], "", "closed")); }
         if (keys) all.Add(Line(Files, 1, Secrets, "Open to Claude, as you chose", "SSH keys, saved logins in files, and the history of your browsers and terminal. Claude can use them for you, and what it reads can end up with Anthropic. There can be passwords in them, or traces of your real address. Passwords that your browsers keep are encrypted for your own account: Claude can copy such a file, but not read it.", "To close them, switch on \"Hide my keys, logins and history\" on the first page.", "open, as you chose")); if (keys) all[all.Count - 1].Chosen = true;
         all.Add(Line(Files, 2, "Your documents and other files", "Open to Claude, as to any program of yours", "Claude can read and change what is in your own folder and on your other drives. What programs keep in the background (AppData, and folders that begin with a dot) it can only read, so that nothing can be planted there that starts without protection.", "", "open")); return all;
+    }
+    public static string Utc(TimeSpan offset) { return "UTC" + (offset < TimeSpan.Zero ? "-" : "+") + offset.ToString(offset.Minutes == 0 ? "%h" : @"h\:mm"); }
+    /// What the Claude app is told about where you are, as a program behind the wall got it. `zone` and `region`: whether you let it see this PC's own
+    public static List<Row> Home(List<Tried> got, bool zone, bool region, TimeSpan here) {
+        Func<string, string> of = n => { var t = got.FirstOrDefault(x => x.Name == n); return t == null || t.Refused || t.Got == "(no answer)" ? "" : t.Got; }; var all = new List<Row>(); const string shown = "The Claude app and Claude Code are told this, wherever you are.";
+        if (zone) all.Add(new Row { Group = Home_, Level = 1, Chosen = true, Title = Hours, Value = "This PC's own: " + Utc(here), Short = "this PC's own, as you chose", Why = "It tells roughly where you are.", Fix = "To have Claude see Los Angeles, switch on \"Always show Los Angeles time\" on the first page." });
+        else if (of("zone") == Shown.Zone) all.Add(Line(Home_, 2, Hours, "Los Angeles", shown + " This PC's own clock stays as it is. A command that Claude runs for you, for example in PowerShell, can still ask Windows for the time here."));
+        else all.Add(Line(Home_, 0, Hours, "Claude would not see Los Angeles", "The time zone did not reach the programs behind the wall.", Gap, "not Los Angeles"));
+        var tags = of("languages").Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries).ToList(); string place = of("place"), forms = of("forms");
+        if (region) { all.Add(new Row { Group = Home_, Level = 1, Chosen = true, Title = Land, Value = "This PC's own: " + string.Join(", ", new[] { place }.Concat(tags).Where(x => x != "")), Short = "this PC's own, as you chose", Why = "They tell where you are, or where you come from.", Fix = "To have Claude see the United States, switch on \"Always show the United States as region\" on the first page." }); return all; }
+        var other = new List<string>(); if (place != Shown.Place) other.Add("the region"); if (forms == "" || Shown.Tag(forms) != forms || !forms.EndsWith("-" + Shown.Place)) other.Add("how dates and numbers are written"); if (tags.Any(t => Shown.Tag(t) != t)) other.Add("the languages");
+        if (other.Count == 0) all.Add(Line(Home_, 2, Land, "United States" + (tags.Count == 0 ? "" : ", with your languages: " + string.Join(", ", tags)), shown + " Your languages and their order are the same as on this PC, and only their region is another one.", "", "United States")); else all.Add(Line(Home_, 0, Land, "Claude would see another one than the United States", "Not the United States: " + string.Join(", ", other) + ".", Gap, "not the United States: " + string.Join(", ", other)));
+        return all;
     }
     static readonly string[] Secret = { "SSH keys", "Saved logins", "Browser history", "Terminal history" };
     static readonly Dictionary<string, string[]> Groups = new Dictionary<string, string[]> {
@@ -115,13 +128,13 @@ static class Found {
         if (!app.StartsWith("v2rayN", StringComparison.OrdinalIgnoreCase)) return "In your VPN app, switch from \"Rule\" or \"Direct\" to \"Global\", then check again. You can switch back whenever Claude is closed.";
         return "In v2rayN, at the bottom of its window, set \"Routing\" (\u8DEF\u7531) to \"Global\" (\u5168\u5C40), then check again. To keep your rules for your other apps instead, give Claude a port of its own, once: 1. In Settings > Option Setting (\u53C2\u6570\u8BBE\u7F6E), turn on \"Enable second mixed port\" (\u5F00\u542F\u7B2C\u4E8C\u4E2A\u672C\u5730\u76D1\u542C\u7AEF\u53E3). 2. In Settings > Routing Setting (\u8DEF\u7531\u8BBE\u7F6E), open the set that is active and add a rule with only these two things in it: InboundTag \"socks2\", outbound \"proxy\". Move it to the top. Claude Guard then finds that port by itself.";
     }
-    /// What Claude's servers get to know, as far as the app showed it in tests. `offset`: this PC's time zone
-    public static List<Row> Sent(Version windows, TimeSpan offset, string culture) {
-        string zone = "UTC" + (offset < TimeSpan.Zero ? "-" : "+") + offset.ToString(offset.Minutes == 0 ? "%h" : @"h\:mm"); return new List<Row> {
+    /// What Claude's servers get to know, as far as the app showed it in tests. `zone` and `culture`: what Claude is shown
+    public static List<Row> Sent(Version windows, string zone, string culture) {
+        return new List<Row> {
             Line(Sends, 2, "What you write, and files that Claude reads for you", "All of it", "That is how Claude works: it answers on Anthropic's servers. Whatever Claude opens, or a program that it starts shows it, goes there too.", "", "all of it"),
             Line(Sends, 2, "Where your files are, and your name in Git", "The path of the folder it works in, for example C:\\Users\\Alex\\Projects", "So Claude's servers get the name of your user folder with it. Claude Code also sends your name in Git, the branch and the latest commits of a project.", "", "paths, name in Git"),
             Line(Sends, 2, "Your VPN's address and country", "Not your real one", "Claude's servers can tell that it is a VPN's. Claude Guard does not hide that.", "", "the VPN's"),
-            Line(Sends, 2, "Time zone, language and region", zone + (culture == "" ? "" : ", " + culture), "As they are set on this PC. Claude Guard does not change or disguise them.", "", "as on this PC"),
+            Line(Sends, 2, "Time zone, language and region", zone + (culture == "" ? "" : ", " + culture), "What the Claude app is shown (see \"" + Home_ + "\"). If a command that Claude runs for you prints the time or the date of this PC, that goes there as well.", "", "what Claude is shown"),
             Line(Sends, 2, "About this PC", "Windows " + windows.Build + ", its kind of processor, how much memory it has, and the version of the app", "The app sends the name of this PC as well. Claude Guard tells it that this PC is called \"PC\".", "", "Windows version, processor, memory"),
             Line(Sends, 2, "Your account, and a number for this installation", "So that Anthropic knows it is you", "Your account, a random number that the app made when it was set up, and cookies like those of a website. Signing in also asks two other companies whether you are a person: Cloudflare and hCaptcha.", "", "yes"),
             Line(Sends, 2, "How you use the app, and its errors", "What you click, and what went wrong", "Anthropic's app sends this by itself, as its privacy policy says.", "", "yes") };
@@ -165,12 +178,13 @@ static class Found {
     public static List<Row> Guards(State s) {
         var all = new List<Row>(); Func<string, Func<Row, bool>, List<Row>> of = (g, which) => s.Rows.Where(r => r.Group == g && which(r)).ToList(); Func<Row, int> tried = r => { var m = Regex.Match(r.Short, @"(\d+) (ways )?tried"); return m.Success ? int.Parse(m.Groups[1].Value) : 0; };
         foreach (var x in s.Switches) {
-            var rows = x.Id == "vpn" ? of(Out, r => true) : x.Id == "address" ? of(Net, r => r.Title != Where) : x.Id == "location" ? of(Net, r => r.Title == Where) : x.Id == "keys" ? of(Files, r => Secret.Contains(r.Title)) : x.Id == "account" ? of(Files, r => r.Title == "Passwords that Windows keeps" || r.Title == "Your other programs") : x.Id == "vpnfiles" ? of(Files, r => r.Title == "Your VPN app's own files") : null;
+            var rows = x.Id == "vpn" ? of(Out, r => true) : x.Id == "address" ? of(Net, r => r.Title != Where) : x.Id == "location" ? of(Net, r => r.Title == Where) : x.Id == "keys" ? of(Files, r => Secret.Contains(r.Title)) : x.Id == "account" ? of(Files, r => r.Title == "Passwords that Windows keeps" || r.Title == "Your other programs") : x.Id == "vpnfiles" ? of(Files, r => r.Title == "Your VPN app's own files") : x.Id == "zone" ? of(Home_, r => r.Title == Hours) : x.Id == "region" ? of(Home_, r => r.Title == Land) : null;
             var line = new Row { Group = x.Part, Title = x.Title, Level = 2, Value = "On" }; var gap = rows == null ? new List<Row>() : rows.Where(r => r.Level == 0).ToList(); var vpn = x.Id == "vpn" ? s.Rows.FirstOrDefault(r => r.Group == Vpn && r.Level == 0) : null;
             if (x.Open) { line.Level = 1; line.Value = "Off, as you chose"; }
             else if (vpn != null) { bool ask = vpn.Do.StartsWith("confirm "); line.Level = ask ? 1 : 0; line.Value = ask ? "Waits for your answer: is this your VPN?" : vpn.Title + ": " + Lower(vpn.Value); }
             else if (gap.Count > 0) { line.Level = 0; line.Value = "Has a gap: " + string.Join(", ", gap.Select(r => Lower(r.Title))); }
             else if (rows != null && rows.Count == 0) { line.Level = s.Checked ? 1 : 2; line.Value = s.Checked ? "Could not be tried" : "On"; }
+            else if (x.Id == "zone" || x.Id == "region") line.Value = x.Id == "zone" ? "On: Claude sees Los Angeles" : "On: Claude sees the United States";
             else if (rows != null) { int n = x.Id == "address" ? rows.Max(tried) : rows.Sum(tried); line.Value = n > 0 ? "On: " + n + " ways tried, all refused" : "On: closed"; }
             all.Add(line);
         }

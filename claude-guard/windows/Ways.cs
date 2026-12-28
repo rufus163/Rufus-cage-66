@@ -44,6 +44,15 @@ static class Ways {
     static object Com(string name) { var t = name.StartsWith("{") ? Type.GetTypeFromCLSID(new Guid(name), true) : Type.GetTypeFromProgID(name, true); return Activator.CreateInstance(t); }
     static object Call(object o, string name, params object[] a) { return o.GetType().InvokeMember(name, BindingFlags.InvokeMethod | BindingFlags.GetProperty, null, o, a); }
 
+    /// Where the engine of the Claude app looks for the time zone, the region and your languages
+    public static IEnumerable<Way> Home() {
+        Func<string, Func<string>, Way> w = (n, f) => new Way { Name = n, Do = f }; yield return w("zone", () => Environment.GetEnvironmentVariable("TZ"));
+        yield return w("place", () => { var s = new StringBuilder(100); return GetUserDefaultGeoName(s, 100) > 0 ? "" + s : Rc(Marshal.GetLastWin32Error()); }); yield return w("forms", () => { var s = new StringBuilder(100); return GetUserDefaultLocaleName(s, 100) > 0 ? "" + s : Rc(Marshal.GetLastWin32Error()); });
+        yield return w("languages", () => { using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Control Panel\International\User Profile")) return string.Join(",", (k == null ? null : k.GetValue("Languages") as string[]) ?? new string[0]); });
+    }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern int GetUserDefaultGeoName(StringBuilder s, int n);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern int GetUserDefaultLocaleName(StringBuilder s, int n);
+
     // ---------- reading ----------
     public static IEnumerable<Way> Read(bool slow) {
         Func<string, Func<string>, Way> w = (n, f) => new Way { Name = n, Do = f }; Func<string, Func<string>, Way> l = (n, f) => new Way { Name = n, Do = f, Patience = 60 };

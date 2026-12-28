@@ -25,7 +25,7 @@ using System.Threading;
 [assembly: TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 
 static class Program {
-    public const string Version = "3.1";
+    public const string Version = "3.2";
     public static readonly string Exe = Assembly.GetExecutingAssembly().Location, Folder = Path.GetDirectoryName(Exe), Data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Claude Guard");
     /// "x" of --name=x, and "" of --name
     public static string Option(string name) { return Environment.GetCommandLineArgs().Skip(1).Where(a => a == name || a.StartsWith(name + "=", StringComparison.Ordinal)).Select(a => a.Length > name.Length ? a.Substring(name.Length + 1) : "").FirstOrDefault(); }
@@ -45,14 +45,14 @@ static class Program {
         int i = int.Parse(share.Split('/')[0]), n = int.Parse(share.Split('/')[1]); if (part == "check") { Console.WriteLine(Inside()); Console.Out.Flush(); Environment.Exit(0); }
         // your own folders and your drives: only whether they open, nothing of what is in them
         if (part == "files") { foreach (string place in (Environment.GetEnvironmentVariable("CG_PLACES") ?? "").Split('|')) { int at = place.IndexOf('='); if (at < 1) continue; string got; try { got = "WORKS " + (System.IO.Directory.EnumerateFileSystemEntries(place.Substring(at + 1)).Take(1).Count() > 0 ? "" : "empty"); } catch (Exception e) { got = "(refused) " + e.GetType().Name + " " + (System.Runtime.InteropServices.Marshal.GetHRForException(e) & 0xFFFF); } Console.WriteLine("@@ " + place.Substring(0, at) + "\n" + got); } Console.Out.Flush(); Environment.Exit(0); }
-        var all = (part == "read" ? Ways.Read(false) : part == "private" ? Ways.Private(home) : part == "works" ? Ways.Works() : Ways.Out(0)).Where((w, k) => k % n == i); foreach (var w in all) { string got = w.Try(); Console.WriteLine("@@ " + w.Name + "\n" + got.TrimEnd()); Console.Out.Flush(); } Environment.Exit(0); return 0;
+        var all = (part == "read" ? Ways.Read(false) : part == "private" ? Ways.Private(home) : part == "works" ? Ways.Works() : part == "home" ? Ways.Home() : Ways.Out(0)).Where((w, k) => k % n == i); foreach (var w in all) { string got = w.Try(); Console.WriteLine("@@ " + w.Name + "\n" + got.TrimEnd()); Console.Out.Flush(); } Environment.Exit(0); return 0;
     }
     /// Claude Check, as Claude would run it. Red only what gives away an address; of the rest, what is worth knowing
     static string Inside() {
         var rows = new List<Row>(); var facts = Gather.All(null);
         foreach (var f in Judge.All(facts)) {
             bool address = f.Level == Level.Real && (f.Group == Group.Address || f.Group == Group.Cards || f.Group == Group.Network); if (!address && !Regex.IsMatch(f.Title, "^(Added certificates|Apps you have|Serial numbers|Name of the PC|Microphone|Camera|Clipboard|Time zone|Region|Languages|Websites looked up lately|Recent files|Notifications)$")) continue;
-            if (!address && f.Group == Group.Place && f.Level != Level.Fine || f.Title == "Serial numbers" || f.Title == "Apps you have" || f.Title == "Clipboard") f.Level = Level.Fine;      // it may see these: nothing is disguised
+            if (!address && f.Group == Group.Place && f.Level != Level.Fine || f.Title == "Serial numbers" || f.Title == "Apps you have" || f.Title == "Clipboard") f.Level = Level.Fine;      // it may see these
             rows.Add(new Row { Group = address ? Found.Net : Found.Seen, Level = address ? 0 : f.Level == Level.Fine ? 2 : 1, Title = f.Title, Value = f.Value ?? "", Why = f.Why ?? "", Fix = f.Fix ?? "", Short = f.Short ?? "", Tags = f.Tags });
         }
         return Talk.Json.Serialize(rows);
