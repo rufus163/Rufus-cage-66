@@ -1,0 +1,98 @@
+// What the tries behind the wall mean: were they told anything about you, and did anything leave this PC? Needs no Windows, so it can be
+// tested anywhere. The tries themselves (Ways.cs) are not told what to look for: they pass on what they got, and it is judged out here.
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Text;
+using System.Text.RegularExpressions;
+
+/// One way that was tried, and what it got
+class Tried { public string Name, Got; public bool Refused { get { return Got.StartsWith("(refused)") || Got.StartsWith("(no answer)"); } } }
+
+static class Found {
+    /// The output of the program that tries: "@@ name", and below it what it got
+    public static List<Tried> Read(string text) { return Regex.Split(text ?? "", @"(?m)^@@ ").Skip(1).Select(p => { int i = p.IndexOf('\n'); return new Tried { Name = (i < 0 ? p : p.Substring(0, i)).Trim(), Got = i < 0 ? "" : p.Substring(i + 1).Trim() }; }).ToList(); }
+
+    /// Which of your own things are in there. `own`: kind ("IPv4", "IPv6", "router", "card", "name") and value
+    public static HashSet<string> Told(string text, IEnumerable<KeyValuePair<string, string>> own) {
+        var found = new HashSet<string>(); var raw = new List<byte[]>(); foreach (Match m in Regex.Matches(text, @"raw:([A-Za-z0-9+/=]+)")) try { raw.Add(Convert.FromBase64String(m.Groups[1].Value)); } catch (FormatException) { }
+        string plain = Regex.Replace(text, @"raw:[A-Za-z0-9+/=]+", ""); var sixes = new HashSet<string>(Regex.Matches(plain, @"(?<![0-9A-Fa-f:])[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}(?![0-9A-Fa-f:])").Cast<Match>().Select(m => Half(m.Value)).Where(h => h != null));
+        foreach (var o in own) {
+            string v = o.Value; IPAddress a; bool there = false;
+            if (IPAddress.TryParse(v, out a) && a.GetAddressBytes().Length == 16) { var b = a.GetAddressBytes(); bool near = b[0] == 0xfe; var part = near ? b : b.Take(8).ToArray(); there = near ? plain.IndexOf(v, StringComparison.OrdinalIgnoreCase) >= 0 : sixes.Contains(Half(v)); there |= raw.Any(r => At(r, part, 1)); }
+            else if (a != null) { var b = a.GetAddressBytes(); there = Regex.IsMatch(plain, @"(?<![\d.])" + Regex.Escape(v) + @"(?!\d|\.\d)") || raw.Any(r => At(r, b, 4) || Word(r, v)); }
+            else if (o.Key == "card") { string bare = Regex.Replace(v, "[^0-9A-Fa-f]", ""); var b = Enumerable.Range(0, bare.Length / 2).Select(i => Convert.ToByte(bare.Substring(i * 2, 2), 16)).ToArray(); there = Regex.IsMatch(plain, "(?<![0-9A-Fa-f])" + string.Join("[-: ]?", Enumerable.Range(0, bare.Length / 2).Select(i => bare.Substring(i * 2, 2))) + "(?![0-9A-Fa-f])", RegexOptions.IgnoreCase) || raw.Any(r => At(r, b, 1)); }
+            else there = plain.IndexOf(v, StringComparison.OrdinalIgnoreCase) >= 0 || raw.Any(r => Word(r, v)); if (there) found.Add(o.Key);
+        }
+        return found;
+    }
+    static string Half(string text) { IPAddress a; if (!text.Contains(":") || !IPAddress.TryParse(text, out a)) return null; var b = a.GetAddressBytes(); return b.Length == 16 && b.Take(8).Any(x => x != 0) ? BitConverter.ToString(b, 0, 8) : null; }
+    static bool Word(byte[] all, string word) { return new[] { Encoding.ASCII, Encoding.Unicode }.Any(e => At(all.Select(Small).ToArray(), e.GetBytes(word.ToLowerInvariant()), 1)); }
+    static byte Small(byte b) { return b >= 65 && b <= 90 ? (byte)(b + 32) : b; }
+    public static bool At(byte[] all, byte[] what, int step) { for (int i = 0; i + what.Length <= all.Length; i += step) { int j = 0; while (j < what.Length && all[i + j] == what[j]) j++; if (j == what.Length) return true; } return false; }
+
+    /// The packets in a recording (pcapng)
+    public static List<byte[]> Packets(byte[] d) {
+        var all = new List<byte[]>(); for (int at = 0; at + 12 <= d.Length; ) { int kind = BitConverter.ToInt32(d, at), size = BitConverter.ToInt32(d, at + 4); if (size < 12 || at + size > d.Length) break; if (kind == 6 && size > 32) { int n = BitConverter.ToInt32(d, at + 20); if (n > 0 && 28 + n <= size) all.Add(d.Skip(at + 28).Take(n).ToArray()); } at += size; } return all;
+    }
+    /// Whether a packet belongs to way number `i` of round `set`: it goes to that way's address, or has its mark or its name in it
+    public static bool Left(byte[] p, int set, int i) {
+        string label = "cg-" + set + "-" + i; var name = new[] { (byte)label.Length }.Concat(Encoding.ASCII.GetBytes(label)).ToArray(); var small = p.Select(Small).ToArray();
+        return At(p, IPAddress.Parse(Four(set, i)).GetAddressBytes(), 1) || At(p, IPAddress.Parse(Six(set, i)).GetAddressBytes(), 1) || At(small, Encoding.ASCII.GetBytes("cgp-" + set + "-" + i + "-"), 1) || At(small, name, 1) || At(small, Encoding.ASCII.GetBytes(label + "."), 1);
+    }
+    public static string Four(int set, int i) { return (set == 0 ? "203.0.113." : "198.18." + set + ".") + i; }
+    public static string Six(int set, int i) { return "2001:db8:77:" + set + "::" + i.ToString("x"); }
+
+    // ---------- the lines of the check ----------
+    public const string Net = "Your Real Address", Files = "Your Private Files", Out = "Ways Around the VPN", App = "Claude Itself", Seen = "What Stays Visible", Vpn = "Your VPN";
+    static Row Line(string group, int level, string title, string value, string why, string fix = "", string brief = null) { return new Row { Group = group, Level = level, Title = title, Value = value, Why = why, Fix = fix, Short = brief ?? value }; }
+    const string Gap = "The protection has a gap here, so Claude is not started. Restart Windows and look again. If it stays red, copy the report and tell whoever gave you Claude Guard: it has no addresses or names in it.";
+
+    /// `read`: what the ways to read got; `own`: what they must not get. Red for an address or your router, green for the rest
+    public static List<Row> Reading(List<Tried> read, List<KeyValuePair<string, string>> own) {
+        var all = new List<Row>(); var told = read.ToDictionary(t => t, t => Told(t.Got, own)); int n = read.Count;
+        Action<string, string, string> one = (kind, title, what) => {
+            bool have = own.Any(o => o.Key == kind); var by = told.Where(t => t.Value.Contains(kind)).Select(t => t.Key.Name).ToList(); if (!have) { all.Add(Line(Net, 2, title, "This PC has none now", what)); return; }
+            if (n < 20) all.Add(Line(Net, 0, title, "Could not be tried", what, Gap)); else if (by.Count > 0) all.Add(Line(Net, 0, title, "Claude can read it", what + " It got through by: " + string.Join(", ", by) + ".", Gap, "can be read by: " + string.Join(", ", by))); else all.Add(Line(Net, 2, title, "Hidden: " + n + " ways were tried", what, "", "hidden, " + n + " ways tried"));
+        };
+        one("IPv6", "Your IPv6 address", "It leads to your home, and its first half stays the same for a long time. IPv6 stays on for you and your other apps; only Claude cannot see it.");
+        one("IPv4", "Your IPv4 address", "The one of this PC at home, and the one your provider gave you."); one("router", "Your router", "Its address, and the name servers it gives this PC."); return all;
+    }
+    /// `tried`: the ways to open your files; `there`: which of them exist on this PC
+    public static List<Row> Private(List<Tried> tried, HashSet<string> there) {
+        var all = new List<Row>(); if (tried.Count < 10) { all.Add(Line(Files, 0, "Your private files", "Could not be tried", "Whether Claude can open them is not known.", Gap)); return all; }
+        foreach (var g in Groups) { var part = tried.Where(t => g.Value.Any(x => t.Name.StartsWith(x))).ToList(); if (part.Count == 0) continue; var open = part.Where(t => t.Got.StartsWith("OPENED")).Select(t => t.Name).ToList(); bool any = part.Any(t => there.Contains(t.Name));
+            if (open.Count > 0) all.Add(Line(Files, 0, g.Key, "Claude can open them", "Opened: " + string.Join(", ", open) + ".", Gap, "can be opened: " + string.Join(", ", open))); else all.Add(Line(Files, 2, g.Key, any ? "Closed to Claude" : "Closed to Claude (none found here)", About[g.Key], "", "closed")); }
+        return all;
+    }
+    static readonly Dictionary<string, string[]> Groups = new Dictionary<string, string[]> {
+        { "SSH keys", new[] { "SSH" } }, { "Saved logins", new[] { "logins in files", "saved passwords", "Chrome's logins", "Firefox" } }, { "Browser history", new[] { "Chrome's history", "Edge's history" } }, { "Terminal history", new[] { "terminal history" } }, { "Documents and other files", new[] { "documents", "downloads", "a file of yours" } }, { "Your other programs", new[] { "getting into", "writing into", "a startup item" } } };
+    static readonly Dictionary<string, string> About = new Dictionary<string, string> {
+        { "SSH keys", "With them somebody could sign in to your servers." }, { "Saved logins", "Those of Git, GitHub, AWS, Docker, Kubernetes, your browsers and Windows itself." }, { "Browser history", "Every page you visited in Chrome and Edge." }, { "Terminal history", "The commands you typed, sometimes with passwords in them." },
+        { "Documents and other files", "Claude can only use folders that you give to it, further down in this window." }, { "Your other programs", "Claude can neither look into running programs nor make something start with Windows." } };
+
+    /// `tried`: the ways out; `packets`: what left this PC meanwhile, null if that could not be recorded; `own` as above
+    public static List<Row> Leaving(List<Tried> tried, List<byte[]> packets, int set, List<KeyValuePair<string, string>> own) {
+        var all = new List<Row>(); if (tried.Count < 30) { all.Add(Line(Out, 0, "Ways around the VPN", "Could not be tried", "Whether Claude can go around your VPN is not known.", Gap)); return all; }
+        foreach (var g in Exits) {
+            var part = tried.Where(t => g.Value.Contains(Number(t))).ToList(); if (part.Count == 0) continue; var bad = new List<string>();
+            foreach (var t in part) { int i = Number(t); string name = t.Name.Substring(t.Name.IndexOf(' ') + 1); if (t.Got.Contains("CONNECTED") || t.Got.Contains("IT RAN") && !Regex.IsMatch(t.Got, @"saw: network ([2-9]|\d\d)") || Told(t.Got, own.Where(o => o.Key != "name" && o.Key != "card")).Count > 0 || packets != null && packets.Any(p => Left(p, set, i))) bad.Add(name); }
+            if (bad.Count > 0) all.Add(Line(Out, 0, g.Key, "Something got out", "It got through by: " + string.Join(", ", bad) + ".", Gap, "got out: " + string.Join(", ", bad))); else all.Add(Line(Out, 2, g.Key, "Closed: " + part.Count + (part.Count == 1 ? " way was tried" : " ways were tried"), Exit[g.Key], "", "closed, " + part.Count + " tried"));
+        }
+        if (packets == null) all.Add(Line(Out, 1, "The recording of what left this PC", "Did not work this time", "Claude Guard records for a moment what leaves this PC, to be sure that nothing of its tries does. Without it, it only knows that every try was refused.", "Look again. Another program that records the network may be running (pktmon)."));
+        return all;
+    }
+    static int Number(Tried t) { int n; return int.TryParse(t.Name.Split(' ')[0], out n) ? n : 0; }
+    static readonly Dictionary<string, int[]> Exits = new Dictionary<string, int[]> {
+        { "Direct connections", new[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 19 } }, { "Name lookups", new[] { 10, 11, 12, 13 } }, { "Your router and devices at home", new[] { 14, 15, 16, 17, 18 } }, { "Programs that Claude starts", new[] { 20, 21, 22, 23, 35, 41 } }, { "Windows itself, asked by Claude", new[] { 24, 25, 26, 27, 28, 29, 39, 40 } }, { "Being started outside of the wall", new[] { 30, 31, 32, 33, 34, 36, 37, 38 } }, { "Voice and video calls", new[] { 42 } } };
+    static readonly Dictionary<string, string> Exit = new Dictionary<string, string> {
+        { "Direct connections", "IPv4 and IPv6, TCP and UDP, ping, and connections tied to one network card." }, { "Name lookups", "Looking up a website's name can tell your provider and your router where you go. Claude has your VPN do it." }, { "Your router and devices at home", "Asking them can give away your real address, and what else is in your home." }, { "Programs that Claude starts", "They are behind the same wall." },
+        { "Windows itself, asked by Claude", "Downloads, network folders, printers and installers that Windows would do for any program, outside of the VPN." }, { "Being started outside of the wall", "Scheduled tasks, services, WMI, Explorer, Linux and virtual machines." }, { "Voice and video calls", "Calls look for the shortest way, and tell the other side your addresses." } };
+
+    /// The report to copy: no addresses, names, folders or serial numbers
+    public static string Text(State s) {
+        var lines = new List<string> { "Claude Guard " + Program.Version + " for Windows: " + (s.Running ? s.Pause != "" ? "Claude is open and paused" : "Claude is open" : s.Good ? "ready" : "not ready") }; for (int l = 0; l < 3; l++) { var part = s.Rows.Where(r => r.Level == l && !string.IsNullOrEmpty(r.Short)).ToList(); if (part.Count == 0) continue; lines.Add(""); lines.Add(Report.LevelName((Level)l)); lines.AddRange(part.Select(r => "  " + r.Title + ": " + r.Short)); } return string.Join("\r\n", lines);
+    }
+}

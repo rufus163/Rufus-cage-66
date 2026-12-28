@@ -89,8 +89,8 @@ static class ClaudeHere {
     // ---------- signatures ----------
     const string Anthropic = "Anthropic, PBC";
     /// Whether nobody has changed the program since it was signed, and whose signature that is
-    static bool Whole(string file, out string by) {
-        by = Pc.Try(() => { var c = new X509Certificate2(X509Certificate.CreateFromSignedFile(file)); var m = Regex.Match(c.Subject, "(?:^|, )O=(?:\"([^\"]+)\"|([^,]+))"); return m.Success ? m.Groups[1].Value + m.Groups[2].Value : c.GetNameInfo(X509NameType.SimpleName, false); }); if (by == null) return false;
+    public static bool Whole(string file, out string by, bool program = true) {
+        by = !program ? "" : Pc.Try(() => { var c = new X509Certificate2(X509Certificate.CreateFromSignedFile(file)); var m = Regex.Match(c.Subject, "(?:^|, )O=(?:\"([^\"]+)\"|([^,]+))"); return m.Success ? m.Groups[1].Value + m.Groups[2].Value : c.GetNameInfo(X509NameType.SimpleName, false); }); if (by == null) return false;
         var f = new FileInfo_ { Size = Marshal.SizeOf(typeof(FileInfo_)), Path = file }; IntPtr p = Marshal.AllocHGlobal(f.Size); Marshal.StructureToPtr(f, p, false); var how = new Guid("00AAC56B-CD44-11d0-8CC2-00C04FC295EE");
         try { var d = new Trust { Size = Marshal.SizeOf(typeof(Trust)), Ui = 2, What = 1, File = p, Do = 1, Flags = 0x1000 }; int rc = WinVerifyTrust(new IntPtr(-1), ref how, ref d); d.Do = 2; WinVerifyTrust(new IntPtr(-1), ref how, ref d); return rc == 0; } finally { Marshal.DestroyStructure(p, typeof(FileInfo_)); Marshal.FreeHGlobal(p); }
     }

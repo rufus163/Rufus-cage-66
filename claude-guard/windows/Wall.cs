@@ -1,0 +1,82 @@
+// The wall, put together: the account, the empty network with the passage, the rules in Windows' filter, the closed doors, and less
+// trust than your own programs have. Only the service (Service.cs) can put it up, as it takes the rights of Windows itself.
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Security.Principal;
+using System.Text;
+using Microsoft.Win32;
+using Microsoft.Win32.SafeHandles;
+
+/// What is kept between two starts, where only Windows and administrators can read it
+static class Kept {
+    public const string Key = @"SOFTWARE\Claude Guard";
+    public static string Text(string name) { using (var k = Registry.LocalMachine.OpenSubKey(Key)) return k == null ? null : k.GetValue(name) as string; }
+    public static void Text(string name, string value) { using (var k = Registry.LocalMachine.CreateSubKey(Key)) if (value == null) k.DeleteValue(name, false); else k.SetValue(name, value); }
+    public static List<string> List(string name) { return (Text(name) ?? "").Split('\n').Where(x => x != "").ToList(); }
+    public static void List(string name, IEnumerable<string> all) { Text(name, string.Join("\n", all.Distinct())); }
+    /// Encrypted for Windows itself (the account that the service runs as)
+    public static string Secret(string name) { string s = Text(name); if (s == null) return null; try { return Encoding.UTF8.GetString(Crypt(Convert.FromBase64String(s), false)); } catch (System.ComponentModel.Win32Exception) { return null; } catch (FormatException) { return null; } }
+    public static void Secret(string name, string value) { Text(name, value == null ? null : Convert.ToBase64String(Crypt(Encoding.UTF8.GetBytes(value), true))); }
+    static byte[] Crypt(byte[] b, bool on) { var a = new Blob { n = b.Length, p = Marshal.AllocHGlobal(b.Length + 1) }; Marshal.Copy(b, 0, a.p, b.Length); Blob c; try { Win.Check(on ? CryptProtectData(ref a, null, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 1, out c) : CryptUnprotectData(ref a, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 1, out c), "secret"); } finally { Marshal.FreeHGlobal(a.p); } var d = new byte[c.n]; Marshal.Copy(c.p, d, 0, c.n); return d; }
+    [StructLayout(LayoutKind.Sequential)] struct Blob { public int n; public IntPtr p; }
+    [DllImport("crypt32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CryptProtectData(ref Blob a, string name, IntPtr b, IntPtr c, IntPtr d, int flags, out Blob made);
+    [DllImport("crypt32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CryptUnprotectData(ref Blob a, IntPtr name, IntPtr b, IntPtr c, IntPtr d, int flags, out Blob made);
+}
+
+class Wall : IDisposable {
+    public const string Name = "ClaudeGuard", About = "Claude runs in this account. Made by Claude Guard; its uninstaller removes it."; public const int Door = 7171, Trust = 8000;
+    public readonly SecurityIdentifier Sid; public readonly int Session; public readonly Dictionary<string, string> Variables; public readonly string Home; public readonly StringBuilder Said = new StringBuilder();
+    readonly SafeFileHandle entered, token; readonly IntPtr hive; readonly int network; readonly Passage passage; readonly Doors doors; readonly object one = new object();
+    public Passage Passage { get { return passage; } }
+
+    /// `open`: null while websites may be asked for, or why not. `allowed`: the same for one website
+    public Wall(int session, Func<int> vpn, Func<string> open, Func<string, string> allowed) {
+        Session = session; Win.Privilege("SeTcbPrivilege", "SeAssignPrimaryTokenPrivilege", "SeIncreaseQuotaPrivilege", "SeBackupPrivilege", "SeRestorePrivilege", "SeSecurityPrivilege", "SeTakeOwnershipPrivilege", "SeDebugPrivilege");
+        // one that was left standing, if the service was ended the hard way
+        Left();
+        string password = Kept.Secret("account"); bool anew = password == null; if (anew) password = Account.Password(); Account.Make(Name, About, password, anew); if (anew) Kept.Secret("account", password);
+        try { entered = Account.Enter(Name, password); } catch (System.ComponentModel.Win32Exception) { password = Account.Password(); Account.Make(Name, About, password, true); Kept.Secret("account", password); entered = Account.Enter(Name, password); }
+        Sid = Account.Sid(Name); try {
+            hive = Account.Load(entered, Name); Variables = Account.Variables(entered); Home = Variables["USERPROFILE"]; Win.Session(entered, session);
+            token = Win.Less(entered, Doors.Groups); Win.Trust(token, Trust); if (Kept.Text("marked") != Sid.Value) { Win.Mark(Home, false, Trust); Win.Mark(@"USERS\" + Sid.Value, true, Trust); Win.Mark(@"USERS\" + Sid.Value + "_Classes", true, Trust); Kept.Text("marked", Sid.Value); }
+            Desktop.Open(Sid, true); Desktop.Names(session, Sid, true);
+            network = Network.Make("Claude Guard"); Kept.Text("network", network + "@" + Boot); passage = new Passage(network, Door, vpn, open, allowed); Firewall.Shut(Sid, network, s => Said.AppendLine(s));
+            doors = new Doors(Sid, Mine()) { Loop = Network.Cards(network) }; foreach (string d in Kept.List("closed")) doors.Did.Add(d); Said.Append(doors.Shut(true)); Kept.List("closed", doors.Did); Settings();
+        } catch { Dispose(); throw; }
+    }
+    /// How programs of the account learn about the passage. Everything else is refused, so this is only so that they need not find out the hard way
+    void Settings() {
+        string by = "http://127.0.0.1:" + Door, no = "localhost,127.0.0.1,::1"; foreach (string v in new[] { "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY" }) { Variables[v] = by; } Variables["NO_PROXY"] = no; Variables["NODE_USE_ENV_PROXY"] = "1"; Variables.Remove("OneDrive"); Variables.Remove("COWORK_DISABLED");
+        using (var k = Registry.Users.CreateSubKey(Sid.Value + @"\Software\Microsoft\Windows\CurrentVersion\Internet Settings")) { k.SetValue("ProxyEnable", 1); k.SetValue("ProxyServer", "127.0.0.1:" + Door); k.SetValue("ProxyOverride", "localhost;127.0.0.1;[::1]"); k.DeleteValue("AutoConfigURL", false); k.SetValue("AutoDetect", 0); }
+        using (var k = Registry.Users.CreateSubKey(Sid.Value + @"\Software\Policies\Microsoft\Edge")) { k.SetValue("HideFirstRunExperience", 1); k.SetValue("StartupBoostEnabled", 0); k.SetValue("BackgroundModeEnabled", 0); k.SetValue("WebRtcLocalhostIpHandling", "disable_non_proxied_udp"); }
+    }
+    /// The link by which the browser hands a sign-in back to Claude leads to the Claude in here
+    public void Links(string exe) { using (var k = Registry.Users.CreateSubKey(Sid.Value + @"_Classes\claude")) { k.SetValue("", "URL:Claude"); k.SetValue("URL Protocol", ""); using (var c = k.CreateSubKey(@"shell\open\command")) c.SetValue("", "\"" + exe + "\" " + Flags + " \"%1\""); } }
+    public const string Flags = "--proxy-server=http://127.0.0.1:7171 --force-webrtc-ip-handling-policy=disable_non_proxied_udp";
+
+    /// Starts a program behind the wall. It and all that it starts are in one job, and end with it
+    public Started Start(string line, string folder, SafeHandle output, bool window, out SafeFileHandle job, Dictionary<string, string> more = null) {
+        lock (one) { var j = Win.Job(); try { Network.Join(j, network); var v = new Dictionary<string, string>(Variables, StringComparer.OrdinalIgnoreCase); if (more != null) foreach (var p in more) v[p.Key] = p.Value; var made = Win.Start(token, line, folder, v, new SafeHandle[] { j }, output, null, window); job = j; return made; } catch { j.Dispose(); throw; } }
+    }
+    /// To be called again and again: Windows forgets a part of it when a service starts anew or a network card comes. Returns whether it had to do something
+    public bool Again() { if (!doors.Changed) return false; doors.Again(true); return true; }
+    public void Folders() { doors.Use(Mine()); Kept.List("closed", doors.Did); }
+    static string[] Mine() { return Kept.List("folders").Concat(new[] { Program.Folder }).ToArray(); }
+    /// Counts up each time Windows starts. Networks of their own are gone then, and their numbers may belong to somebody else
+    static string Boot { get { using (var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters")) return "" + (k == null ? null : k.GetValue("BootId")); } }
+    static void Left() { var was = (Kept.Text("network") ?? "").Split('@'); int old; if (was.Length == 2 && was[1] == Boot && was[1] != "" && int.TryParse(was[0], out old) && old > 1) Network.Remove(old); Kept.Text("network", null); }
+
+    public void Dispose() {
+        if (passage != null) passage.Dispose(); if (network > 1) { Network.Remove(network); Kept.Text("network", null); } if (hive != IntPtr.Zero) Account.Unload(entered, hive); if (token != null) token.Dispose(); if (entered != null) entered.Dispose();
+    }
+    /// Takes away everything that Windows would otherwise keep. The account's own folder goes with it, and with that Claude's sign-in and chats kept on this PC
+    public static void Remove(Action<string> say) {
+        Win.Privilege("SeBackupPrivilege", "SeRestorePrivilege", "SeSecurityPrivilege", "SeTakeOwnershipPrivilege", "SeDebugPrivilege"); Left();
+        var sid = Account.Sid(Name); Firewall.Open(false, say); if (sid == null) return;
+        var doors = new Doors(sid, Kept.List("folders").ToArray()); foreach (string d in Kept.List("closed")) doors.Did.Add(d); say(doors.Shut(false)); foreach (var s in System.Diagnostics.Process.GetProcesses().Select(p => p.SessionId).Distinct()) try { Desktop.Names(s, sid, false); } catch (Exception e) { say(e.Message); } try { Desktop.Close(sid); } catch (Exception e) { say(e.Message); }
+        foreach (string f in Kept.List("folders")) try { Shared.Folder(f, sid, false); } catch (Exception e) { say(f + ": " + e.Message); } Account.Remove(Name); say("account removed");
+    }
+}
