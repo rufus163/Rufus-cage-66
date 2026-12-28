@@ -55,7 +55,7 @@ jobs:
           cd ~; touch .zsh_history .bash_history .zshrc .netrc .npmrc Library/Preferences/MobileMeAccounts.plist Library/Preferences/com.apple.LaunchServices.QuarantineEventsV2; mkdir -p .ssh .aws .gnupg .kube .config/gcloud .config/gh .docker .zsh_sessions Library/LaunchAgents Library/Cookies "Library/Application Support/"{Google,"Microsoft Edge",BraveSoftware,Arc,Vivaldi,Firefox,MobileSync}; cd - > /dev/null
           (python3 claude-guard/test/proxy.py 1082 /tmp/hosts &) ; sleep 1; mkdir -p ~/.config/onlyvpn; echo 1082 > ~/.config/onlyvpn/port
           curl -s --noproxy '' -x http://127.0.0.1:1082 https://claude.ai/cdn-cgi/trace | sed -n 's/^ip=//p' > /tmp/ip; for i in $(seq 0 255); do echo "$(cut -d. -f1-3 /tmp/ip).$i"; done > ~/.config/onlyvpn/addresses      # GitHub's Macs change between neighbours
-          for i in $(seq 60); do [ -e /tmp/claude.done ] && break; sleep 1; done; ls -d /Applications/Claude*.app
+          for i in $(seq 150); do [ -e /tmp/claude.done ] && break; sleep 1; done; ls -d /Applications/Claude.app || { tail -5 /tmp/claude.log; exit 1; }
       - name: Claude Check without the wall
         run: cd "/Applications/Claude Check.app/Contents/MacOS" && ./ClaudeCheck --test | tail -1; ./ClaudeCheck --ways | tee /tmp/before; ./ClaudeCheck --text --full
       - name: Claude Check behind the wall
@@ -80,9 +80,9 @@ jobs:
           shot() { screencapture -x /tmp/s.png; sips -Z 1500 -s format jpeg -s formatOptions 60 /tmp/s.png --out /tmp/s.jpg >/dev/null; echo "PICTURE $1 $(base64 -i /tmp/s.jpg | tr -d '\n')"; }
           (bash onlyvpn.sh claudecheck > /tmp/check.log 2>&1 &) ; sleep 25; shot check; cat /tmp/check.log; pkill -x ClaudeCheck; sleep 2; : > /tmp/hosts
           (bash onlyvpn.sh claude > /tmp/guard.log 2>&1 &) ; sleep 35; shot claude; cat /tmp/guard.log; head -30 ~/Library/Logs/onlyvpn.log | cut -c1-300
-          ps -axo pid,ppid,comm | grep -i '[C]laude' | cut -c1-150; pgrep -f 'Claude Helper .Renderer' > /dev/null; echo "--- macOS about each part of the running Claude app"; /tmp/probe ask $(pgrep -f 'Claude.app/Contents/'); "/Applications/Claude Check.app/Contents/MacOS/ClaudeCheck" --text | grep 'wall around'; echo "--- asked the VPN for"; sort /tmp/hosts | uniq -c; echo "--- connections"; lsof -nP -i -a -c Claude | head -20 || true
+          ps -axo pid,ppid,comm | grep -i '[C]laude' | cut -c1-150; pgrep -f 'Claude Helper .Renderer' > /dev/null; echo "--- macOS about each part of the running Claude app"; /tmp/probe ask $(pgrep -f 'Claude.app/Contents/'); "/Applications/Claude Check.app/Contents/MacOS/ClaudeCheck" --text | grep 'wall around' | grep 'holds, around all'; echo "--- asked the VPN for"; sort /tmp/hosts | uniq -c; echo "--- connections"; lsof -nP -i -a -c Claude | head -20 || true
           echo "--- refused"; log show --last 60s --style compact --predicate 'eventMessage CONTAINS "deny" AND process == "kernel"' 2>/dev/null | grep -oE '(Claude|node|disclaimer)[^ ]*\([0-9]+\) deny.*' | sed -E 's/\([0-9]+\)//g' | sort | uniq -c | sort -rn | head -60 | cut -c1-200
-          pkill -x Claude; sleep 4; open -a Claude; sleep 12; echo "--- the same, started the normal way"; /tmp/probe ask $(pgrep -x Claude) || true; "/Applications/Claude Check.app/Contents/MacOS/ClaudeCheck" --text | grep 'wall around'
+          pkill -x Claude; sleep 4; open -a Claude; sleep 12; echo "--- the same, started the normal way"; /tmp/probe ask $(pgrep -x Claude) || true; "/Applications/Claude Check.app/Contents/MacOS/ClaudeCheck" --text | grep 'wall around' | grep 'none, started the normal way'
       - name: The disk image itself, for downloading
         if: success() || failure()
         run: cd /tmp/out && shasum -a 256 *.dmg && base64 -i "Claude Check.dmg" | tr -d '\n' | fold -w 8000 | sed 's/^/DMGPART /'

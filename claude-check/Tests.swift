@@ -68,6 +68,7 @@ func test() -> Bool {
     var bare = Facts(); bare.proxy = "127.0.0.1:7890"; bare.claude = Claude(app: true, genuine: true); expect("also when nothing was found", missing(bare).isEmpty && red(bare).isEmpty)
     bare.wall = true; bare.denied = Set(checklist.map(\.name)); expect("also behind the wall", missing(bare).isEmpty && findings(bare).first { $0.title == "Browser history" }?.short == "cannot be read")
     bare.ways = [Way(group: .out, name: "tied to a card, IPv4", open: false)]; expect("a way around the VPN, tried behind the wall", level(bare, past) == .fine); bare.ways = [Way(group: .out, name: "tied to a card, IPv4", open: true)]; expect("and found open", level(bare, past) == .real)
+    var six = Facts(); six.wall = true; six.services = [Service(name: "Wi-Fi", card: "en0", six: false)]; six.denied = ["Whether IPv6 is switched on"]; expect("IPv6 refused is not IPv6 off", findings(six).first { $0.title == "Whether IPv6 is switched on" }?.short == "cannot be read" && level(six, "IPv6 is switched off") == nil)
     expect("nothing found is not the same as refused", findings(Facts()).first { $0.title == "Browser history" }?.short == "none")
     // no VPN, no network
     f = demo; f.tunnels = []; f.proxy = nil; f.cards.removeAll { $0.card == "utun4" }; f.claudeSees = f.claudeSees.map { Seen(site: $0.site, address: "198.51.100.24", country: "DE") }

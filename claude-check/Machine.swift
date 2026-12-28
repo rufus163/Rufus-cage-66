@@ -88,7 +88,9 @@ func claudeHere() -> Claude? {
         c.running = !NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty
         if c.running {
             c.links = openConnections(); let parts = run("/usr/bin/pgrep", "-f", url.path + "/Contents/").split(whereSeparator: \.isNewline).compactMap { Int32($0) }
-            c.parts = parts.count; c.walled = parts.filter(isWalled).count
+            c.parts = parts.count
+            // Claude's helpers have small sandboxes of their own at any time, so the main program decides
+            c.walled = NSRunningApplication.runningApplications(withBundleIdentifier: id).allSatisfy { isWalled($0.processIdentifier) } ? parts.filter(isWalled).count : 0
         }
     }
     let desktop = json("Library/Application Support/Claude/claude_desktop_config.json"), code = json(".claude.json"), settings = json(".claude/settings.json")
@@ -159,7 +161,7 @@ extension Facts {
         func no(_ check: String, _ refused: Bool) { if refused { f.denied.insert(check) } }
         let store = SCDynamicStoreCreate(nil, "claudecheck" as CFString, nil, nil) == nil
         for check in ["Name servers", "Name of your network", "Hardware address of your router"] { no(check, store) }
-        no("Whether IPv6 is switched on", f.services.isEmpty); no("Address of your router at home", f.gateways.isEmpty && wallHere != nil); no("Wi-Fi country", f.wifiCountry == nil)
+        no("Whether IPv6 is switched on", f.services.first.map { !run("/usr/sbin/networksetup", "-getinfo", $0.name).contains("IPv6: ") } ?? true); no("Address of your router at home", f.gateways.isEmpty && wallHere != nil); no("Wi-Fi country", f.wifiCountry == nil)
         no("Wi-Fi networks you have used", barred("/Library/Preferences/SystemConfiguration")); no("Serial number and hardware ID", f.serial == nil && f.hardware == nil)
         no("SSH keys without a passphrase", barred(".ssh")); no("Terminal history", barred(".zsh_history") || barred(".bash_history")); no("Keys in your Terminal settings", barred(".zshrc"))
         no("Saved logins", [".aws", ".config/gh", ".config/gcloud", ".docker", ".npmrc", ".kube", ".netrc"].contains(where: barred)); no("Apple Account", barred("Library/Preferences/MobileMeAccounts.plist")); no("List of your downloads", barred(downloadList))

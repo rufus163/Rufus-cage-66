@@ -58,7 +58,7 @@ func findings(_ f: Facts) -> [Finding] {
             short: "\(six.count) on \(unique(six.map(\.card)).joined(separator: ", "))")
     }
     let open = f.services.filter { s in s.six && !six.contains { $0.card == s.card } }.map(\.name)
-    if f.wall { }      // behind the wall it does not matter whether IPv6 is on
+    if f.denied.contains("Whether IPv6 is switched on") { }      // then an empty list means nothing
     else if !open.isEmpty {
         add(.connection, .hint, "IPv6 is still switched on", open.joined(separator: ", "), "These have no public IPv6 address now, but get one as soon as a network offers it, such as at a friend's or over a phone.",
             fix: "Switch it off for them too.", action: turnOffSix(open), short: count(open.count, "connection", "connections"), tags: open)
@@ -157,7 +157,7 @@ func findings(_ f: Facts) -> [Finding] {
             if c.running && !f.wall {
                 let title = "The wall around Claude now", all = c.walled == c.parts && c.parts > 0
                 if all { add(.claude, .fine, title, "holds, around all \(c.parts) parts of it", "This was asked of macOS about the running Claude app itself: it is refused your keys, your histories and the network settings. So Claude cannot read most of what is shown here as readable.", short: "holds, around all \(c.parts) parts") }
-                else if c.walled > 0 && c.walled < c.parts { add(.claude, .hint, title, "around \(c.walled) of \(c.parts) parts of it", "Asked of macOS about the running Claude app. Without the wall, some parts of Claude have a small sandbox of their own, so this is most likely a normal start.", fix: "For the wall, quit Claude and start it with the launcher.", short: "\(c.walled) of \(c.parts) parts") }
+                else if c.walled > 0 && c.walled < c.parts { add(.claude, .hint, title, "around \(c.walled) of \(c.parts) parts of it", "Asked of macOS about the running Claude app. Its main program is behind the wall, but something else started another part of Claude outside it, such as Chrome with the Claude extension.", fix: "Quit Claude and that browser, then start Claude with the launcher.", short: "\(c.walled) of \(c.parts) parts") }
                 else { add(.claude, .hint, title, "none", "Asked of macOS about the running Claude app: it was started the normal way, so nothing is refused.", fix: "For the wall, quit Claude and start it with the launcher.", short: "none, started the normal way") }
             }
             if f.wall { add(.claude, .fine, "App sandbox", "the wall stands in for it", "The Claude app has none of its own. The wall is macOS's sandbox too, put around the app from outside before it starts.", short: "the wall stands in for it") }
