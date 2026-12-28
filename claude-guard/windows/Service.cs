@@ -32,7 +32,7 @@ class Service : ServiceBase {
 
     protected override void OnStart(string[] args) {
         Prepare(); asked = Now; gate = new Gate(s => port == 0 ? null : Vpn.See(s, port), IsReal, a => Kept.List("confirmed").Any(c => Gate.Same(c, a)) || Options.Unpaused && Cleared(a), () => Now, () => Vpn.Behind(port)); gate.Changed += Passes;
-        NetworkChange.NetworkAddressChanged += (s, e) => Moved(); Talk.Listen(() => Account.Sid(Wall.Name), Answer); foreach (ThreadStart t in new ThreadStart[] { Watch, Eyes, Late }) new Thread(t) { IsBackground = true }.Start(); Say("started, " + Program.Version);
+        NetworkChange.NetworkAddressChanged += (s, e) => Moved(); Talk.Listen(() => Account.Sid(Wall.Name), Answer); foreach (ThreadStart t in new ThreadStart[] { Watch, Eyes, Late, Ring }) new Thread(t) { IsBackground = true }.Start(); Say("started, " + Program.Version);
     }
     /// The network of this PC is another one, or may be: nothing that was found out before counts
     void Moved() { gate.Doubt(); lock (cleared) cleared.Clear(); Task.Run(() => Known()); }
@@ -217,6 +217,10 @@ class Service : ServiceBase {
         Say("gate: " + now); if (now != Why.Open) Cut(); if (wall == null) return; lock (one) { now = gate.State; if (runs.Count == 0) return; bool ice = now == Why.New || now == Why.Real; if (ice == frozen) return; foreach (var r in runs) Win.Freeze(r.Job, ice); frozen = ice; }
         // an address that was not seen before could be a new one of your own provider's: yours are found out anew
         if (now == Why.New || now == Why.Real) Task.Run(() => { try { Show(); if (now == Why.New) { Known(); gate.Look(); } } catch (Exception e) { Say("window: " + e.Message); } });
+    }
+    /// The Claude app wants to tell you something, and Windows does not do that for it: the helper does
+    void Ring() {
+        Bell b = null; while (!over) { Thread.Sleep(b == null ? 2000 : 1000); try { Wall w = wall; if (w == null || !state.Running) { b = null; continue; } if (b == null) b = new Bell(w.Home); else if (!frozen && b.Look() > 0) Hand.Ask("notice", "", session); } catch (Exception e) { Say("notifications: " + e.Message); Thread.Sleep(10000); } }
     }
     /// Brings up the window, as you, to say why Claude is paused
     void Show() { SafeFileHandle t; if (!WTSQueryUserToken(session, out t)) return; using (t) using (Win.Start(t, "\"" + Program.Exe + "\"", Program.Folder, Account.Variables(t), new SafeHandle[0], null, null, true)) { } }

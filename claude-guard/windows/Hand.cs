@@ -1,5 +1,5 @@
 // A small helper that runs with your own rights while Claude is open, for what Windows does not do between two accounts: it opens a folder in your Explorer when
-// Claude asks for that, and hands over files that you drag onto Claude's window. It has no way to the internet for Claude, and starts nothing but Explorer with a folder.
+// Claude asks for that, hands over files that you drag onto Claude's window, and shows a notification when Claude wants to tell you something. It has no way to the internet for Claude, and starts nothing but Explorer with a folder.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -14,23 +14,23 @@ using System.Windows.Forms;
 using Microsoft.Win32.SafeHandles;
 
 static class Hand {
-    static string Pipe { get { return @"\\.\pipe\Claude Guard hand " + Process.GetCurrentProcess().SessionId; } }
+    static string Pipe(int session) { return @"\\.\pipe\Claude Guard hand " + session; } static int Here { get { using (var p = Process.GetCurrentProcess()) return p.SessionId; } }
     // ---------- behind the wall ----------
-    /// `what`: "folder" with the path of one, or of a file that is to be marked in its folder
-    public static int Ask(string what, string about) {
-        for (int i = 0; i < 20; i++) { using (var h = CreateFile(Pipe, 0x40000000, 0, IntPtr.Zero, 3, 0, IntPtr.Zero)) if (!h.IsInvalid) { var b = Encoding.UTF8.GetBytes(what + "\t" + about.Trim().Trim('"') + "\n"); int n; return WriteFile(h, b, b.Length, out n, IntPtr.Zero) ? 0 : 1; } Thread.Sleep(100); } return 2;
+    /// `what`: "folder" with the path of one, or of a file that is to be marked in its folder. Or "notice", which the service asks for: its session is not yours, so it names yours
+    public static int Ask(string what, string about, int session = -1) {
+        for (int i = 0; i < 20; i++) { using (var h = CreateFile(Pipe(session < 0 ? Here : session), 0x40000000, 0, IntPtr.Zero, 3, 0, IntPtr.Zero)) if (!h.IsInvalid) { var b = Encoding.UTF8.GetBytes(what + "\t" + about.Trim().Trim('"') + "\n"); int n; return WriteFile(h, b, b.Length, out n, IntPtr.Zero) ? 0 : 1; } Thread.Sleep(100); } return 2;
     }
     // ---------- out here, as you ----------
     /// `sid`: Claude's account, which may write into the pipe and nothing else
     public static int Run(string sid) {
         new Thread(() => { for (;;) try { Listen(sid); } catch (Exception e) { Console.WriteLine(e.Message); Thread.Sleep(1000); } }) { IsBackground = true }.Start();
-        Application.EnableVisualStyles(); using (var c = new Catcher()) Application.Run(new ApplicationContext()); return 0;
+        Application.EnableVisualStyles(); using (var c = new Catcher()) using (var t = new Teller()) { teller = t; Application.Run(new ApplicationContext()); } return 0;
     }
     static void Listen(string sid) {
         IntPtr sd; int size; var sa = new Attributes(); Check(ConvertStringSecurityDescriptorToSecurityDescriptor("D:P(A;;0x12019b;;;" + sid + ")(A;;GA;;;OW)(A;;GA;;;SY)S:(ML;;NW;;;LW)", 1, out sd, out size)); sa.length = Marshal.SizeOf(typeof(Attributes)); sa.sd = sd;
-        try { using (var p = CreateNamedPipe(Pipe, 0x00000001, 0x8, 4, 4096, 4096, 0, ref sa)) {      // only towards here, and not from other PCs
+        try { using (var p = CreateNamedPipe(Pipe(Here), 0x00000001, 0x8, 4, 4096, 4096, 0, ref sa)) {      // only towards here, and not from other PCs
             Check(!p.IsInvalid); if (!ConnectNamedPipe(p, IntPtr.Zero) && Marshal.GetLastWin32Error() != 535) return; var all = new MemoryStream(); var b = new byte[4096]; int n; while (all.Length < 70000 && ReadFile(p, b, b.Length, out n, IntPtr.Zero) && n > 0) all.Write(b, 0, n);
-            var q = Encoding.UTF8.GetString(all.ToArray()).TrimEnd('\n').Split('\t'); if (q.Length == 2 && q[0] == "folder") { string line = Explorer(q[1], Directory.Exists, File.Exists, Final); if (line != null) Process.Start(new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), line) { UseShellExecute = false }).Dispose(); }
+            var q = Encoding.UTF8.GetString(all.ToArray()).TrimEnd('\n').Split('\t'); if (q[0] == "notice") { var t = teller; if (t != null) t.Tell(); } if (q.Length == 2 && q[0] == "folder") { string line = Explorer(q[1], Directory.Exists, File.Exists, Final); if (line != null) Process.Start(new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), line) { UseShellExecute = false }).Dispose(); }
         } } finally { LocalFree(sd); }
     }
     /// What Explorer is told, or null: only folders on this PC's own drives. A folder that leads to a network would be reached past the VPN. A file is never opened, only marked
@@ -42,6 +42,25 @@ static class Hand {
     /// A line for what the service writes down, without names of files
     static void Note(string what) { ThreadPool.QueueUserWorkItem(x => Talk.Say(new Dictionary<string, string> { { "do", "note" }, { "what", what } }, 1000)); }
     static void Check(bool good) { if (!good) throw new System.ComponentModel.Win32Exception(); }
+
+    /// Whether a program is one of those behind the wall. Only the service knows. Null: it did not say
+    static bool? Ours(int id) { string said = Talk.Say(new Dictionary<string, string> { { "do", "inside" }, { "what", "" + id } }, 1000); if (said == null) { Note("no answer: " + Talk.Why); return null; } return said.Contains("yes"); }
+
+    static volatile Teller teller;
+    /// Shows a notification for Claude (see Bell.cs). A click on it brings Claude to the front
+    sealed class Teller : Control {
+        readonly NotifyIcon icon = new NotifyIcon { Text = "Claude Guard" }; long last = -60000; static long Now { get { return Stopwatch.GetTimestamp() * 1000 / Stopwatch.Frequency; } }
+        public Teller() { CreateHandle(); try { icon.Icon = Icon.ExtractAssociatedIcon(Program.Exe); } catch (Exception) { icon.Icon = SystemIcons.Information; } icon.BalloonTipClicked += (s, e) => { icon.Visible = false; Front(); }; icon.BalloonTipClosed += (s, e) => icon.Visible = false; }
+        public void Tell() { BeginInvoke(new Action(() => { if (Now - last < 3000) return; last = Now; icon.Visible = true; icon.ShowBalloonTip(10000, "Claude", "Claude is done, or has a question for you.", ToolTipIcon.None); Note("a notification"); })); }
+        protected override void Dispose(bool on) { icon.Dispose(); base.Dispose(on); }
+        /// Claude's window, or null while it has none
+        static IntPtr Window() {
+            IntPtr found = IntPtr.Zero; var known = new Dictionary<int, bool>(); EnumWindows((w, x) => { if (!IsWindowVisible(w) || GetWindow(w, 4) != IntPtr.Zero) return true; var s = new StringBuilder(200); if (GetWindowText(w, s, 200) == 0) return true; int id; GetWindowThreadProcessId(w, out id); bool is_; if (!known.TryGetValue(id, out is_)) known[id] = is_ = App(id) && Ours(id) == true; if (is_) found = w; return !is_; }, IntPtr.Zero); return found;
+        }
+        static bool App(int id) { try { using (var p = Process.GetProcessById(id)) return p.ProcessName.Equals("claude", StringComparison.OrdinalIgnoreCase); } catch (ArgumentException) { return false; } catch (InvalidOperationException) { return false; } }
+        /// Without a window it is only next to the clock: started once more, the app shows its window by itself
+        static void Front() { IntPtr w = Window(); if (w == IntPtr.Zero) { Talk.Say(new Dictionary<string, string> { { "do", "start" } }); for (int i = 0; i < 30 && (w = Window()) == IntPtr.Zero; i++) Thread.Sleep(200); } if (w == IntPtr.Zero) return; if (IsIconic(w)) ShowWindow(w, 9); SetForegroundWindow(w); }
+    }
 
     /// Files that you drag onto a window of Claude's: Windows does not hand them to a program of another account, but it does let you paste them. So a pane that cannot be seen
     /// lies over that window while you drag something over it, takes what you drop, and pastes it there
@@ -58,8 +77,7 @@ static class Hand {
             IntPtr w = GetAncestor(WindowFromPoint(m), 2); int id; if (w == IntPtr.Zero || w == pane.Handle) return; GetWindowThreadProcessId(w, out id); if (!Inside(id)) return; Note("it is over Claude"); over = w; Box at; GetWindowRect(w, out at); pane.Over = w; SetWindowPos(pane.Handle, (IntPtr)(-1), at.left, at.top, at.right - at.left, at.bottom - at.top, 0x50);
         }
         void Away() { over = IntPtr.Zero; ShowWindow(pane.Handle, 0); }
-        /// Whether a program is one of those behind the wall. Only the service knows
-        bool Inside(int id) { KeyValuePair<long, bool> k; if (known.TryGetValue(id, out k) && Now - k.Key < 5000) return k.Value; string said = Talk.Say(new Dictionary<string, string> { { "do", "inside" }, { "what", "" + id } }, 1000); if (said == null) { Note("no answer: " + Talk.Why); return false; } bool is_ = said.Contains("yes"); known[id] = new KeyValuePair<long, bool>(Now, is_); return is_; }
+        bool Inside(int id) { KeyValuePair<long, bool> k; if (known.TryGetValue(id, out k) && Now - k.Key < 5000) return k.Value; bool? is_ = Ours(id); if (is_ != null) known[id] = new KeyValuePair<long, bool>(Now, is_ == true); return is_ == true; }
         bool seen; void See(string what) { if (!seen) Note(what); seen = true; }
         public void Dispose() { UnhookWinEvent(h); clock.Dispose(); pane.Dispose(); }
     }
@@ -81,6 +99,7 @@ static class Hand {
         static void Wait(int ms) { var t = Stopwatch.StartNew(); while (t.ElapsedMilliseconds < ms) { Application.DoEvents(); Thread.Sleep(5); } }
     }
 
+    delegate bool Each(IntPtr w, IntPtr x); [DllImport("user32.dll")] static extern bool EnumWindows(Each f, IntPtr x); [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr w, int how); [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr w, StringBuilder s, int n); [DllImport("user32.dll")] static extern bool IsIconic(IntPtr w);
     delegate void Hook(IntPtr hook, int what, IntPtr w, int a, int b, int thread, int time);
     [StructLayout(LayoutKind.Sequential)] struct Spot { public int x, y; } [StructLayout(LayoutKind.Sequential)] struct Box { public int left, top, right, bottom; } [StructLayout(LayoutKind.Sequential)] struct Attributes { public int length; public IntPtr sd; public int inherit; }
     [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(int first, int last, IntPtr dll, Hook f, int process, int thread, int how); [DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr h);

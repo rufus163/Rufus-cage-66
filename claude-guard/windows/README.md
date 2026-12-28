@@ -129,6 +129,7 @@ Setting up, checking and starting may take a while. Once Claude is open, it shou
 - **Git, SSH and GitHub** use your own sign-ins and keys, all through your VPN. Settings that lead to your VPN app's port, as one makes them for Git or npm, do no harm.
 - **Opening a folder** in Claude opens it in your own Explorer.
 - **Dragging files** onto Claude works by a small helper with your own rights, which pastes them there.
+- **Notifications** come from Claude Guard: when Claude is done or has a question, Windows shows "Claude is done, or has a question for you.", and a click on it brings Claude to the front. What it is about is not in it, and it has no buttons to answer with.
 - **Light and dark** follow Windows at once.
 - **Voice, screenshots, keyboard shortcut, keeping the PC awake, local servers** work without a switch.
 
@@ -152,7 +153,7 @@ Each of these could show Anthropic your real address, as each runs outside of th
 - Network folders, such as those of a NAS: Windows would fetch them past the VPN.
 - The "real path" of a file, for programs that insist on asking Windows for it in one step (cargo and uv, for example). Windows ties that to the same right that opens network folders. Node and Python find it out in another way.
 - Your browser: links and the sign-in open in an Edge of Claude's own account, behind the same wall. There, one part of Edge's own protection is switched off (the extra container around each page), because pages stay blank with it in any second account. The rest of Edge's protection stays on, and your own Edge is not changed.
-- **Notifications**: Windows refuses them to a program of another account. The service behind them runs outside of the wall, so it stays closed.
+- Notifications of Claude's own, with their text and buttons. Windows shows them only for programs that it trusts like your own. With that trust Claude could send text to the windows of your other programs, and through the same door 29 other services of Windows would answer it, the one for your location among them. So Claude Guard shows a simple one instead.
 - The passwords that your browser or Windows keeps for you, and files that are only in OneDrive's cloud (not tried).
 
 ## If the VPN drops at a bad moment
