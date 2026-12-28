@@ -1,0 +1,77 @@
+# Claude Guard for Windows
+
+Open this instead of Claude. It looks at what Claude could find out on your PC, and opens the ordinary Claude app only when your VPN is its only way online and your real address and private files are closed to it. Then it keeps watching.
+
+It is not a virtual machine: the Claude window is the normal one, on your normal desktop. For Windows 11, and Windows 10 from version 2004.
+
+## Start it
+
+Double-click **`Claude Guard.exe`** (or `build.cmd`, which makes it from the source in this folder with the compiler that is part of Windows). The first time, press **Set up**. Windows asks for administrator rights once.
+
+If Windows says that it does not know the publisher: the program is not signed. Choose **More info > Run anyway**. If Smart App Control is on, Windows does not start unsigned programs at all.
+
+1. Turn on your VPN app. Claude Guard finds its port by itself. (In the VPN app it is called HTTP port, mixed port or system proxy.)
+2. The first time, it shows the address that websites see. If that is your VPN's, press **This is my VPN**.
+3. When it is green, press **Start Claude**. The first time, Claude is downloaded from Anthropic, and you sign in once: Claude here does not share the sign-in of a Claude or browser you already have.
+4. To work on files, give Claude their folder with **Give a folder to Claude**.
+
+## What it does
+
+| | |
+|---|---|
+| **No VPN** | Claude is not started. If the VPN drops while it is open, Claude has no internet until it is back |
+| **An address you have not confirmed** | Claude is not started, or is paused: its programs stand still and every connection is closed |
+| **Something is red** | Claude is not started |
+| **Red** | gives away your real address, opens your private files, or is a gap in the protection |
+| **Orange** | might be a risk; Claude can still be started |
+| **Green** | not a risk |
+
+Closed to Claude: your real IPv4 and IPv6 address, your router, devices at home, other apps' connections, name servers, event logs, SSH keys, saved logins, browser history, terminal history, and every file outside of the folders you gave it.
+
+Your own settings stay as they are, IPv6 stays on, and other apps and your router are not affected.
+
+## How it works, and why it needs administrator rights
+
+A firewall rule stops connections, but any program can still *read* the addresses of this PC. So Claude runs
+
+- in a **Windows account of its own**, to which your files are closed,
+- in a **network of its own** (a compartment, which is part of Windows) that has no network card in it, and so no address to read. The only door leads to your VPN app's port, and it takes nothing but requests for websites,
+- behind **rules in Windows' own filter** for that account, in case something got out of that network,
+- with the parts of Windows **closed** that answer for anybody: WMI, the settings of your network cards, network folders, and services that would start programs or fetch files for Claude,
+- with **less trust than your other programs**: it cannot type into them, follow your keyboard or look at your screen.
+
+Only Windows itself can make these, so a small service of Claude Guard does. It runs only while Claude Guard or Claude is open. Claude gets fewer rights than your other programs, not more.
+
+## What stays visible
+
+A native app cannot be kept from everything. Claude can still see
+
+- the PC's name, its hardware and serial numbers, also the hardware address of its network cards, and which programs are installed,
+- the name of your user folder, but not what is in it,
+- the titles of your open windows and simple text in them, and what you copy,
+- your time zone, language and region. Claude's servers can tell that you use a VPN. Neither is disguised.
+
+## What does not work in there
+
+- **Cowork**, which needs a virtual machine and a service of its own.
+- The name `localhost` in programs that Claude starts. `127.0.0.1` works.
+- Network folders, and folders on drives without permissions (FAT, exFAT).
+- Your browser: links and the sign-in open in an Edge of Claude's own account.
+
+Between two looks at the address a few seconds can pass. Before each new connection it is never older than four seconds.
+
+## Remove it
+
+**Settings > Apps > Installed apps > Claude Guard > Uninstall**, or **Remove Claude Guard** in its window. That takes away the service, Claude's account with its sign-in and what Claude kept there, the downloaded Claude, all rules, and everything that was closed for that account, from this version and any older one. Folders you gave to Claude stay, with the permissions they had before. A Claude app that you installed yourself is not touched.
+
+## For developers
+
+```bat
+"Claude Guard.exe" --test                       judges made-up PCs
+"Claude Guard.exe" --demo=ready                 the window with a made-up PC (first, red, busy, running, paused, offline, setup)
+"Claude Guard.exe" --do=state                   what the service knows, as JSON (also check, start, stop, confirm --what=ADDRESS)
+```
+
+`proof/` compares the ways to build such a wall: nothing, an AppContainer, an account, an account with filter rules, an empty network, and all of it together. Each way to read something or get out (`Ways.cs`) is tried in all of them, and packets that leave the PC are recorded from outside. `test.ps1` uses the finished app as a person would. Both change the PC they run on; GitHub runs them on Windows Server 2025 and Windows 11.
+
+Not made by Anthropic.

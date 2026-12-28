@@ -42,10 +42,15 @@ class Wall : IDisposable {
         Sid = Account.Sid(Name); try {
             hive = Account.Load(entered, Name); Variables = Account.Variables(entered); Home = Variables["USERPROFILE"]; Win.Session(entered, session);
             token = Win.Less(entered, Doors.Groups); Win.Trust(token, Trust); if (Kept.Text("marked") != Sid.Value) { Win.Mark(Home, false, Trust); Win.Mark(@"USERS\" + Sid.Value, true, Trust); Win.Mark(@"USERS\" + Sid.Value + "_Classes", true, Trust); Kept.Text("marked", Sid.Value); }
-            Desktop.Open(Sid, true); Desktop.Names(session, Sid, true);
+            There(session, Sid, true); Desktop.Names(session, Sid, true);
             network = Network.Make("Claude Guard"); Kept.Text("network", network + "@" + Boot); passage = new Passage(network, Door, vpn, open, allowed); Firewall.Shut(Sid, network, s => Said.AppendLine(s));
             doors = new Doors(Sid, Mine()) { Loop = Network.Cards(network) }; foreach (string d in Kept.List("closed")) doors.Did.Add(d); Said.Append(doors.Shut(true)); Kept.List("closed", doors.Did); Settings();
         } catch { Dispose(); throw; }
+    }
+    /// The desktop belongs to your session, and a service is in one of its own: a helper over there opens it for the account, or takes that back
+    static void There(int session, SecurityIdentifier sid, bool on) {
+        if (System.Diagnostics.Process.GetCurrentProcess().SessionId == session) { if (on) Desktop.Open(sid, true); else Desktop.Close(sid); return; }
+        SafeFileHandle me, there; Win.Check(Win.OpenProcessToken(Win.GetCurrentProcess(), 0xF01FF, out me), "own rights"); using (me) { Win.Check(Win.DuplicateTokenEx(me, 0x2000000, IntPtr.Zero, 2, 1, out there), "own rights"); using (there) { Win.Session(there, session); using (var p = Win.Start(there, "\"" + Program.Exe + "\" --desktop " + sid.Value + (on ? " on" : " off"), Program.Folder, Account.Variables(there), new SafeHandle[0])) if (!p.Wait(20000) || p.Code != 0) throw new InvalidOperationException("Your desktop could not be opened for Claude (" + p.Code.ToString("x") + ")."); } }
     }
     /// How programs of the account learn about the passage. Everything else is refused, so this is only so that they need not find out the hard way
     void Settings() {
@@ -76,7 +81,7 @@ class Wall : IDisposable {
     public static void Remove(Action<string> say) {
         Win.Privilege("SeBackupPrivilege", "SeRestorePrivilege", "SeSecurityPrivilege", "SeTakeOwnershipPrivilege", "SeDebugPrivilege"); Left();
         var sid = Account.Sid(Name); Firewall.Open(false, say); if (sid == null) return;
-        var doors = new Doors(sid, Kept.List("folders").ToArray()); foreach (string d in Kept.List("closed")) doors.Did.Add(d); say(doors.Shut(false)); foreach (var s in System.Diagnostics.Process.GetProcesses().Select(p => p.SessionId).Distinct()) try { Desktop.Names(s, sid, false); } catch (Exception e) { say(e.Message); } try { Desktop.Close(sid); } catch (Exception e) { say(e.Message); }
+        var doors = new Doors(sid, Kept.List("folders").ToArray()); foreach (string d in Kept.List("closed")) doors.Did.Add(d); say(doors.Shut(false)); foreach (var s in System.Diagnostics.Process.GetProcesses().Select(p => p.SessionId).Distinct()) { try { Desktop.Names(s, sid, false); } catch (Exception e) { say(e.Message); } if (s != 0) try { There(s, sid, false); } catch (Exception e) { say(e.Message); } } 
         foreach (string f in Kept.List("folders")) try { Shared.Folder(f, sid, false); } catch (Exception e) { say(f + ": " + e.Message); } Account.Remove(Name); say("account removed");
     }
 }

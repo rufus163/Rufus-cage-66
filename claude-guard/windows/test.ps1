@@ -27,7 +27,7 @@ function Settle($seconds = 150) { $t = [Diagnostics.Stopwatch]::StartNew(); do {
 function Until($seconds, $what) { $t = [Diagnostics.Stopwatch]::StartNew(); do { Start-Sleep -Milliseconds 400; $s = Tell state; if (& $what $s) { return [int]$t.Elapsed.TotalSeconds } } while ($t.Elapsed.TotalSeconds -lt $seconds); -1 }
 function Rows($s) { foreach ($r in $s.Rows | Sort-Object Level) { "        $(('RED   ', 'orange', 'green ')[$r.Level]) $($r.Group): $($r.Title): $($r.Short)" } }
 function Red($s) { ($s.Rows | Where-Object Level -eq 0 | ForEach-Object Title) -join '; ' }
-function Log { '---- what the service wrote down'; $f = 'C:\ProgramData\Claude Guard\log.txt'; if (Test-Path $f) { Get-Content $f | ForEach-Object { '   ' + $_.Substring(0, [Math]::Min(500, $_.Length)) } } }
+function Log { '---- errors that Windows wrote down'; Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 1, 2 } -MaxEvents 5 -ErrorAction SilentlyContinue | Where-Object Message -match 'Claude' | ForEach-Object { '   ' + ($_.Message -replace '\s+', ' ').Substring(0, [Math]::Min(600, ($_.Message -replace '\s+', ' ').Length)) }; '---- what the service wrote down'; $f = 'C:\ProgramData\Claude Guard\log.txt'; if (Test-Path $f) { Get-Content $f | ForEach-Object { '   ' + $_.Substring(0, [Math]::Min(500, $_.Length)) } } }
 # everything of Windows that the guard touches, to compare before and after
 function Touched {
     foreach ($k in 'SYSTEM\CurrentControlSet\Services\Tcpip\Parameters', 'SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces', 'SYSTEM\CurrentControlSet\Services\Dnscache\Parameters', 'SYSTEM\CurrentControlSet\Control\Nsi', 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\NetworkList') { "$k " + (Get-Acl "HKLM:\$k").Sddl }
@@ -44,7 +44,7 @@ if ($Part -eq 'use') {
     '---- with a "VPN" that lets out with the real address'; Vpn $true; Tell check | Out-Null; $s = Settle; Rows $s; "took $($s.Took) s"; Expect 'red: the real address' ((Red $s) -match "What Claude's servers would see"); Tell start | Out-Null; $s = Settle; Expect 'it does not start Claude' (-not $s.Running)
 }
 # from here on Claude Guard cannot find out this PC's address on the internet, so that of the made-up VPN counts as another one
-New-NetFirewallRule -DisplayName test -Direction Outbound -Program $app -Action Block -RemoteAddress '1.0.0.0-126.255.255.255', '128.0.0.0-223.255.255.255' | Out-Null; if ($Part -ne 'use') { Vpn $true }
+New-NetFirewallRule -DisplayName test -Direction Outbound -Program $app -Action Block -RemoteAddress '1.0.0.0-126.255.255.255', '128.0.0.0-203.0.112.255', '203.0.114.0-223.255.255.255' | Out-Null; if ($Part -ne 'use') { Vpn $true }
 Restart-Service ClaudeGuard -ErrorAction SilentlyContinue; Tell check | Out-Null; $s = Settle; if ($Part -eq 'use') { Rows $s }; Expect 'red: an address that is not confirmed' ((Red $s) -match 'have not confirmed' -and -not $s.Good)
 foreach ($a in $s.New) { Tell confirm ($a -split ' ')[0] | Out-Null }; $s = Settle 240; '---- after confirming it'; Rows $s; "took $($s.Took) s, Claude $($s.Version)"; Expect 'all green, and Claude is there' ($s.Good -and $s.Version)
 if (-not $s.Good) { Log; exit 1 }
