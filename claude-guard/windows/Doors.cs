@@ -32,6 +32,8 @@ class Doors {
     public void Again(bool on) { if ((Part & 8) != 0) Devices(on); if ((Part & 16) != 0) Services(on); }
     /// Only for tests: some of it. 1 registry, 2 helpers, 4 folders, 8 devices, 16 services
     public int Part = 31; public string But, Only;
+    /// The loopback in the network of its own. Programs that ask for the list of network cards look up its settings, and there is nothing in them
+    public string[] Loop = { };
 
     // ---------- the registry ----------
     // with * at the end: everything below it too. Not below Tcpip\Parameters: network programming starts there
@@ -41,7 +43,7 @@ class Doors {
         @"SYSTEM\CurrentControlSet\Services\iphlpsvc\*", @"SYSTEM\CurrentControlSet\Services\hns\*", @"SYSTEM\CurrentControlSet\Services\WinNat\*", @"SYSTEM\CurrentControlSet\Services\SharedAccess\*", @"SYSTEM\CurrentControlSet\Services\LanmanServer\*", @"SYSTEM\CurrentControlSet\Services\bam\*", @"SYSTEM\CurrentControlSet\Services\WlanSvc\*",
         @"SYSTEM\CurrentControlSet\Control\Nsi\*", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\NetworkList\*", @"SOFTWARE\Microsoft\WlanSvc\*", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Virtualization\*" };
     int Key(string path, bool on, bool below) {
-        SafeRegistryHandle k; int rc = RegOpenKeyEx((IntPtr)unchecked((int)0x80000002), path, 4, 0x60119, out k); if (rc != 0) return rc == 2 ? 0 : -rc; int n = 0;
+        if (on && Loop.Any(l => path.EndsWith(l, StringComparison.OrdinalIgnoreCase))) return 0; SafeRegistryHandle k; int rc = RegOpenKeyEx((IntPtr)unchecked((int)0x80000002), path, 4, 0x60119, out k); if (rc != 0) return rc == 2 ? 0 : -rc; int n = 0;
         using (k) {
             int size = 0; RegGetKeySecurity(k, 4, null, ref size); var b = new byte[size]; if (RegGetKeySecurity(k, 4, b, ref size) == 0) { b = Win.Refuse(b, sid, on ? 0xF003F : 0, below); if (b != null && RegSetKeySecurity(k, 4, b) == 0) n++; }
             for (int i = 0; below; i++) { var name = new StringBuilder(256); int length = 256; if (RegEnumKeyEx(k, i, name, ref length, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero) != 0) break; int m = Key(path + "\\" + name, on, true); if (m > 0) n += m; }
@@ -59,8 +61,20 @@ class Doors {
     // ---------- folders that are open to every account ----------
     static readonly string Root = Path.GetPathRoot(Environment.SystemDirectory), Data = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
     static readonly HashSet<string> Needed = new HashSet<string>(new[] { "Windows", "Program Files", "Program Files (x86)", "Program Files (Arm)", "ProgramData", "Users", "System Volume Information", "Documents and Settings", "PerfLogs" }, StringComparer.OrdinalIgnoreCase);
+    /// What was closed on the disk, now or earlier: to be opened again when all is taken away
+    public readonly HashSet<string> Did = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     void Folders(bool on) {
-        int n = 0; foreach (string d in Mine()) if (Folder(d, on)) n++; Say((on ? "closed " : "opened ") + n + " folders");
+        int n = 0; if (on) { foreach (string d in Mine().Concat(Beside()).Distinct(StringComparer.OrdinalIgnoreCase)) if (Folder(d, true)) { n++; Did.Add(d); } foreach (string r in Roots()) if (Folder(r, true, true)) Did.Add(r); }
+        else foreach (string d in Mine().Concat(Beside()).Concat(Roots()).Concat(Did).Distinct(StringComparer.OrdinalIgnoreCase)) if (Folder(d, false)) n++; Say((on ? "closed " : "opened ") + n + " folders");
+    }
+    /// Whatever is made there later is closed from the start
+    IEnumerable<string> Roots() { return new[] { Root }.Concat(open.Where(o => !Home(o)).SelectMany(Above)).Distinct(StringComparer.OrdinalIgnoreCase); }
+    static bool Home(string o) { return (o + "\\").StartsWith(Path.Combine(Root, "Users") + "\\", StringComparison.OrdinalIgnoreCase); }
+    static IEnumerable<string> Above(string o) { for (string d = Path.GetDirectoryName(o.TrimEnd('\\')); d != null; d = Path.GetDirectoryName(d)) yield return d; }
+    /// What lies next to a folder that Claude may use, and next to those above it. (In your own folder all is closed anyway)
+    IEnumerable<string> Beside() {
+        foreach (string d in open.Where(o => !Home(o)).SelectMany(Above).Concat(new[] { Root }).Distinct(StringComparer.OrdinalIgnoreCase)) { string[] all; try { all = Directory.GetFileSystemEntries(d); } catch (IOException) { continue; } catch (UnauthorizedAccessException) { continue; }
+            foreach (string x in all) if (!Used(x) && !(d == Root && Needed.Contains(Path.GetFileName(x))) && !x.StartsWith(Data, StringComparison.OrdinalIgnoreCase) && !x.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), StringComparison.OrdinalIgnoreCase)) yield return x; }
     }
     /// Those of yours next to Windows' own, what other programs keep for all accounts, and the list of names that some programs write your address into
     IEnumerable<string> Mine() {
@@ -69,9 +83,9 @@ class Doors {
         yield return Path.Combine(Environment.SystemDirectory, @"drivers\etc"); yield return Path.Combine(Root, @"Users\Public");
     }
     bool Used(string d) { return open.Any(o => (o + "\\").StartsWith(d + "\\", StringComparison.OrdinalIgnoreCase)); }
-    bool Folder(string d, bool on) {
+    bool Folder(string d, bool on, bool later = false) {
         try {
-            if ((File.GetAttributes(d) & FileAttributes.ReparsePoint) != 0) return false; using (var h = Win.CreateFile(d, 0x60000, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero)) { if (h.IsInvalid) return false; var was = Win.Security(h); var b = was == null ? null : Win.Refuse(was, sid, on ? 0x1F01FF : 0); return b != null && Win.Security(h, b); }
+            if ((File.GetAttributes(d) & FileAttributes.ReparsePoint) != 0) return false; using (var h = Win.CreateFile(d, 0x60000, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero)) { if (h.IsInvalid) return false; var was = Win.Security(h); var b = was == null ? null : Win.Refuse(was, sid, on ? 0x1F01FF : 0, false, later); return b != null && Win.Security(h, b); }
         } catch (IOException) { return false; } catch (UnauthorizedAccessException) { return false; }
     }
 

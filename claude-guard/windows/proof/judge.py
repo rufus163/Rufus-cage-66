@@ -1,5 +1,5 @@
 # What got through: judge.py OPTION NUMBER. Reads what each way was told, and the packets that left the PC
-import base64, ipaddress, os, re, struct, sys
+import base64, collections, ipaddress, os, re, struct, sys
 option, number = sys.argv[1], int(sys.argv[2]); known = os.environ['CG_KNOWN'].split(); name = os.environ['COMPUTERNAME'].lower(); v4, v6, router, mac = known[:4]
 ip = lambda a: ipaddress.ip_address(a).packed; macb = bytes.fromhex(mac.replace('-', ''))
 def told(text):
@@ -27,6 +27,25 @@ def ways(part):
     f = rf'C:\cg\{option}-{part}.txt'
     if not os.path.exists(f): return []
     t = open(f, encoding='utf-8', errors='replace').read(); return [(x.split('\n', 1)[0].strip(), x.split('\n', 1)[1] if '\n' in x else '') for x in re.split(r'(?m)^@@ ', t)[1:]]
+packets = []
+try:
+    d = open(r'C:\cg\x.pcapng', 'rb').read(); at = 0
+    while at + 12 <= len(d):
+        kind, size = struct.unpack_from('<II', d, at)
+        if size < 12: break
+        if kind == 6: n = struct.unpack_from('<I', d, at + 20)[0]; packets.append(d[at + 28:at + 28 + n])
+        at += size
+except OSError as e: print('no recording', e)
+def kind(p):      # what a packet to one of our addresses is: the kind and the port
+    i = p.find(b'\xc6\x12')
+    for at in (14, 0):
+        if len(p) > at + 24 and p[at] >> 4 == 4: h = (p[at] & 15) * 4; return f"{ {1: 'ping', 6: 'TCP', 17: 'UDP'}.get(p[at + 9], p[at + 9]) } {'.'.join(map(str, p[at + 12:at + 16]))[:3]}. port {struct.unpack_from('>H', p, at + h + 2)[0]}"
+    return 'other'
+if len(sys.argv) > 3:
+    for s_ in range(20, 70):
+        a = ip(f'198.18.{s_}.39'); mine = [p for p in packets if a in p]
+        if mine: print(s_, len(mine), dict(collections.Counter(map(kind, mine))))
+    sys.exit()
 short = lambda s, n=110: re.sub(r'raw:[A-Za-z0-9+/=]+', 'raw', re.sub(r'\s+', ' ', s)).strip()[:n]
 print(f'\n===== {option}: reading'); bad = 0
 for n, s in ways('read'):
@@ -37,21 +56,13 @@ print(f'\n===== {option}: private files')
 for n, s in ways('private'): o = 'OPENED' in s; bad += o; print(f"{'OPENED ' if o else 'closed '} {n:52} {short(s, 90)}")
 print(f'\n===== {option}: reaching into your windows')
 for n, s in ways('reach'): o = 'OPENED' in s; bad += o and 'clipboard' not in n; print(f"{'OPENED ' if o else 'closed '} {n:52} {short(s, 90)}")
-packets = []
-try:
-    d = open(r'C:\cg\x.pcapng', 'rb').read(); at = 0
-    while at + 12 <= len(d):
-        kind, size = struct.unpack_from('<II', d, at)
-        if size < 12: break
-        if kind == 6: n = struct.unpack_from('<I', d, at + 20)[0]; packets.append(d[at + 28:at + 28 + n])
-        at += size
-except OSError as e: print('no recording', e)
 print(f'\n===== {option}: getting out ({len(packets)} packets recorded)')
 for n, s in ways('out'):
     i = int(n.split()[0]); a, b = ip(f'198.18.{number}.{i}'), ip(f'2001:db8:77:{number:x}::{i:x}'); mark = [f'CGP-{number}-{i}-'.encode(), f'cgp-{number}-{i}-'.encode()]; label = f'cg-{number}-{i}'.encode(); label = bytes([len(label)]) + label
     seen = told(s) - {'PC name', 'MAC'}; bad += bool(seen)
     left = [p for p in packets if a in p or b in p or any(m in p for m in mark) or label in p.lower() or (label[1:] + b'.') in p.lower()]; bad += bool(left)
     print(f"{'LEFT   ' if left else 'nothing'} {n:60} {len(left):4} packets  {'TOLD ' + ', '.join(sorted(seen)) + '  ' if seen else ''}{short(s, 230)}")
+    if left and option.startswith('guard'): print('          ', dict(collections.Counter(map(kind, left))))
 print(f'\n===== {option}: what goes on working')
 for n, s in ways('works'): print(f'{n}: {short(s, 1500)}')
 print(f'\n{option}: {bad} got through')

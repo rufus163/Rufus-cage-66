@@ -109,6 +109,11 @@ static class Win {
         // `alone`: nor can it do anything with windows that are not its own, not even read them. Only with the taskbar, for its icon there
         foreach (string kind in new[] { "Shell_TrayWnd", "NotifyIconOverflowWindow", "TopLevelWindowForOverflowXamlIsland" }) { IntPtr w = FindWindow(kind, null); if (w == IntPtr.Zero) continue; UserHandleGrantAccess(w, job, true); EnumChildWindows(w, (c, x) => { UserHandleGrantAccess(c, job, true); return true; }, IntPtr.Zero); }
     }
+    /// Everything in a job stands still, or goes on
+    public static void Freeze(SafeHandle job, bool on) { var b = new byte[16]; b[0] = 1; b[4] = (byte)(on ? 1 : 0); Check(SetInformationJobObject(job, 18, b, 16), on ? "pausing" : "going on"); }
+    /// How many programs run in it
+    public static int Count(SafeHandle job) { var b = new byte[48]; int n; return QueryInformationJobObject(job, 1, b, 48, out n) ? BitConverter.ToInt32(b, 40) : 0; }
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool QueryInformationJobObject(SafeHandle job, int what, byte[] b, int size, out int n);
     delegate bool Each(IntPtr w, IntPtr x);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string kind, string title);
     [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr w, Each f, IntPtr x);
@@ -137,11 +142,11 @@ static class Win {
             try { while (NtQueryDirectoryObject(h, p, 4096, true, false, ref at, out need) == 0) all.Add(new KeyValuePair<string, string>(Marshal.PtrToStringUni(Marshal.ReadIntPtr(p, 8), (ushort)Marshal.ReadInt16(p) / 2), Marshal.PtrToStringUni(Marshal.ReadIntPtr(p, 24), (ushort)Marshal.ReadInt16(p, 16) / 2))); } finally { Marshal.FreeHGlobal(p); } }
         return all;
     }
-    /// The same permissions, with this refused to one account at the very front (0: as before), and also for what is made below later. Null: nothing to change
-    public static byte[] Refuse(byte[] was, SecurityIdentifier sid, int access, bool below = false) {
+    /// The same permissions, with this refused to one account at the very front (0: as before), `below`: also for what is made below later; `later`: only for that. Null: nothing to change
+    public static byte[] Refuse(byte[] was, SecurityIdentifier sid, int access, bool below = false, bool later = false) {
         var sd = new RawSecurityDescriptor(was, 0); var acl = sd.DiscretionaryAcl; if (acl == null) { if (access == 0) return null; acl = new RawAcl(2, 2); acl.InsertAce(0, new CommonAce(AceFlags.None, AceQualifier.AccessAllowed, 0x1F01FF, new SecurityIdentifier("S-1-1-0"), false, null)); sd.DiscretionaryAcl = acl; sd.SetFlags(sd.ControlFlags | ControlFlags.DiscretionaryAclPresent); }
-        for (int i = acl.Count - 1; i >= 0; i--) { var a = acl[i] as CommonAce; if (a != null && a.SecurityIdentifier == sid && a.AceQualifier == AceQualifier.AccessDenied && (a.AceFlags & AceFlags.Inherited) == 0) acl.RemoveAce(i); }
-        if (access != 0) acl.InsertAce(0, new CommonAce(below ? AceFlags.ContainerInherit : AceFlags.None, AceQualifier.AccessDenied, access, sid, false, null));
+        for (int i = acl.Count - 1; i >= 0; i--) { var a = acl[i] as CommonAce; if (a != null && a.SecurityIdentifier == sid && a.AceQualifier == AceQualifier.AccessDenied) acl.RemoveAce(i); }
+        if (access != 0) acl.InsertAce(0, new CommonAce(later ? AceFlags.ContainerInherit | AceFlags.ObjectInherit | AceFlags.InheritOnly | AceFlags.NoPropagateInherit : below ? AceFlags.ContainerInherit : AceFlags.None, AceQualifier.AccessDenied, access, sid, false, null));
         var b = new byte[sd.BinaryLength]; sd.GetBinaryForm(b, 0); return b.SequenceEqual(was) ? null : b;
     }
 }

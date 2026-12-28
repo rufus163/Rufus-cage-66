@@ -36,8 +36,8 @@ $h = $env:USERPROFILE; foreach ($f in '.ssh\id_ed25519', 'AppData\Roaming\Micros
 $else = 'C:\My letters\secret.txt', 'C:\ProgramData\Some VPN\settings.json'; if (Test-Path D:\) { $else += 'D:\My letters\secret.txt' }; foreach ($f in $else) { New-Item -ItemType File -Force -Path $f -Value 'made up' | Out-Null }; $env:CG_FILES = $else -join '|'
 cmdkey /generic:example /user:alex /pass:made-up | Out-Null; New-Item -ItemType Directory -Force "$h\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup" | Out-Null
 
-if ($Option -eq "why") { C:\cg\Proof.exe why 8; exit 0 }
 pktmon start --capture --pkt-size 256 --file-name C:\cg\x.etl --file-size 256 | Out-Null
 $t = [Diagnostics.Stopwatch]::StartNew(); C:\cg\Proof.exe $Option $set; "code $LASTEXITCODE, $([int]$t.Elapsed.TotalSeconds) s"
 Start-Sleep 3; pktmon stop | Out-Null; pktmon etl2pcap C:\cg\x.etl --out C:\cg\x.pcapng | Out-Null
+if ($Option -eq "why") { python "$here\judge.py" $Option 26 all; exit 0 }
 python "$here\judge.py" $Option $set

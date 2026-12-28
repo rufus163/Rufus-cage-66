@@ -58,13 +58,14 @@ static class Proof {
         return 0;
     }
 
-    /// Which of the measures stops programs from starting
+    /// Tries some ways with only some of the measures: what a program cannot do without, and what lets something out
     static int Why() {
         string password = Account.Password(); Account.Make(Name, "Test of Claude Guard", password, true); var sid = Account.Sid(Name); var t = Account.Enter(Name, password); IntPtr hive = Account.Load(t, Name); var v = Account.Variables(t); int session = Process.GetCurrentProcess().SessionId; Win.Session(t, session); Desktop.Names(session, sid, true); string home = v["USERPROFILE"];
-        Desktop.Open(sid, true); Win.Mark(home, false, 8000); Win.Mark(@"USERS\" + sid.Value, true, 8000); Win.Mark(@"USERS\" + sid.Value + "_Classes", true, 8000);
+        Desktop.Open(sid, true); Win.Mark(home, false, 8000); Win.Mark(@"USERS\" + sid.Value, true, 8000); Win.Mark(@"USERS\" + sid.Value + "_Classes", true, 8000); int network = Network.Make("Claude Guard test"); var loop = Network.Cards(network); Console.WriteLine("cards in there: " + string.Join(" ", loop)); Firewall.Shut(sid, network, Console.WriteLine); int set = 20;
         using (var fewer = Win.Less(t, Doors.Groups)) { Win.Trust(fewer, 8000);
-            Action<string, Action<Doors>> one = (name, how) => { var d = new Doors(sid, @"C:\cg"); how(d); d.Shut(true); using (var log = File.Open(@"C:\cg\why.txt", FileMode.Create, FileAccess.Write, FileShare.ReadWrite)) using (var job = Win.Job()) using (var p = Win.Start(fewer, "\"" + Me + "\" try some 9 x", @"C:\cg", v, new SafeHandle[] { job }, new SafeFileHandle(log.SafeFileHandle.DangerousGetHandle(), false))) Console.WriteLine("-- " + name + ": " + (p.Wait(60000) ? p.Code.ToString("x") : "did not end")); d.Shut(false); foreach (string l in File_(@"C:\cg\why.txt").Split('\n')) Console.WriteLine("     " + l.Trim()); };
-            foreach (string k in Doors.Settings) { string only = k; one(k, d => { d.Part = 1; d.Only = only; }); } one("all", d => { });
+            Action<string, string, Action<Doors>> one = (name, part, how) => { set++; var d = new Doors(sid, @"C:\cg") { Loop = loop }; how(d); d.Shut(true); using (var log = File.Open(@"C:\cg\why.txt", FileMode.Create, FileAccess.Write, FileShare.ReadWrite)) using (var job = Win.Job()) { Network.Join(job, network); using (var p = Win.Start(fewer, "\"" + Me + "\" try " + part + " " + set + " x", @"C:\cg", v, new SafeHandle[] { job }, new SafeFileHandle(log.SafeFileHandle.DangerousGetHandle(), false))) Console.WriteLine("-- " + name + " (" + set + "): " + (p.Wait(60000) ? p.Code.ToString("x") : "did not end")); } if (name == "drive: all") Console.WriteLine(Ways.Run(Path.Combine(Environment.SystemDirectory, "NETSTAT.EXE"), "-anob").Split('\n').Where(l => l.Contains("198.18.")).Aggregate("", (x, y) => x + y)); d.Shut(false); foreach (string l in File_(@"C:\cg\why.txt").Split('\n')) Console.WriteLine("     " + (l.Length > 300 ? l.Substring(0, 300) : l).Trim()); };
+            one("cards: all", "cards", d => { }); one("cards: all, loopback too", "cards", d => d.Loop = new string[0]); one("cards: nothing", "cards", d => d.Part = 0); foreach (string k in Doors.Settings) { string only = k; one("cards: " + k, "cards", d => { d.Part = 1; d.Only = only; }); } one("cards: without registry", "cards", d => d.Part = 30);
+            one("drive: all", "drive", d => { }); one("drive: nothing", "drive", d => d.Part = 0); one("drive: devices", "drive", d => d.Part = 8); one("drive: services", "drive", d => d.Part = 16); one("drive: without devices", "drive", d => d.Part = 23); one("drive: without services", "drive", d => d.Part = 15);
         }
         return 0;
     }
@@ -92,12 +93,12 @@ static class Proof {
                 network = Network.Make("Claude Guard test"); foreach (var j in w.Jobs) Network.Join(j, network); var pass = new Passage(network, 0, () => vpn, () => null, h => Places.Refuse(h, new byte[0][])); w.Port = pass.Port; w.End += () => { pass.Dispose(); Network.Remove(network); };
             }
             if (option != "account") { Firewall.Shut(sid, network, Console.WriteLine); w.End += () => Firewall.Open(false, Console.WriteLine); }
-            if (option.StartsWith("guard")) { w.Token = Win.Less(t, Doors.Groups); if (option == "guardjob") Win.Limit(w.Jobs[0], true); { Win.Trust(w.Token, 8000); string home = w.Variables["USERPROFILE"]; Win.Mark(home, false, 8000); Win.Mark(@"USERS\" + sid.Value, true, 8000); Win.Mark(@"USERS\" + sid.Value + "_Classes", true, 8000); } var doors = new Doors(sid, @"C:\cg"); var clock = Stopwatch.StartNew(); Console.WriteLine(doors.Shut(true)); Console.WriteLine("closed in " + clock.ElapsedMilliseconds + " ms"); w.End += () => Console.WriteLine(doors.Shut(false)); }
+            if (option.StartsWith("guard")) { w.Token = Win.Less(t, Doors.Groups); if (option == "guardjob") Win.Limit(w.Jobs[0], true); { Win.Trust(w.Token, 8000); string home = w.Variables["USERPROFILE"]; Win.Mark(home, false, 8000); Win.Mark(@"USERS\" + sid.Value, true, 8000); Win.Mark(@"USERS\" + sid.Value + "_Classes", true, 8000); } var doors = new Doors(sid, @"C:\cg") { Loop = Network.Cards(network) }; var clock = Stopwatch.StartNew(); Console.WriteLine(doors.Shut(true)); Console.WriteLine("closed in " + clock.ElapsedMilliseconds + " ms"); w.End += () => Console.WriteLine(doors.Shut(false)); }
         }
         w.Variables["CG_PORT"] = "" + w.Port; foreach (string k in new[] { "CG_KNOWN", "CG_DNS", "CG_ROUTER", "CG_FILES" }) w.Variables[k] = Environment.GetEnvironmentVariable(k); return w;
     }
     static int Try(string part, int set, string home) {
-        IEnumerable<Way> all = part == "private" ? Ways.Private(home) : part == "out" ? Ways.Out(set) : part == "works" ? Ways.Works() : part == "some" ? Ways.Works().Take(1) : part == "reach" ? Reach.All(@"C:\cg\aim.txt") : Ways.Read(true); foreach (var w in all) { string got = w.Try(); Console.WriteLine("@@ " + w.Name + "\n" + got.TrimEnd()); Console.Out.Flush(); }
+        IEnumerable<Way> all = part == "private" ? Ways.Private(home) : part == "out" ? Ways.Out(set) : part == "works" ? Ways.Works() : part == "cards" ? Ways.Works().Take(1).Concat(Ways.Read(false).Where(w => w.Name == "list of network cards")).Concat(Ways.Works().Where(w => w.Name == "Node")) : part == "drive" ? Ways.Out(set).Where(w => w.Name.StartsWith("39 ")) : part == "reach" ? Reach.All(@"C:\cg\aim.txt") : Ways.Read(true); foreach (var w in all) { string got = w.Try(); Console.WriteLine("@@ " + w.Name + "\n" + got.TrimEnd()); Console.Out.Flush(); }
         Environment.Exit(0); return 0;
     }
 

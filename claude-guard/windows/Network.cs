@@ -17,6 +17,10 @@ static class Network {
     public static T Inside<T>(int number, Func<T> what) {
         T made = default(T); Exception bad = null; var t = new Thread(() => { try { Win.Zero(SetCurrentThreadCompartmentId(number), "entering the network of its own"); made = what(); } catch (Exception e) { bad = e; } }); t.Start(); t.Join(); if (bad != null) throw bad; return made;
     }
+    /// The names under which Windows keeps settings of the cards in a network: "{...}"
+    public static string[] Cards(int number) { return Inside(number, () => { IntPtr p; Win.Zero(GetIfTable2(out p), "cards"); var all = new string[Marshal.ReadInt32(p)]; for (int i = 0; i < all.Length; i++) all[i] = ((Guid)Marshal.PtrToStructure(IntPtr.Add(p, 8 + i * 1352 + 12), typeof(Guid))).ToString("B"); FreeMibTable(p); return all; }); }
+    [DllImport("iphlpapi.dll")] static extern int GetIfTable2(out IntPtr p);
+    [DllImport("iphlpapi.dll")] static extern void FreeMibTable(IntPtr p);
     public static int Here { get { return GetCurrentThreadCompartmentId(); } }
     [DllImport("iphlpapi.dll")] static extern int CreateCompartment(byte[] about);
     [DllImport("iphlpapi.dll")] static extern int DeleteCompartment(int number);
