@@ -23,7 +23,7 @@ class Doors {
 
     /// Everything, once. Returns what it did
     public string Shut(bool on) {
-        said.Clear(); if ((Part & 1) != 0) foreach (string k in Settings) { bool below = k.EndsWith("*"); int n = Key(k.TrimEnd('*', '\\'), on, below); Say((on ? "closed " : "opened ") + k + ": " + n); }
+        said.Clear(); if ((Part & 1) != 0) foreach (string k in Settings) { if (Only != null && k != Only) continue; bool below = k.EndsWith("*"); int n = Key(k.TrimEnd('*', '\\'), on, below); Say((on ? "closed " : "opened ") + k + ": " + n); }
         if ((Part & 2) != 0) Helpers(on); if ((Part & 4) != 0) Folders(on); Again(on); return said.ToString();
     }
     /// Other folders than before may be used
@@ -31,11 +31,11 @@ class Doors {
     /// What Windows forgets
     public void Again(bool on) { if ((Part & 8) != 0) Devices(on); if ((Part & 16) != 0) Services(on); }
     /// Only for tests: some of it. 1 registry, 2 helpers, 4 folders, 8 devices, 16 services
-    public int Part = 31; public string But;
+    public int Part = 31; public string But, Only;
 
     // ---------- the registry ----------
     // with * at the end: everything below it too. Not below Tcpip\Parameters: network programming starts there
-    static readonly string[] Settings = {
+    public static readonly string[] Settings = {
         @"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters", @"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\*", @"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\DNSRegisteredAdapters\*", @"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\PersistentRoutes", @"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\NsiObjectSecurity",
         @"SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters", @"SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters\Interfaces\*", @"SYSTEM\CurrentControlSet\Services\NetBT\Parameters\*", @"SYSTEM\CurrentControlSet\Services\Dnscache\Parameters\*", @"SYSTEM\CurrentControlSet\Services\Dhcp\*", @"SYSTEM\CurrentControlSet\Services\NlaSvc\*",
         @"SYSTEM\CurrentControlSet\Services\iphlpsvc\*", @"SYSTEM\CurrentControlSet\Services\hns\*", @"SYSTEM\CurrentControlSet\Services\WinNat\*", @"SYSTEM\CurrentControlSet\Services\SharedAccess\*", @"SYSTEM\CurrentControlSet\Services\LanmanServer\*", @"SYSTEM\CurrentControlSet\Services\bam\*", @"SYSTEM\CurrentControlSet\Services\WlanSvc\*",

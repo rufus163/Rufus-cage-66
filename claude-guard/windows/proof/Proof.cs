@@ -64,7 +64,7 @@ static class Proof {
         Desktop.Open(sid, true); Win.Mark(home, false, 8000); Win.Mark(@"USERS\" + sid.Value, true, 8000); Win.Mark(@"USERS\" + sid.Value + "_Classes", true, 8000);
         using (var fewer = Win.Less(t, Doors.Groups)) { Win.Trust(fewer, 8000);
             Action<string, Action<Doors>> one = (name, how) => { var d = new Doors(sid, @"C:\cg"); how(d); d.Shut(true); using (var log = File.Open(@"C:\cg\why.txt", FileMode.Create, FileAccess.Write, FileShare.ReadWrite)) using (var job = Win.Job()) using (var p = Win.Start(fewer, "\"" + Me + "\" try some 9 x", @"C:\cg", v, new SafeHandle[] { job }, new SafeFileHandle(log.SafeFileHandle.DangerousGetHandle(), false))) Console.WriteLine("-- " + name + ": " + (p.Wait(60000) ? p.Code.ToString("x") : "did not end")); d.Shut(false); foreach (string l in File_(@"C:\cg\why.txt").Split('\n')) Console.WriteLine("     " + l.Trim()); };
-            one("nothing closed", d => d.Part = 0); one("registry", d => d.Part = 1); one("helpers", d => d.Part = 2); one("folders", d => d.Part = 4); one("devices", d => d.Part = 8); one("services", d => d.Part = 16); one("services without DNS", d => { d.Part = 16; d.But = "Dnscache"; }); one("all without DNS", d => d.But = "Dnscache"); one("all", d => { });
+            foreach (string k in Doors.Settings) { string only = k; one(k, d => { d.Part = 1; d.Only = only; }); } one("all", d => { });
         }
         return 0;
     }
@@ -97,7 +97,7 @@ static class Proof {
         w.Variables["CG_PORT"] = "" + w.Port; foreach (string k in new[] { "CG_KNOWN", "CG_DNS", "CG_ROUTER", "CG_FILES" }) w.Variables[k] = Environment.GetEnvironmentVariable(k); return w;
     }
     static int Try(string part, int set, string home) {
-        IEnumerable<Way> all = part == "private" ? Ways.Private(home) : part == "out" ? Ways.Out(set) : part == "works" ? Ways.Works() : part == "some" ? Ways.Works().Take(1).Concat(Ways.Read(false).Where(w => w.Name.StartsWith("names looked up") || w.Name.StartsWith("command hostname"))) : part == "reach" ? Reach.All(@"C:\cg\aim.txt") : Ways.Read(true); foreach (var w in all) { string got = w.Try(); Console.WriteLine("@@ " + w.Name + "\n" + got.TrimEnd()); Console.Out.Flush(); }
+        IEnumerable<Way> all = part == "private" ? Ways.Private(home) : part == "out" ? Ways.Out(set) : part == "works" ? Ways.Works() : part == "some" ? Ways.Works().Take(1) : part == "reach" ? Reach.All(@"C:\cg\aim.txt") : Ways.Read(true); foreach (var w in all) { string got = w.Try(); Console.WriteLine("@@ " + w.Name + "\n" + got.TrimEnd()); Console.Out.Flush(); }
         Environment.Exit(0); return 0;
     }
 
