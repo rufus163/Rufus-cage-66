@@ -16,7 +16,9 @@ Then it leads you through three pages:
 2. **The check.** One line says whether it is safe to open Claude now, with how each protection did and everything that was found below it. The first time it asks whether the address that websites see is your VPN's: if it is, press **Yes, this is my VPN**. **Continue** can only be pressed when it is safe.
 3. **Open Claude.** The first time, Claude is downloaded from Anthropic, and you sign in once: Claude here does not share the sign-in of a Claude or browser you already have.
 
-Claude can use the files that you can use: your own folder with Desktop, Documents and Downloads, and every drive of this PC, also one you plug in later. In Claude you choose a folder as in any other program. Should Windows still say somewhere that Claude has no permission, press **Give a folder to Claude** on the last page. It has to be a folder that you can change yourself; what only administrators may use in it stays closed.
+Claude can use the files that you can use: your own folder with Desktop, Documents and Downloads, and every drive of this PC, also one you plug in later. In Claude you choose a folder with Claude's own button, as in any other program. (Dragging a folder from Explorer into Claude does not work, see below.)
+
+At each check Claude Guard tries, behind the wall, whether your own folder, Desktop, Documents, Downloads and each drive really open for Claude, and says so if one does not. Folders in the first three levels of a drive whose permissions name only you get a line for Claude's account as well, as if you had given them. Should Windows still say somewhere that Claude has no permission, press **Give a folder to Claude** on the last page. It has to be a folder that you can change yourself; what only administrators may use in it stays closed.
 
 **Terminal with Claude Code** opens Claude Code in a folder you choose, behind the same wall. The first time it is fetched from Anthropic (about 330 MB). It has your PATH, your Git settings, and Node, Python and servers at `localhost`.
 
@@ -110,7 +112,7 @@ Between two looks at the address a few seconds can pass. Before each new connect
 
 ## Remove it
 
-**Settings > Apps > Installed apps > Claude Guard > Uninstall**, or **Remove Claude Guard** in its window. That takes away the service, Claude's account with its sign-in and what Claude kept there, the downloaded Claude, all rules, and everything that was closed for that account, from this version and any older one. Folders you gave to Claude stay, with the permissions they had before. A Claude app that you installed yourself is not touched.
+**Settings > Apps > Installed apps > Claude Guard > Uninstall**, or **Remove Claude Guard** in its window. That takes away the service, Claude's account with its sign-in and what Claude kept there, the downloaded Claude, all rules, and everything that was closed for that account, from this version and any older one. Folders you gave to Claude, and those that Claude Guard opened for it on your drives, stay, with the permissions they had before. A Claude app that you installed yourself is not touched.
 
 ## For developers
 

@@ -134,6 +134,8 @@ static class Win {
     public static SecurityIdentifier Owner(SafeHandle h) { int n; GetKernelObjectSecurity(h, 1, null, 0, out n); var b = new byte[Math.Max(n, 1)]; return n > 0 && GetKernelObjectSecurity(h, 1, b, n, out n) ? new RawSecurityDescriptor(b, 0).Owner : null; }
     public static bool Owner(SafeHandle h, SecurityIdentifier sid) { var sd = new RawSecurityDescriptor(ControlFlags.SelfRelative, sid, null, null, null); var b = new byte[sd.BinaryLength]; sd.GetBinaryForm(b, 0); return SetKernelObjectSecurity(h, 1, b); }
     /// What kind of device it is, as its driver says
+    /// What a device says about itself. 0x100: Windows applies the device's own permissions to every file that is opened on it
+    public static int Traits(SafeHandle h) { var io = new IntPtr[2]; var b = new int[2]; return NtQueryVolumeInformationFile(h, io, b, 8, 4) == 0 ? b[1] : 0; }
     public static int Device(SafeHandle h) { var io = new IntPtr[2]; var b = new int[2]; return NtQueryVolumeInformationFile(h, io, b, 8, 4) == 0 ? b[0] : 0; }
     [DllImport("ntdll.dll")] static extern int NtQueryVolumeInformationFile(SafeHandle h, [Out] IntPtr[] io, [Out] int[] b, int size, int what);
     public static bool Security(SafeHandle h, byte[] sd) { return SetKernelObjectSecurity(h, 4, sd); }

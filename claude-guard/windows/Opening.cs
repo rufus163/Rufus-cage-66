@@ -70,6 +70,21 @@ static class Opening {
         int all = 0; foreach (var a in acl.OfType<CommonAce>()) { if ((a.AceFlags & AceFlags.InheritOnly) != 0 || !who.Contains(a.SecurityIdentifier.Value)) continue; if (a.AceQualifier == AceQualifier.AccessDenied) return -1; int m = a.AccessMask; if (a.AceQualifier != AceQualifier.AccessAllowed) continue;
             if ((m & 0x10000000) != 0) m |= All; if ((m & int.MinValue) != 0) m |= 0x120089; if ((m & 0x40000000) != 0) m |= 0x120116; if ((m & 0x20000000) != 0) m |= 0x1200A0; all |= m & All; } return all;
     }
+    /// Claude's programs may pass through no folder that is closed to them (see Less in Win.cs). So the folders above one that was given
+    /// let them pass: nothing more, not even to see what else is in them. That is what Windows lets every ordinary program do anywhere.
+    /// Returns the folders that got that line
+    public const int Through = 0x1000A0;
+    public static List<string> Above(string folder, SecurityIdentifier sid) {
+        var got = new List<string>(); string at; try { at = Path.GetDirectoryName(Path.GetFullPath(folder).TrimEnd('\\')); } catch (Exception) { return got; }
+        for (; at != null; at = Path.GetDirectoryName(at)) using (var h = Win.CreateFile(Long(at), 0x60000, 7, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero)) {
+            var was = h.IsInvalid ? null : Win.Security(h); var acl = was == null ? null : new RawSecurityDescriptor(was, 0).DiscretionaryAcl; if (acl == null) continue;
+            int its = May(acl, new HashSet<string>(Common) { sid.Value }); if (its == -1 || (its & 0x20) != 0) continue;           // refused on purpose, or it can pass already
+            var b = Win.Allow(was, sid, Through); if (b != null && Win.Security(h, b)) got.Add(at);
+        }
+        return got;
+    }
+    /// And taken back, if the line is still the one from above
+    public static void NoPass(string at, SecurityIdentifier sid) { if (Has(at, sid, false) != Through) return; using (var h = Win.CreateFile(Long(at), 0x60000, 7, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero)) { var was = h.IsInvalid ? null : Win.Security(h); var b = was == null ? null : Win.Allow(was, sid, 0); if (b != null) Win.Security(h, b); } }
     /// Whether `you` can read and change there, as somebody who sits at this PC, and Claude's account cannot
     public static bool Lonely(byte[] permissions, SecurityIdentifier you, SecurityIdentifier claude) {
         var acl = new RawSecurityDescriptor(permissions, 0).DiscretionaryAcl; if (acl == null) return false; int yours = May(acl, new HashSet<string>(Common) { you.Value, "S-1-5-4" }), its = May(acl, new HashSet<string>(Common) { claude.Value });

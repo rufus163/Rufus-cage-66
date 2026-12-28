@@ -133,11 +133,14 @@ class Wall : IDisposable {
     public void Files(string yours, string userSid, IEnumerable<string> vpn, Action<int> far, Func<bool> stop, Action<string> say) {
         First(Sid, say); string last = Kept.Text("home"); if (last != null && !Shared.Same(last, yours)) { say("somebody else's files are closed again"); Shut(Sid, last, say, far); } Kept.Text("home", yours);
         var y = new Yours(Sid, yours) { Say = say, Far = far, Stop = stop, Unfinished = Kept.Text("unfinished"), Begin = p => Kept.Text("unfinished", p) }; var closed = Doors.Programs().Concat(vpn).ToList(); var was = Kept.List("shut"); Kept.List("shut", was.Concat(closed)); var now = y.Open(Options.Keys, closed, was); Kept.List("shut", stop() ? was.Concat(now) : now); if (stop()) return;
-        var given = Kept.List("folders"); foreach (string f in Known(userSid, yours).Concat(given).Where(f => !Inside(f, yours) && Directory.Exists(f))) if (Opening.Has(f, Sid, false) != Opening.Use) { Kept.List("given", Kept.List("given").Concat(new[] { f })); Opening.Allow(f, Sid, Opening.Use, (n, bad) => far(n), stop, given.Contains(f) ? new SecurityIdentifier(userSid) : null); }
+        var given = Kept.List("folders"); foreach (string f in Known(userSid, yours).Concat(given).Where(f => !Inside(f, yours) && Directory.Exists(f))) if (Opening.Has(f, Sid, false) != Opening.Use) { Kept.List("given", Kept.List("given").Concat(new[] { f })); Opening.Allow(f, Sid, Opening.Use, (n, bad) => far(n), stop, given.Contains(f) ? new SecurityIdentifier(userSid) : null); if (given.Contains(f)) Pass(f, Sid); }
         // and folders on your drives that their permissions keep for you alone: Claude's account gets its line there as well, as if you had given them
-        var you = new SecurityIdentifier(userSid); foreach (string drive in Drives(true)) foreach (string f in Opening.Lonely(drive, you, Sid, p => Shared.Wrong(p, yours) != null)) { if (stop()) return; say("a folder that is yours alone is opened to Claude, on " + drive); Kept.List("given", Kept.List("given").Concat(new[] { f })); Opening.Allow(f, Sid, Opening.Use, (n, bad) => far(n), stop, you); }
+        var you = new SecurityIdentifier(userSid); string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows); var apart = new[] { windows, Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), Environment.GetEnvironmentVariable("ProgramW6432"), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), Path.Combine(Path.GetPathRoot(windows), "Users"), yours, Home }.Where(d => !string.IsNullOrEmpty(d)).ToList();
+        foreach (string drive in Drives(true).Where(d => looked.Add(d))) foreach (string f in Opening.Lonely(drive, you, Sid, p => apart.Any(d => Inside(p, d) || Inside(d, p))).Where(f => Shared.Wrong(f, yours) == null)) { if (stop()) return; say("a folder that is yours alone is opened to Claude, on " + drive); Kept.List("given", Kept.List("given").Concat(new[] { f })); Opening.Allow(f, Sid, Opening.Use, (n, bad) => far(n), stop, you); Pass(f, Sid); }
         Kept.List("copied", Copies.Copy(entered, yours, Home, Options.Keys, Kept.List("copied"))); Yours_(userSid, yours);
     }
+    /// Drives that were looked through since Claude Guard was opened: once is enough, as it takes a moment
+    static readonly HashSet<string> looked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     /// The drives of this PC that Claude can use: those with a letter, built in or plugged in. `rights`: only those that have permissions for each folder
     public static List<string> Drives(bool rights) {
         var all = new List<string>(); foreach (var d in DriveInfo.GetDrives()) try { if ((d.DriveType == DriveType.Fixed || d.DriveType == DriveType.Removable) && d.IsReady && (!rights || d.DriveFormat == "NTFS" || d.DriveFormat == "ReFS")) all.Add(d.Name.TrimEnd('\\')); } catch (IOException) { } catch (UnauthorizedAccessException) { } return all;
@@ -147,6 +150,8 @@ class Wall : IDisposable {
         var all = new List<string> { "your own folder=" + yours }; foreach (var p in new[] { "Desktop", "Documents=Personal", "Downloads={374DE290-123F-4565-9164-39C4925E467B}" }) { string name = p.Split('=')[0], at = null; try { at = Of(userSid, p.Split('=').Last(), yours); } catch (Exception) { } at = at ?? Path.Combine(yours, name); if (Directory.Exists(at)) all.Add(name + "=" + at); }
         foreach (string d in Drives(false)) all.Add("drive " + d + "=" + d + "\\"); return string.Join("|", all.Where(a => !a.Substring(a.IndexOf('=') + 1).Contains("|")));
     }
+    /// The folders above a given one let Claude pass, and that is written down for the day Claude Guard is removed
+    public static void Pass(string folder, SecurityIdentifier sid) { var got = Opening.Above(folder, sid); if (got.Count > 0) Kept.List("passed", Kept.List("passed").Concat(got).Distinct(StringComparer.OrdinalIgnoreCase)); }
     static bool Inside(string f, string d) { return (f.TrimEnd('\\') + "\\").StartsWith(d.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase); }
     static readonly string[] Places = { "Desktop", "Personal", "{374DE290-123F-4565-9164-39C4925E467B}", "My Pictures", "My Music", "My Video" }; const string Shell = @"\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders";
     static string Of(string userSid, string name, string yours) { using (var k = Registry.Users.OpenSubKey(userSid + Shell)) { string s = k == null ? null : k.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string; if (s == null) return null; s = Regex.Replace(s, "%USERPROFILE%", yours.Replace("$", "$$"), RegexOptions.IgnoreCase); return s.Contains("%") || s.StartsWith(@"\\") ? null : s; } }
@@ -170,7 +175,7 @@ class Wall : IDisposable {
     }
     /// Your files, closed to Claude again as they were before
     static void Shut(SecurityIdentifier sid, string yours, Action<string> say, Action<int> far) {
-        new Yours(sid, yours) { Say = say, Far = far }.Close(Kept.List("shut")); foreach (string f in Kept.List("given")) Opening.Allow(f, sid, 0, (n, bad) => far(n)); Kept.Text("shut", null); Kept.Text("given", null); Kept.Text("home", null); Kept.Text("unfinished", null);
+        new Yours(sid, yours) { Say = say, Far = far }.Close(Kept.List("shut")); foreach (string f in Kept.List("given")) Opening.Allow(f, sid, 0, (n, bad) => far(n)); foreach (string f in Kept.List("passed")) Opening.NoPass(f, sid); Kept.Text("shut", null); Kept.Text("given", null); Kept.Text("passed", null); Kept.Text("home", null); Kept.Text("unfinished", null);
     }
     /// Counts up each time Windows starts. Networks of their own are gone then, and their numbers may belong to somebody else
     static string Boot { get { using (var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters")) return "" + (k == null ? null : k.GetValue("BootId")); } }

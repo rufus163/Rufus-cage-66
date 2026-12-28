@@ -62,7 +62,7 @@ class Service : ServiceBase {
     static string Error(string s) { return Talk.Json.Serialize(new Dictionary<string, object> { { "error", s } }); }
     void Give(string folder, bool on) {
         var all = Kept.List("folders").Where(f => !Shared.Same(f, folder)).ToList(); if (on) all.Add(Path.GetFullPath(folder).TrimEnd('\\')); Kept.List("folders", all); var sid = Account.Sid(Wall.Name); if (sid == null) return; Rights();
-        if (on) Kept.List("given", Kept.List("given").Concat(new[] { all.Last() })); Opening.Allow(folder, sid, on ? Opening.Use : 0, null, null, new SecurityIdentifier(userSid)); if (!on) Kept.List("given", Kept.List("given").Where(f => !Shared.Same(f, folder)));
+        if (on) Kept.List("given", Kept.List("given").Concat(new[] { all.Last() })); Opening.Allow(folder, sid, on ? Opening.Use : 0, null, null, new SecurityIdentifier(userSid)); if (on) Wall.Pass(folder, sid); if (!on) Kept.List("given", Kept.List("given").Where(f => !Shared.Same(f, folder)));
     }
     static void Rights() { Win.Privilege("SeBackupPrivilege", "SeRestorePrivilege", "SeSecurityPrivilege", "SeTakeOwnershipPrivilege"); }
 
@@ -142,11 +142,15 @@ class Service : ServiceBase {
         var parts = new List<string>(); for (int i = 0; i < 6; i++) parts.Add("read " + i + "/6"); for (int i = 0; i < 10; i++) parts.Add("out " + i + "/10"); parts.Add("private 0/1"); parts.Add("files 0/1"); parts.Add("check 0/1"); var got = new Dictionary<string, string>(); List<byte[]> packets = null; string folder = Path.Combine(Program.Data, "tries"); Directory.CreateDirectory(folder); int done = 0;
         using (var r = new Record()) {
             Record.Own(cards); var more = new Dictionary<string, string> { { "CG_DNS", Found.Four(0, 13) }, { "CG_ROUTER", Found.Four(0, 17) }, { "CG_SHUT", string.Join("|", Shut()) }, { "CG_SESSION", "" + w.Session }, { "CG_PLACES", Wall.Open(userSid, home) } };
-            Parallel.ForEach(parts, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(4, Math.Min(18, Environment.ProcessorCount * 2)) }, part => {
+            Func<string, string> run = part => {
                 string file = Path.Combine(folder, Regex.Replace(part, @"\W", "-") + ".txt"), text = ""; SafeFileHandle j = null;
                 try { using (var f = File.Open(file, FileMode.Create, FileAccess.Write, FileShare.ReadWrite)) using (var p = w.Start("\"" + Program.Exe + "\" --probe " + part + " \"" + home.TrimEnd('\\') + "\"", w.Home, new SafeFileHandle(f.SafeFileHandle.DangerousGetHandle(), false), false, out j, more)) { if (!p.Wait(75000)) Say(part + " did not end"); else if (p.Code != 0) Say(part + " ended with " + p.Code.ToString("x")); } using (var s = new StreamReader(File.Open(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))) text = s.ReadToEnd(); } catch (Exception e) { Say(part + ": " + e.Message); } finally { if (j != null) { Win.TerminateJobObject(j, 0); j.Dispose(); } }
-                lock (got) { got[part] = text; Phase("Trying every way around the wall", ++done * 100 / parts.Count); }
-            }); packets = r.End(cards);
+                return text;
+            };
+            Parallel.ForEach(parts, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(4, Math.Min(18, Environment.ProcessorCount * 2)) }, part => { string text = run(part); lock (got) { got[part] = text; Phase("Trying every way around the wall", ++done * 100 / parts.Count); } }); packets = r.End(cards);
+            // a drive that Claude cannot open, though you can: its device is left to its own permissions, and it is tried once more
+            var shut = Found.Read(got["files 0/1"]).Where(f => f.Name.StartsWith("drive ") && f.Refused).Select(f => f.Name.Substring(6)).Where(Doors.Leave).ToList();
+            if (shut.Count > 0) { Say("closed to Claude by the rule for drives, so left to their own permissions: " + string.Join(" ", shut)); lock (one) if (wall != null) wall.Again(); got["files 0/1"] = run("files 0/1"); }
         }
         for (int i = 0; Directory.Exists(folder) && i < 10; i++) try { Directory.Delete(folder, true); } catch (IOException) { Thread.Sleep(200); } catch (UnauthorizedAccessException) { Thread.Sleep(200); }
         Func<string, List<Tried>> of = kind => Found.Read(string.Join("\n", got.Where(g => g.Key.StartsWith(kind + " ")).Select(g => g.Value))); var rows = new List<Row>(); var there = new HashSet<string>(Ways.Private(home).Where(x => x.Path == null || File.Exists(x.Path) || Directory.Exists(x.Path)).Select(x => x.Name));
