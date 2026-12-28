@@ -26,7 +26,8 @@ sleep 4; kill -KILL "$watch"; t="$(now)"; sleep 1.5; r="$(through 3)"      # the
 for i in $(seq 40); do r="$(through 2)"; [ "$r" = 502 ] && break; sleep 0.5; done
 [ "$r" = 502 ] && yes "$(since "$t") seconds after it, the gate refuses at once and by itself" || no "the gate still answers ${r:-nothing}"
 sleep 1; n="$(held)"; [ -z "$(relays)" ] && [ "$n" = 0 ] && yes "and it has ended every connection that it was passing on" || no "$n connections are still open, by $(relays)"
-if [ $long = 1 ]; then for i in $(seq 20); do [ -e /tmp/held ] && break; sleep 0.5; done; [ -e /tmp/held ] && yes "the download that was running is cut: $(cat /tmp/held)" || no "the download still runs"; fi; pkill -f '^/bin/sleep 70'; sleep 2
+if [ $long = 1 ]; then c="$(pgrep -f 'curl.*speed.cloudflare.com' | head -1)"; up() { [ -n "$c" ] && lsof -nP -iTCP -a -p "$c" 2>/dev/null | grep -q ESTABLISHED; }      # it may still be reading what had arrived before
+  for i in $(seq 20); do [ -e /tmp/held ] || ! up && break; sleep 0.5; done; [ -e /tmp/held ] || ! up && yes "the download that was running is cut: $(cat /tmp/held 2>/dev/null || lsof -nP -iTCP -a -p "$c" 2>/dev/null | awk 'NR == 2{print $NF}')" || no "the download still runs"; pkill -f 'curl.*speed.cloudflare.com'; fi; pkill -f '^/bin/sleep 70'; sleep 2
 
 echo "--- what it costs while Claude sits idle"
 rm -f /tmp/cost; (ONLYVPN_COST=/tmp/cost "$G" --drive --for=88 > /tmp/d3 2>&1 &); for i in $(seq 120); do grep -q ' running ' /tmp/d3 && break; sleep 0.5; done; t="$(now)"; sleep 14
