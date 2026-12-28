@@ -4,13 +4,13 @@ function Engine { @(Get-Content C:\Users\ClaudeGuard\engine.log -ErrorAction Sil
 $u = [Windows.Automation.AutomationElement]
 # the dialog, once the engine has asked for it. Nothing but the dialog comes back
 function Dialog($n, $log = { Engine }) {
-    $t = [Diagnostics.Stopwatch]::StartNew(); while ($t.Elapsed.TotalSeconds -lt 120) {
-        if ((& $log) -contains "ask folder $n") { foreach ($d in $u::RootElement.FindAll('Children', (New-Object Windows.Automation.PropertyCondition ($u::ClassNameProperty), '#32770'))) {
-            # other programs have such windows too: the test PC shows one of its own
-            try { if ((Get-Process -Id $d.Current.ProcessId).Name -ne 'electron') { continue } } catch { continue }
-            [W.U]::SetForegroundWindow([IntPtr]$d.Current.NativeWindowHandle) | Out-Null; Write-Host "   dialog $n after $([int]$t.Elapsed.TotalSeconds) s: '$($d.Current.Name)'"; return $d } }
+    $is = New-Object Windows.Automation.PropertyCondition ($u::ClassNameProperty), '#32770'; $t = [Diagnostics.Stopwatch]::StartNew(); while ($t.Elapsed.TotalSeconds -lt 120) {
+        if ((& $log) -contains "ask folder $n") { foreach ($w in $u::RootElement.FindAll('Children', [Windows.Automation.Condition]::TrueCondition)) {
+            # other programs have such windows too: the test PC shows one of its own. And the dialog belongs to the engine's window, so it stands below that one
+            try { if ((Get-Process -Id $w.Current.ProcessId).Name -ne 'electron') { continue }; $d = if ($w.Current.ClassName -eq '#32770') { $w } else { $w.FindFirst('Children', $is) } } catch { continue }
+            if ($d) { [W.U]::SetForegroundWindow([IntPtr]$d.Current.NativeWindowHandle) | Out-Null; Write-Host "   dialog $n after $([int]$t.Elapsed.TotalSeconds) s: '$($d.Current.Name)'"; return $d } } }
         Start-Sleep -Milliseconds 500 }
-    Write-Host "   dialog $n did not come: $((& $log) -join ' | ')"
+    Write-Host "   dialog $n did not come: $((& $log) -join ' | ')"; $script:bad++; Write-Host "  FAIL  the dialog for folder $n comes"
 }
 # what stands in it: places at the left, and what is in the folder
 function Shown($top, $kinds = @('TreeItem', 'ListItem')) { $all = @(); foreach ($x in $top.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition)) { try { $k = $x.Current.ControlType.ProgrammaticName -replace 'ControlType\.', ''; if ($k -in $kinds -and $x.Current.Name) { $all += "$k '$($x.Current.Name)'" } } catch { } }; $all }
