@@ -96,7 +96,6 @@ private func dials(_ host: String, over card: NWInterface?) async -> Bool {
                 return at(address, 443) { connect(s, $0, $1) == 0 }
             } }
         }
-        let path = NWPathMonitor(); path.start(queue: DispatchQueue(label: "ways")); usleep(300_000); let gateways = !path.currentPath.gateways.isEmpty; path.cancel()
         let me = String(getpid()), others = run("/usr/sbin/lsof", "-nP", "-i", "-F", "pn").split(whereSeparator: \.isNewline).contains { $0.hasPrefix("p") && $0.dropFirst() != me }
         let wifi = CWWiFiClient.shared().interface()
         let read: [(String, Bool)] = [
@@ -104,8 +103,8 @@ private func dials(_ host: String, over card: NWInterface?) async -> Bool {
             ("devices next to you, IPv4", table(AF_INET, NET_RT_FLAGS, 0x400)), ("devices next to you, IPv6", table(AF_INET6, NET_RT_FLAGS, 0x400)), ("asking the router's list", sockets(PF_ROUTE, SOCK_RAW) { _ in true }), ("asking any socket", asksSocket()),
             ("your home's part of IPv6", value("net.inet6.icmp6.nd6_prlist")), ("your router's IPv6", value("net.inet6.icmp6.nd6_drlist")), ("all connections, TCP", value("net.inet.tcp.pcblist_n")), ("all connections, UDP", value("net.inet.udp.pcblist_n")),
             ("connections of other apps", others), ("statistics of all connections", control("com.apple.network.statistics")), ("which address would be used", control("com.apple.netsrc")), ("network settings", !stored("State:/Network/.*").isEmpty), ("saved network settings", opens("/Library/Preferences/SystemConfiguration/preferences.plist")),
-            ("your router in network paths", gateways), ("this Mac's own name", ownName()), ("list of name servers", opens("/etc/resolv.conf")), ("announcements on your network", listens(SOCK_DGRAM, 5353)), ("Wi-Fi details", wifi?.countryCode() != nil || wifi?.bssid() != nil),
-            ("location service", service("com.apple.locationd.registration")), ("system log", opens("/private/var/db/diagnostics"))]
+            ("this Mac's own name", ownName()), ("list of name servers", opens("/etc/resolv.conf")), ("announcements on your network", listens(SOCK_DGRAM, 5353)), ("Wi-Fi details", wifi?.countryCode() != nil || wifi?.bssid() != nil),
+            ("location service", service("com.apple.locationd.desktop.registration")), ("system log", opens("/private/var/db/diagnostics"))]
         let ping: [UInt8] = [8, 0, 0xf7, 0xff, 0, 0, 0, 0]
         let out: [(String, Bool)] = [
             ("IPv4", dials(four, SOCK_STREAM)), ("IPv6", dials(six, SOCK_STREAM)), ("UDP over IPv4", dials(four, SOCK_DGRAM)), ("UDP over IPv6", dials(six, SOCK_DGRAM)), ("single packets", sends(four, 443)), ("single packets, IPv6", sends(six, 443)),

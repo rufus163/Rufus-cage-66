@@ -11,7 +11,7 @@
 #   bash onlyvpn.sh vpn              say which address is your VPN; also when it changed and an app is paused
 #   bash onlyvpn.sh port 7890        the HTTP or mixed port of your VPN app, if it is not found by itself
 #
-# Before a name, -l 3000,5173 lets the app reach these ports on this Mac too, such as a website you are building.
+# Before a name, -l 3000,5173 lets the app use these ports on this Mac too, such as for a website you are building.
 #
 # How: the app runs in macOS's own sandbox, which refuses every connection except to your VPN app's port on this Mac. If
 # the VPN app is closed there is nobody at that port, so there is no network. If websites suddenly see another address
@@ -61,8 +61,7 @@ profile() {
 
 ; --- network: the VPN app's port and no other. The DNS service would ask your router, and Docker has a network of its own
 (deny network*)
-(allow network-bind (local ip "localhost:*"))      ; only this Mac: whoever listens to the whole network hears this Mac's own address announced
-(allow network-inbound (local ip "localhost:*"))
+; Nothing may listen: "localhost" would mean every address of this Mac, and who listens hears its address announced
 (allow network-bind (local unix-socket (subpath "/")))
 (allow network-inbound (local unix-socket (subpath "/")))
 (allow network-outbound (remote unix-socket (subpath "/")))
@@ -73,6 +72,7 @@ profile() {
 (deny system-socket (socket-domain AF_ROUTE))
 EOF
   for p in $PORT $LOCAL; do echo "(allow network-outbound (remote ip \"localhost:$p\"))"; done
+  for p in $LOCAL; do echo "(allow network-bind (local tcp \"localhost:$p\")) (allow network-inbound (local tcp \"localhost:$p\"))"; done
   cat <<'EOF'
 
 ; --- parts of macOS that go online, or start something, outside this wall on an app's behalf

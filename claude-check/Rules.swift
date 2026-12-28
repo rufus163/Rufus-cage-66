@@ -49,7 +49,8 @@ func findings(_ f: Facts) -> [Finding] {
             short: "\(six.count) on \(unique(six.map(\.card)).joined(separator: ", "))")
     }
     let open = f.services.filter { s in s.six && !six.contains { $0.card == s.card } }.map(\.name)
-    if !open.isEmpty {
+    if f.wall { }      // behind the wall it does not matter whether IPv6 is on
+    else if !open.isEmpty {
         add(.connection, .hint, "IPv6 is still switched on", open.joined(separator: ", "), "These have no public IPv6 address now, but get one as soon as a network offers it, such as at a friend's or over a phone.",
             fix: "Switch it off for them too.", action: turnOffSix(open), short: count(open.count, "connection", "connections"), tags: open)
     } else if six.isEmpty, !f.services.isEmpty { add(.connection, .fine, "IPv6 is switched off", "for every connection", "No network can give this Mac an IPv6 address, so it stays that way.", short: "everywhere") }
@@ -107,6 +108,11 @@ func findings(_ f: Facts) -> [Finding] {
     }
     let domains = f.domains.filter { !everyday.contains($0.lowercased()) }
     if !domains.isEmpty { add(.network, .hint, "Name of your network", domains.joined(separator: ", "), "Your router hands this name out. It often names a provider, a company or a school.", short: "readable") }
+    if !f.gateways.isEmpty {
+        let tells = f.gateways.filter(hardwareInside), level: Level = f.gateways.contains(where: isOwn) ? .real : tells.isEmpty ? .fine : .hint
+        add(.network, level, "Address of your router at home", f.gateways.joined(separator: ", "), level == .real ? "It is public, so it leads to your home." : level == .hint ? "It has your router's hardware address inside. Such numbers are nearly the same as the one your Wi-Fi sends out, and there are maps of those. An app would have to look it up on purpose." : "Only works in your home, and millions of homes use the same. Apple's network functions tell it to every app.\(f.wall ? " It is the one thing about your network that the wall cannot hide." : "")",
+            fix: level == .hint ? "Goes away when IPv6 is switched off." : nil, short: level == .real ? "public" : level == .hint ? "with its hardware address inside" : "private")
+    }
     if let hardware = f.routerHardware { add(.network, .hint, "Hardware address of your router", hardware, "Often nearly the same as the number that your Wi-Fi sends out, and there are maps of those numbers. An app would have to look it up on purpose.", short: "readable") }
     if let name = f.wifiName { add(.network, .hint, "Wi-Fi name", name, "Wi-Fi names are on public maps, so a name can lead to a home.", short: "readable") }
     else if f.hasWifi { add(.network, .fine, "Wi-Fi name", "hidden by macOS", "Apps only get it if you allow them your location.", short: "hidden") }
@@ -133,9 +139,10 @@ func findings(_ f: Facts) -> [Finding] {
             else if !vpn { add(.claude, .hint, title, "without a VPN", "No VPN is on, so Claude's servers see your own address.", short: "without a VPN") }
             else if past.isEmpty { add(.claude, .fine, title, "through your VPN, \(count(through.count, "connection", "connections"))", "All connections that the Claude app has open go through your VPN.", short: "through the VPN") }
             else { add(.claude, .real, title, "\(past.count) of \(past.count + through.count) go past your VPN\n" + unique(past.map { "\($0.from) to \($0.to)" }).prefix(4).joined(separator: "\n"), "These leave straight from your network card, so the other side sees your real address. They may be from before the VPN was on.", fix: "Quit Claude with Command-Q and open it again while the VPN is on. If this stays red: \(enforce)", short: "\(past.count) of \(past.count + through.count) past the VPN") }
-            if c.sandboxed { add(.claude, .fine, "App sandbox", "on", "Apple's app sandbox limits the app, so it can read less than this shows.", short: "on") }
+            if f.wall { }      // the wall does this work, and refuses the location service
+            else if c.sandboxed { add(.claude, .fine, "App sandbox", "on", "Apple's app sandbox limits the app, so it can read less than this shows.", short: "on") }
             else { add(.claude, .hint, "App sandbox", "off", "Usual for apps from outside the App Store. It means that the Claude app can read all that is shown here without asking.", short: "off") }
-            if c.mayAsk.contains(where: { $0.hasPrefix("Location") }) { add(.claude, .hint, "Location", "look for yourself", "macOS does not let this app see what you have allowed Claude. Your location would give away more than anything else here.", fix: "See that Claude is off in this list, or not in it.", action: locationPage, short: "to look at by hand") }
+            if !f.wall, c.mayAsk.contains(where: { $0.hasPrefix("Location") }) { add(.claude, .hint, "Location", "look for yourself", "macOS does not let this app see what you have allowed Claude. Your location would give away more than anything else here.", fix: "See that Claude is off in this list, or not in it.", action: locationPage, short: "to look at by hand") }
             if !c.mayAsk.isEmpty { add(.claude, .fine, "May ask you for", c.mayAsk.joined(separator: ", "), "It gets these only if you choose Allow. With Local Network it could also talk to your router and other devices at home.", fix: "See what you have allowed.", action: privacyPage, short: c.mayAsk.joined(separator: ", "), tags: c.mayAsk) }
         }
         if !c.tools.isEmpty { add(.claude, .hint, "Extensions and tools", c.tools.joined(separator: ", "), "Each is a program that Claude can use on this Mac or a service it sends things to. They are as trustworthy as who made them.", fix: "Remove the ones you do not use, in Claude under Settings > Extensions and Developer, or with: claude mcp remove NAME", short: "\(c.tools.count)", tags: c.tools) }

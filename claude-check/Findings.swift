@@ -69,7 +69,7 @@ struct Claude {
 struct Facts {
     var cards: [CardAddress] = [], names: [String: String] = [:], services: [Service] = [], card: String?
     var claudeSees: [Seen] = [], othersSee: [Seen] = [], around: [Seen] = [], before: [String] = [], six: String?, calls: [String] = [], routerSays: String?
-    var routerHardware: String?, dns: [String] = [], domains: [String] = [], tunnels: [String] = [], proxy: String?, vpnNames: [String] = []
+    var routerHardware: String?, gateways: [String] = [], dns: [String] = [], domains: [String] = [], tunnels: [String] = [], proxy: String?, vpnNames: [String] = []
     var wall = false, confirmed: [String] = [], ways: [Way] = []      // started behind the wall: your VPN's addresses that you confirmed, and every way that was tried
     var hasWifi = false, wifiName: String?, wifiCountry: String?, zone = "", region = "", languages: [String] = [], keyboards: [String] = []
     var apple: String?, fullName = "", userName = "", git: String?
