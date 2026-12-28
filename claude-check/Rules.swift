@@ -1,15 +1,6 @@
 // What the answers mean: is it a risk, why, and what helps? Tested with made-up Macs in Tests.swift.
 import Foundation
 
-/// Whether a list from lsof (p: number of a program, R: number of the one that started it) has others than this app and its own helpers
-func otherPrograms(_ list: String, me: Int32) -> Bool {
-    var last = "", other = false, mine = false
-    for line in list.split(whereSeparator: \.isNewline).map(String.init) + ["p"] {
-        if line.hasPrefix("p") { if !last.isEmpty && !mine { other = true }; last = String(line.dropFirst()); mine = last == String(me) } else if line == "R\(me)" { mine = true }
-    }
-    return other
-}
-
 func quoted(_ name: String) -> String { "\"" + name.replacingOccurrences(of: #"([\\"$`])"#, with: #"\\$1"#, options: .regularExpression) + "\"" }
 func turnOffSix(_ names: [String]) -> Action { .copy(names.map { "sudo networksetup -setv6off \(quoted($0))" }.joined(separator: "; ")) }
 let everyday: Set<String> = ["local", "lan", "home", "home.arpa", "localdomain", "localhost", "internal", "router", "fritz.box", "workgroup"]
@@ -139,9 +130,9 @@ func findings(_ f: Facts) -> [Finding] {
     for group in Way.Group.allCases {
         let tried = f.ways.filter { $0.group == group && !($0.door == "servers" && $0.open && f.opened.contains("servers")) }; if tried.isEmpty { continue }
         if group == .doors, f.ways.contains(where: { $0.door == "servers" && $0.open }), f.wall, f.opened.contains("servers") {
-            add(.wall, .mine, "Servers on this Mac", "opened by me", "Claude may start servers on this Mac, such as for a website it builds. \(f.opened.contains("vpn") ? "\"Only through my VPN\" is off, so your network may reach them, as with any other app." : "macOS's own firewall turns away whatever comes from your network for them.")", short: f.opened.contains("vpn") ? "opened by me, also for your network" : "opened by me, not for your network") }
+            add(.wall, .mine, "Servers on this Mac", "opened by me", "Claude may start servers on this Mac, such as for a website it builds. \(f.opened.contains("fenced") ? "macOS's own firewall turns away whatever comes from your network for them." : "One that listens for your whole network can be reached from there, as with any other app. That shows nobody your address.")", short: f.opened.contains("fenced") ? "opened by me, not for your network" : "opened by me, also for your network") }
         let mine = f.wall ? tried.filter { $0.open && $0.door.map(f.opened.contains) == true }.map(\.name) : [], open = tried.filter(\.open).map(\.name).filter { !mine.contains($0) }, title = mine.isEmpty ? group.rawValue : "\(group.rawValue), opened"
-        if !mine.isEmpty { add(.wall, .mine, title, "\(mine.count) of \(tried.count) opened by me", group == .files ? "Claude may work with your files, so it can read these too. None of them leads past the VPN." : group == .doors ? "You switched this on. These programs are outside the wall, so through them Claude could learn what the wall hides. It is only possible while IPv6 is off and Enforce Routes is on." : "You switched this protection off, so all of this works for Claude, as for any other app.", fix: group == .files ? nil : "To close it again, switch the protection on.", short: "\(mine.count) of \(tried.count): \(mine.joined(separator: ", "))", tags: mine)
+        if !mine.isEmpty { add(.wall, .mine, title, "\(mine.count) of \(tried.count) opened by me", group == .files ? "Claude may work with your files, so it can read these too. None of them leads past the VPN." : group == .doors ? "Programs outside the wall. The browser, other apps and Docker are only open while IPv6 is off and Enforce Routes is on, as they connect by themselves. Cowork's machine goes online through Claude, so through your VPN." : "You switched this protection off, so all of this works for Claude, as for any other app.", fix: group == .files ? nil : "To close it again, switch the protection on.", short: "\(mine.count) of \(tried.count): \(mine.joined(separator: ", "))", tags: mine)
             if open.isEmpty && mine.count == tried.count { continue } }
         let shut = tried.filter { !$0.open }.map(\.name), all = mine.isEmpty ? "all \(shut.count) closed" : "the other \(shut.count) closed"
         if open.isEmpty { add(.wall, .fine, group.rawValue, all, f.wall ? "Each of these was tried from behind the wall, and refused: \(shut.joined(separator: ", "))." : "Each of these was tried, and none worked: \(shut.joined(separator: ", ")).", short: all) }
@@ -208,7 +199,7 @@ func findings(_ f: Facts) -> [Finding] {
     func atHome(_ title: String, _ shown: String, _ home: String, _ door: String, _ otherwise: String) {
         if !f.wall || shown.isEmpty { add(.place, .hint, title, shown, otherwise, short: shown) }
         else if f.opened.contains(door) { add(.place, .mine, title, shown, "The one that is set on this Mac. You switched off that Claude is shown the one of your home.", short: "\(shown), opened by me") }
-        else if shown == home { add(.place, .fine, title, shown, "The one of your home, which Claude is always shown, wherever you are. What is set on this Mac is closed to it.", short: shown) }
+        else if shown == home { add(.place, .fine, title, shown, "The one of your home, which Claude is always shown, wherever you are.", short: shown) }
         else { add(.place, .real, title, shown, "Claude should be shown \(home), the one of your home, but it is shown this one.", fix: "Do not start Claude this way until this is repaired.", short: "shows \(shown)") }
     }
     atHome("Time zone", f.zone, homeZone, "zone", "Follows where your Mac is, unless you set it by hand. Websites get it too.")

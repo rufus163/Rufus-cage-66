@@ -59,7 +59,7 @@ struct Seen: Equatable { let site: String, address: String, country: String }
 struct Service: Equatable { let name: String, card: String, six: Bool }      // one line of System Settings > Network, and whether IPv6 is on there
 struct Link: Equatable { let from: String, to: String, toPort: Int }          // one open connection of the Claude app
 struct Way: Equatable {      // one way to read something or to get out, and whether it worked
-    enum Group: String, CaseIterable { case read = "Ways to learn your address", place = "Ways to learn where this Mac is set to be", out = "Ways online past your VPN", files = "Private files", start = "Ways to start something outside", doors = "Ways to other programs" }
+    enum Group: String, CaseIterable { case read = "Ways to learn your address", out = "Ways online past your VPN", files = "Private files", start = "Ways to start something outside", doors = "Ways to other programs" }
     let group: Group, name: String, open: Bool; var door: String? = nil      // door: what you have to switch on for it. Without one it has to stay closed behind the wall
 }
 struct Claude {

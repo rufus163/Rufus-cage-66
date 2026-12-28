@@ -6,8 +6,9 @@
 #   bash onlyvpn.sh code             Claude Code, in the folder you are in
 #   bash onlyvpn.sh claudecheck      Claude Check, behind the same wall as both: it shows what they could see
 #   bash onlyvpn.sh run COMMAND      any program of Terminal, behind the same wall
-#   bash onlyvpn.sh servers          lets Claude start servers on this Mac that your network cannot reach; undo: servers off
-#   bash onlyvpn.sh switches         what is open, and the four things that you can switch on, with the risk of each
+#   bash onlyvpn.sh servers          keeps your network away from the servers that Claude starts on this Mac; undo: servers off
+#   bash onlyvpn.sh terminal         from then on, claude in a Terminal starts behind the wall by itself; undo: terminal off
+#   bash onlyvpn.sh switches         what is open, and the four things that you can switch, with the risk of each
 #   bash onlyvpn.sh allow NAME       switch one on: cowork, chrome, apps or docker. Off again: forbid NAME
 #   bash onlyvpn.sh update           a safe update of Claude and Claude Code, through your VPN
 #   bash onlyvpn.sh codex            Codex, in the folder you are in; chatgpt for the ChatGPT app. Both stricter
@@ -19,23 +20,24 @@
 #
 # What is hidden from Claude: your real addresses, router, Wi-Fi names, the hardware addresses of your network cards and
 # your location, and every connection but the one to your VPN app's port. All else on this Mac works as usual: your files,
-# Git, SSH, logins, servers on this Mac, extensions. What macOS itself keeps from apps, such as Messages, Mail and Photos, stays
-# closed, whatever Terminal may open. Nothing is made up; Claude is told "not permitted".
+# Git, SSH, logins, servers on this Mac, extensions. For what macOS itself keeps from apps, such as Messages, Mail and Photos,
+# macOS asks you, as always. Claude is told "not permitted"; only time zone and region are always shown as those of your home.
 #
 # How: the app runs in macOS's own sandbox, which refuses every connection except to this Mac itself, where your VPN app
 # has its port. If the VPN app is closed there is nobody at that port, so there is no network. If websites suddenly see
 # another address than your VPN's, the app is frozen until that is over, and no new connection leaves unless it was seen in
 # the last seconds that the address is still your VPN's. Started any other way, from the Dock for one, an
 # app has none of this. Written for the bash 3.2 that comes with macOS.
-set -u
+set -u; BRIEF=0
 PATH="$PATH:/usr/bin:/bin:/usr/sbin:/sbin"
 CONF="$HOME/.config/onlyvpn"; EVERY="${ONLYVPN_EVERY:-20}"; SOON="${ONLYVPN_SOON:-3}"; BEATFILE=''; ACTFILE=''; OKFILE=''; WATCHFILE=''
 SANDBOX="${SANDBOX_EXEC:-/usr/bin/sandbox-exec}"
 ME="$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")"
 
 die()  { printf '%s\n' "$*" >&2; exit 1; }
-ok()   { printf '  ok    %s\n' "$*"; }
+ok()   { [ $BRIEF = 1 ] || printf '  ok    %s\n' "$*"; }
 note() { printf '  note  %s\n' "$*"; }
+info() { [ $BRIEF = 1 ] || note "$@"; }      # nothing that you have to act on
 fail() { printf '  FAIL  %s\n' "$*"; bad=1; }
 
 # ---------- your VPN ----------
@@ -87,32 +89,34 @@ bad_ports() {  # bad_ports PORT...: those behind which a program of this Mac lea
   for i in $(seq 150); do [ "$(ls "$r" | grep -c '^done')" -lt $# ] || break; sleep 0.1; done      # the wait of the old bash does not wait for all
   cat "$r"/* 2>/dev/null | sort -un; rm -rf "$r"
 }
-telling_files() {  # logs and settings that mention one of your addresses
-  [ -z "$ID" ] || { echo "$ID" | sed 's/^[^|]*|//' | awk 'length($0) > 5'; } | /usr/bin/perl -e 'alarm 20; exec @ARGV' grep -rliFs -f - /private/var/log /Library/Logs /Library/Preferences "$HOMEDIR/Library/Logs" "$HOMEDIR/Library/Preferences" 2>/dev/null | grep -v '/onlyvpn\.log$' | head -200
-}
 
 # ---------- what is protected ----------
 # Each of these can be off. vpn: every connection goes through the VPN app. address: this Mac's addresses and router cannot be
-# read. freeze: Claude stops when the VPN does. zone, region: Claude is always shown those of your home. location: also Wi-Fi names. private: what macOS itself keeps from apps, such as
-# Messages. keys: SSH keys, logins, browser data. serial: serial number and hardware ID. The last four: see risk
-PROTECTIONS='vpn address freeze zone region location private keys serial cowork chrome apps docker'; SWITCHES='cowork chrome apps docker'
+# read. freeze: Claude stops when the VPN does. zone, region: Claude is always shown those of your home. location: also Wi-Fi
+# names. private: what macOS itself keeps from apps, such as Messages. keys: SSH keys, logins, browser data. serial: serial
+# number and hardware ID. The last four: see risk
+# What counts, in this order: 1. nothing that could contribute to a ban: vpn address freeze zone region location, and that the
+# programs which chrome, apps and docker open cannot show your real address. 2. Claude's features. 3. other privacy, where it
+# costs none: private keys serial cowork are off until you want them. Only what Claude reads by itself matters, not what a command could find
+PROTECTIONS='vpn address freeze zone region location private keys serial cowork chrome apps docker'; SWITCHES='cowork chrome apps docker'; OUTSIDE='chrome apps docker'
 protections() {  # sets PROTECT, those that are on
   if [ $FREE = 0 ]; then PROTECT='vpn address freeze location keys serial'
   elif [ -e "$CONF/protect" ]; then PROTECT="$(grep -xE "$(echo $PROTECTIONS | tr ' ' '|')" "$CONF/protect" | tr '\n' ' ')"
-    grep -qxF '# 2' "$CONF/protect" || PROTECT="$PROTECT zone region"      # chosen before there were these two
-  else local p; PROTECT='vpn address freeze zone region location private'; for p in $SWITCHES; do grep -qxF "$p" "$CONF/open" 2>/dev/null || PROTECT="$PROTECT $p"; done; fi      # "open" is from before there was "protect"
+    grep -qE '^# [23]$' "$CONF/protect" || PROTECT="$PROTECT zone region"      # chosen before there were these two
+    grep -qxF '# 3' "$CONF/protect" || PROTECT="$(echo " $PROTECT " | sed 's/ private / /; s/ cowork / /')"      # and before features came first
+  else local p; PROTECT='vpn address freeze zone region location'; for p in $OUTSIDE; do grep -qxF "$p" "$CONF/open" 2>/dev/null || PROTECT="$PROTECT $p"; done; fi      # "open" is from before there was "protect"
 }
 kept() { case " $PROTECT " in *" $1 "*) ;; *) return 1 ;; esac; }
 protect() {  # protect NAME...: these and no others
   local p; for p in "$@"; do case " $PROTECTIONS " in *" $p "*) ;; *) die "Which one? $PROTECTIONS" ;; esac; done
-  { echo '# what onlyvpn protects'; echo '# 2'; printf '%s\n' "$@"; } > "$CONF/protect.new" && mv "$CONF/protect.new" "$CONF/protect" && rm -f "$CONF/open"
+  { echo '# what onlyvpn protects'; echo '# 3'; printf '%s\n' "$@"; } > "$CONF/protect.new" && mv "$CONF/protect.new" "$CONF/protect" && rm -f "$CONF/open"
 }
 is_open() { ! kept "$1"; }
 risk() {
   case "$1" in
     cowork) echo "Cowork: Claude works in a small virtual machine of its own.
-  Risk: macOS runs that machine outside the wall. Claude sends its connections through itself, so they should end at your
-  VPN app too, but the wall cannot force the machine to do so." ;;
+  Its connections go out through Claude itself, so through your VPN app. Should the machine ever get a connection of its own,
+  it is ended at once." ;;
     chrome) echo "Claude in Chrome: Claude reads and clicks in your browser, signed in everywhere as you.
   Risk: the browser is outside the wall. Any page that shows visitors their address shows it to Claude as well, and a page
   may ask the browser for your location. What your browser could see of your home network, Claude could too." ;;
@@ -165,11 +169,11 @@ outside_leaks() { outside_reasons | cut -f1 | paste -sd';' - | sed 's/;/; /g' | 
 switches() {
   local n; echo "Protected now: $PROTECT"; echo "Claude Guard shows what each of these does. These four are for programs outside the wall:"; echo
   for n in $SWITCHES; do printf '[%s] %s\n' "$(is_open $n && echo ON || echo off)" "$n"; risk $n | sed 's/^/     /'; done
-  echo; echo "They only count while IPv6 is off and no program can go around your VPN, which Enforce Routes sees to. Now: $(l="$(outside_leaks)"; echo "${l:-both are as they should be}")."
+  echo; echo "The last three only count while IPv6 is off and no program can go around your VPN, which Enforce Routes sees to. Now: $(l="$(outside_leaks)"; echo "${l:-both are as they should be}")."
 }
 allow() {
   local a l; case " $SWITCHES " in *" ${1:-none} "*) ;; *) die "Which one? $SWITCHES" ;; esac
-  risk "$1"; l="$(outside_leaks)"; [ -z "$l" ] || die "
+  risk "$1"; l=''; [ "$1" = cowork ] || l="$(outside_leaks)"; [ -z "$l" ] || die "
 Not switched on. $l.
 Switch IPv6 off for your connection (sudo networksetup -setv6off \"Wi-Fi\") and Enforce Routes on in your VPN app, then try again."
   [ -t 0 ] || die "Run this in Terminal, so that you can answer."
@@ -182,8 +186,8 @@ browser_leaks() {  # says what a page in your browser would see of you, if that 
 what_is_open() {  # sets OPENED: what is not protected. The last four only while nothing outside the wall could show your address
   local p l want=''; OPENED=''; WHY=''; [ $FREE = 1 ] || return 0
   kept keys || OPENED='files'
-  for p in vpn address zone region location private; do kept $p || OPENED="$OPENED $p"; done
-  for p in $SWITCHES; do kept $p || want="$want $p"; done
+  for p in vpn address zone region location private cowork; do kept $p || OPENED="$OPENED $p"; done
+  for p in $OUTSIDE; do kept $p || want="$want $p"; done
   if [ -n "$want" ]; then WHY="$(outside_leaks)"; if [ -z "$WHY" ]; then OPENED="$OPENED$want"; else note "This stays closed for now:$want. $WHY"; fi; fi
   l="$(browser_leaks)"; if [ -z "$l" ]; then OPENED="$OPENED links"; else note "Links do not open in your browser, so signing in does not work. $l"; fi
 }
@@ -216,8 +220,8 @@ profile() {
 (allow default)
 
 EOF
-  # Nothing behind the wall may stop what watches over it from outside, or change it
-  [ $FREE = 0 ] || echo '(deny signal) (allow signal (target self)) (allow signal (target same-sandbox))'
+  # Nothing behind the wall may change what watches over it. It may end other programs, such as a server in another Terminal:
+  # should it hit the watch or the gate, nothing gets out any more, and Claude Guard closes Claude
   # Two services that do not exist. That these are refused tells which programs are behind this wall, and behind which start of it
   [ $FREE = 0 ] || echo "(deny mach-lookup (global-name \"local.claudeguard.wall\") (global-name \"local.claudeguard.wall-$$\"))"
   [ -z "${ONLYVPN_GUARD:-}" ] || echo "(deny file-write* (subpath \"${ONLYVPN_GUARD%/Contents/MacOS/*}\"))"
@@ -241,7 +245,9 @@ EOF
   fi
   cat <<'EOF'
 ; A Terminal that runs outside would take commands. So would this Mac itself, by signing in to it or by its screen
+; A tmux started behind the wall has a place of its own, which "walled" names to it
 (deny network-outbound (remote unix-socket (regex #"/tmux-[0-9]+/")) (remote unix-socket (regex #"/(\.screen|uscreens)/")))
+(allow network-outbound (remote unix-socket (subpath (string-append (param "HOME") "/Library/Caches/onlyvpn-tmux"))))
 (deny network-outbound (remote tcp "localhost:22") (remote tcp "localhost:3031") (remote tcp "localhost:3283") (remote tcp "localhost:5900"))
 EOF
   for p in $EXITS; do echo "(deny network-outbound (remote tcp \"localhost:$p\"))"; done
@@ -258,8 +264,8 @@ EOF
 (when (defined? 'job-creation) (deny job-creation))
 (when (defined? 'file-ioctl) (deny file-ioctl (ioctl-command TIOCSTI)))      ; typing into the Terminal window it runs in
 (deny file-write* (subpath (string-append (param "HOME") "/Library/LaunchAgents")))
-(deny file-write* (regex #"^/Users/[^/]+/\.(zshrc|zprofile|zshenv|zlogin|zlogout|bash_profile|bash_login|bashrc|profile)$"))
 EOF
+  [ $FREE = 1 ] || echo '(deny file-write* (regex #"^/Users/[^/]+/\.(zshrc|zprofile|zshenv|zlogin|zlogout|bash_profile|bash_login|bashrc|profile)$"))'
   on cowork || echo '(deny mach-lookup (xpc-service-name-prefix "com.apple.Virtualization."))'
   on apps || cat <<'EOF'
 (deny appleevent-send)
@@ -280,14 +286,11 @@ EOF
   (sysctl-name-prefix "net.routetable") (sysctl-name-prefix "net.inet.tcp.pcblist") (sysctl-name-prefix "net.inet.udp.pcblist")
   (sysctl-name-prefix "net.inet.mptcp.pcblist") (sysctl-name-prefix "net.inet.raw.pcblist") (sysctl-name-prefix "net.inet6.icmp6.nd6_"))
 (when (defined? 'socket-ioctl) (deny socket-ioctl))
-(deny process-info-pidfdinfo)                       ; the connections of other apps
-(allow process-info-pidfdinfo (target same-sandbox))
 (when (defined? 'mach-priv-task-port) (deny mach-priv-task-port) (allow mach-priv-task-port (target same-sandbox)))      ; taking over a program outside
 (deny mach-lookup
   (global-name-prefix "com.apple.SystemConfiguration.")      ; also its helper, which tells the names of your connections and whether IPv6 is on
   (global-name "com.apple.network.IPConfiguration"))
-(deny mach-lookup (global-name "com.apple.diagnosticd") (global-name "com.apple.logd.admin"))
-(deny file-read* (subpath "/Library/Preferences/SystemConfiguration") (literal "/private/var/run/resolv.conf") (subpath "/private/var/db/diagnostics")
+(deny file-read* (subpath "/Library/Preferences/SystemConfiguration") (literal "/private/var/run/resolv.conf")
   (subpath "/private/var/db/dhcpclient") (subpath "/private/var/networkd")
   (regex #"/Library/(Group )?Containers/[^/]*[Ss]hadowrocket"))
 (deny iokit-get-properties (iokit-property "IOMACAddress") (iokit-property "local-mac-address"))      ; of the network cards
@@ -301,18 +304,6 @@ EOF
 (deny file-read* (subpath "/private/var/db/locationd") (regex #"^/Library/Preferences/com\.apple\.wifi"))
 (deny file-read* (literal "/Library/Preferences/SystemConfiguration/com.apple.airport.preferences.plist") (literal "/Library/Preferences/com.apple.wifi.known-networks.plist"))
 EOF
-  [ $FREE = 0 ] || on zone || cat <<'EOF'
-
-; --- the time zone that this Mac is set to, and its city. Logs have it with each time
-(deny file-read* (literal "/private/etc/localtime") (literal "/private/var/db/timezone/localtime") (regex #"^/Library/Preferences/(\.GlobalPreferences|com\.apple\.timezone[^/]*)\.plist$"))
-(deny file-read-data (subpath "/private/var/log") (regex #"^(/Users/[^/]+)?/Library/Logs/DiagnosticReports(/|$)"))
-EOF
-  [ $FREE = 0 ] || on region || cat <<'EOF'
-
-; --- the region that this Mac is set to
-(deny file-read* (regex #"/Library/Preferences/(ByHost/)?\.GlobalPreferences[^/]*\.plist$"))
-(when (defined? 'user-preference-read) (deny user-preference-read (preference-domain "kCFPreferencesAnyApplication")))
-EOF
   # Claude may see the real serial number and hardware ID of this Mac, Codex and ChatGPT not
   [ $MACID = 1 ] || cat <<'EOF'
 
@@ -324,8 +315,6 @@ EOF
 (when (defined? 'syscall-unix) (deny syscall-unix (syscall-number SYS_gethostuuid)))
 EOF
   on address || telltale | while IFS= read -r p; do echo "(deny iokit-get-properties (iokit-property \"$p\"))"; done
-  # Files of macOS and logs that mention one of your addresses, whichever they are on this Mac
-  on address || printf '%s\n' "$TELLING" | while IFS= read -r p; do [ -z "$p" ] || printf '(deny file-read-data (literal "%s"))\n' "$(printf '%s' "$p" | sed 's/[\\"]/\\&/g')"; done
   echo '(deny file-read* file-write* (subpath (string-append (param "HOME") "/.config/onlyvpn")))      ; what you answered here
 '
   # macOS keeps these from the Claude app when you open it yourself. Started from Terminal it would get them, if Terminal has
@@ -373,11 +362,13 @@ EOF
     echo ')'
   fi
   # Codex and the Codex part of ChatGPT stop with an error if they cannot ask macOS for its proxy settings. The second rule
-  # hides the address of the router, which often has its hardware address inside, but also stops Apple's way of loading pages
-  if [ "$NETINFO" = 1 ]; then echo '(allow mach-lookup (global-name "com.apple.SystemConfiguration.configd"))'; elif ! on address; then echo '(deny necp-client-open)'; fi
+  # hides the address of the router, which often has its hardware address inside, but also stops Apple's way of going online.
+  # Claude's quick dictation needs that way, and goes to the gate with it. So the main program of the app may, and what runs inside
+  # it may not. Of all that this way tells, the app only asks whether there is a network and of which kind
+  if [ "$NETINFO" = 1 ]; then echo '(allow mach-lookup (global-name "com.apple.SystemConfiguration.configd"))'; elif ! on address; then echo '(deny necp-client-open)'; [ "$WHAT" != claude ] || echo "(allow necp-client-open (process-path \"$BIN\"))"; fi
   # Opening anything starts it outside the wall. Only the main program of the Claude app may, for signing in and links, and
   # not what runs inside it. Claude Code in Terminal hands its links to this launcher
-  if ! on apps; then echo '(deny lsopen)'; [ "$WHAT" != chatgpt ] || echo '(allow lsopen)'; [ "$WHAT" != claude ] || ! on links || echo "(allow lsopen (process-path \"$BIN\"))"; fi
+  if ! on apps; then echo '(deny lsopen)'; [ "$WHAT" != chatgpt ] || echo '(allow lsopen)'; [ "$WHAT" != claude ] || ! on links || echo "(allow lsopen (process-path \"$BIN\")) (allow appleevent-send (require-all (process-path \"$BIN\") (appleevent-destination \"com.apple.finder\")))"; fi
   if [ $FREE = 1 ]; then echo "(deny file-write* (subpath \"$HELP\"))"; echo "(allow file-write-data (literal \"$HELP/links\"))"; fi
   # Codex has a wall of its own that keeps it to one folder. macOS does not allow one inside another, so this stands in
   [ "$WHAT" != codex ] || cat <<'EOF'
@@ -389,15 +380,22 @@ EOF
   echo '(deny file-write* (literal (param "SELF")))'
 }
 walled() {  # walled COMMAND...
-  local p="http://127.0.0.1:$DOOR" no="localhost,127.0.0.1,::1,.local"
+  local p="http://127.0.0.1:$DOOR" no="localhost,127.0.0.1,::1,.local" more=''
+  if [ $FREE = 1 ]; then
+    more="-u TMUX -u TMUX_PANE TMUX_TMPDIR=$HOMEDIR/Library/Caches/onlyvpn-tmux"; mkdir -p "$HOMEDIR/Library/Caches/onlyvpn-tmux"
+    # Git over SSH goes through the VPN also without the lines in ~/.ssh/config, unless you have a way of your own
+    [ ! -x "$HELP/ssh" ] || [ -n "${GIT_SSH_COMMAND:-}${GIT_SSH:-}" ] || [ -n "$(git config --global core.sshCommand 2>/dev/null)" ] || more="$more GIT_SSH_COMMAND=$HELP/ssh"
+    # The Claude app does not want to be started with settings for Node, so there only npm knows it, for what it starts
+    [ ! -e "$HELP/cards.js" ] || { more="$more npm_config_node_options=--require=$HELP/cards.js"; [ "$KIND" = app ] || [ -n "${NODE_OPTIONS:-}" ] || more="$more NODE_OPTIONS=--require=$HELP/cards.js"; }
+  fi
   ONLYVPN_PORT="$DOOR" ONLYVPN_OPEN="$OPENED" ONLYVPN_VPN="$([ "$WHAT" != claudecheck ] || paste -sd, - < "$CONF/addresses")" HTTP_PROXY="$p" HTTPS_PROXY="$p" ALL_PROXY="$p" http_proxy="$p" https_proxy="$p" all_proxy="$p" NO_PROXY="$no" no_proxy="$no" NODE_USE_ENV_PROXY=1 PATH="$([ $FREE = 0 ] || echo "$HELP:")$PATH" BROWSER="$([ $FREE = 0 ] && echo "${BROWSER:-}" || echo "$HELP/open")" \
-    $([ $GROUPED = 1 ] && echo "sudo -n -E -C 10 -u $ME_USER -g $GROUP --") "$SANDBOX" -p "$WALL" -D "HOME=$HOMEDIR" -D "FOLDER=$(pwd -P)" -D "SELF=$ME" /usr/bin/env -u SUDO_COMMAND -u SUDO_USER -u SUDO_UID -u SUDO_GID $PLACE "$@"
+    $([ $GROUPED = 1 ] && echo "sudo -n -E -C 10 -u $ME_USER -g $GROUP --") "$SANDBOX" -p "$WALL" -D "HOME=$HOMEDIR" -D "FOLDER=$(pwd -P)" -D "SELF=$ME" /usr/bin/env -u SUDO_COMMAND -u SUDO_USER -u SUDO_UID -u SUDO_GID $more $PLACE "$@"
 }
 
 # ---------- servers on this Mac, but not for your network ----------
 # The wall cannot tell a server for this Mac from one for the whole network, and many tools start the second kind. macOS's
 # own firewall can: Claude runs in a group of its own, and whatever comes from outside for that group is turned away. Making
-# the group and the rule takes your password once. Until then, nothing behind the wall may wait for connections
+# the group and the rule takes your password once. Until then your network can reach such servers, as those of any other app
 GROUP=onlyvpn; RULE=/etc/pf.anchors/onlyvpn; RIGHTS=/etc/sudoers.d/onlyvpn; ME_USER="$(id -un)"
 guarded() { [ -e "$RIGHTS" ] && pf_holds; }
 pf_holds() {  # the rule is there, in force and part of what the firewall looks at; if it is not, it is put back
@@ -408,13 +406,13 @@ pf_holds() {  # the rule is there, in force and part of what the firewall looks 
 }
 servers_ready() {
   local a; if on vpn; then OPENED="$OPENED servers"; return; fi      # then macOS lets any server answer anybody, as for other apps
-  if guarded; then OPENED="$OPENED servers"; GROUPED=1; return; fi
+  if guarded; then OPENED="$OPENED servers fenced"; GROUPED=1; return; fi
   if [ $ONLY = 0 ] && [ -t 0 ] && [ -z "${ONLYVPN_GUARD:-}" ] && [ ! -e "$CONF/no-servers" ]; then      # Claude Guard has a button for it
     echo "For Claude to start servers on this Mac that your network cannot reach, macOS's own firewall has to turn away what comes from outside for Claude, and only for Claude. That takes the password of this Mac once."
     read -r -p "Set it up? [Y/n] " a
-    case "$a" in n|N|no|No) touch "$CONF/no-servers" ;; *) sudo /bin/bash "$ME" guard-setup "$ME_USER" && guarded && { OPENED="$OPENED servers"; GROUPED=1; return; }; note "That did not work" ;; esac
+    case "$a" in n|N|no|No) touch "$CONF/no-servers" ;; *) sudo /bin/bash "$ME" guard-setup "$ME_USER" && guarded && { OPENED="$OPENED servers fenced"; GROUPED=1; return; }; note "That did not work" ;; esac
   fi
-  note "Claude cannot start servers on this Mac. To set that up, in Terminal: bash onlyvpn.sh servers"
+  OPENED="$OPENED servers"; [ $FREE = 0 ] || info "Servers that Claude starts on this Mac can be reached from your network. To keep it out, in Terminal: bash onlyvpn.sh servers"
 }
 guard_setup() {  # with the rights of the administrator: guard_setup USER
   local g; [ "$(id -u)" = 0 ] && id "$1" >/dev/null 2>&1 && case "$1" in *[!A-Za-z0-9._-]*) false ;; esac || die "This part needs the password of an administrator."
@@ -425,21 +423,32 @@ guard_setup() {  # with the rights of the administrator: guard_setup USER
     'Defaults!/usr/bin/sandbox-exec closefrom_override, !use_pty' "$1 ALL=($1:$GROUP) NOPASSWD:SETENV: /usr/bin/sandbox-exec" "$1 ALL=(root) NOPASSWD: /sbin/pfctl -a com.apple/onlyvpn -sr, /sbin/pfctl -a com.apple/onlyvpn -f $RULE, /sbin/pfctl -sr, /sbin/pfctl -s info, /sbin/pfctl -E" > "$RIGHTS.new"
   chmod 440 "$RIGHTS.new"; visudo -cqf "$RIGHTS.new" && mv "$RIGHTS.new" "$RIGHTS" || { rm -f "$RIGHTS.new"; return 1; }
 }
-guard_off() { sudo /bin/sh -c "rm -f $RIGHTS $RULE; pfctl -a com.apple/onlyvpn -F rules; dscl . -delete /Groups/$GROUP" >/dev/null 2>&1; echo "Removed. Claude cannot start servers any more."; }
+guard_off() { sudo /bin/sh -c "rm -f $RIGHTS $RULE; pfctl -a com.apple/onlyvpn -F rules; dscl . -delete /Groups/$GROUP" >/dev/null 2>&1; echo "Removed. Your network can reach the servers that Claude starts, as those of any other app."; }
 
 # ---------- SSH and Git over SSH ----------
-# ssh knows nothing about proxies. These lines at the end of ~/.ssh/config send it through the VPN app's port. They only
+# ssh knows nothing about proxies. The helper named ssh sends it, and Git, through the VPN app's port. Programs that do not ask
+# for that one, such as scp, need these lines at the end of ~/.ssh/config: Claude Guard adds them, or bash onlyvpn.sh ssh. They only
 # count for a program behind the wall, which has ONLYVPN_PORT, and only where you have not set another way yourself
 SSHLINES='# onlyvpn: behind the wall, SSH goes through the VPN app. Does nothing for other programs
 Match exec "test -n \"$ONLYVPN_PORT\"" !host localhost,127.0.0.1,::1
   ProxyCommand /usr/bin/nc -X connect -x 127.0.0.1:"$ONLYVPN_PORT" %h %p'
-ssh_ready() {
-  local a; grep -q '^# onlyvpn: ' "$HOME/.ssh/config" 2>/dev/null && return
-  [ -t 0 ] && [ -z "${ONLYVPN_GUARD:-}" ] || { note "SSH does not go through your VPN yet. Start this once in Terminal to set it up"; return; }
-  read -r -p "For SSH to go through your VPN app, three lines are added to the end of ~/.ssh/config. They do nothing for other programs. Add them? [Y/n] " a
-  case "$a" in n|N|no|No) note "SSH does not work behind the wall then" ;; *) ssh_lines ;; esac
-}
 ssh_lines() { mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh" && printf '\n%s\n' "$SSHLINES" >> "$HOME/.ssh/config"; }
+
+# ---------- "claude" in a Terminal ----------
+# With these lines in the settings of your Terminal, claude starts behind the wall by itself, just as you type it. Behind the wall
+# they do nothing. Without this launcher they say so, and start nothing without protection
+shell_file() { case "${SHELL:-/bin/zsh}" in */zsh) echo "${ZDOTDIR:-$HOME}/.zshrc" ;; */bash) echo "$HOME/.bash_profile" ;; *) return 1 ;; esac; }
+terminal_set() { local f; f="$(shell_file)" && grep -q '^# onlyvpn: claude' "$f" 2>/dev/null; }
+quoted() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+terminal() {  # terminal, or terminal off
+  local f; f="$(shell_file)" || die "Only zsh and bash are known here. Start Claude Code with: bash $ME code"
+  if terminal_set; then sed '/^# onlyvpn: claude/,/^# onlyvpn: end/d' "$f" > "$CONF/shell.new" && cat "$CONF/shell.new" > "$f"; rm -f "$CONF/shell.new"; fi
+  [ "${1:-}" != off ] || { echo "Removed. claude in a new Terminal window starts without the wall."; return; }
+  printf '%s\n' '# onlyvpn: claude starts behind the wall by itself. To start it without: command claude' 'unalias claude 2>/dev/null' 'function claude {' \
+    "  local by=$(quoted "$ME")" '  if [ -n "${ONLYVPN_PORT:-}" ]; then command claude "$@"' "  elif [ -r \"\$by\" ]; then $([ -z "${ONLYVPN_GUARD:-}" ] || echo "ONLYVPN_GUARD=$(quoted "$ONLYVPN_GUARD") ")/bin/bash \"\$by\" code \"\$@\"" \
+    '  else echo "Claude Guard is not where it was, so claude would start without protection. To do that all the same: command claude" >&2; return 1; fi' '}' '# onlyvpn: end' >> "$f"
+  echo "From the next Terminal window on, claude starts behind the wall."
+}
 
 # ---------- a safe update ----------
 # Everything is fetched from behind the wall. The new app only takes the old one's place if macOS says that it comes from
@@ -448,7 +457,7 @@ MAKER='anchor apple generic and certificate leaf[subject.OU] = "Q6L2SF6YDW"'    
 newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)" = "$1" ]; }
 version() { defaults read "$1/Contents/Info" CFBundleShortVersionString 2>/dev/null; }
 update_app() {
-  local have feed new url dir app old id; find_app Claude; have="$(version "$APP")"
+  local have feed new url dir app old id p rc; find_app Claude; have="$(version "$APP")"
   codesign --verify --deep --strict -R="$MAKER" "$APP" 2>/dev/null || die "The Claude in $APP is not a genuine one from Anthropic, or was changed. Download it again from claude.ai/download"
   # First as the app itself asks, with the number that it has given itself, then the public list
   id="$(cat "$HOME/Library/Application Support/Claude/ant-did" 2>/dev/null | base64 -D 2>/dev/null | tr -cd '0-9a-fA-F-')"
@@ -456,11 +465,13 @@ update_app() {
     dir="$(walled /usr/bin/curl -sL -m 20 "$feed" 2>/dev/null)"; url="$(echo "$dir" | tr ',{}' '\n' | sed -nE 's/.*"url" *: *"(https:[^"]*\.zip)".*/\1/p' | tail -1)"
     new="$(echo "$url" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)"; [ -z "$new" ] || ! newer "$new" "$have" || break; url=''
   done
+  if [ "${1:-}" = look ]; then echo "$([ -n "$url" ] && echo "new $new" || echo "none $have")"; return; fi
   [ -n "$url" ] || { echo "Claude $have: Anthropic offers nothing newer."; return; }
   ! pgrep -f "$APP/Contents/MacOS/" >/dev/null || die "Claude $new is there. Quit Claude with Cmd-Q first, then try again."
   [ -w "$(dirname "$APP")" ] || die "You may not change $(dirname "$APP")."
   echo "Claude $have: getting $new..."; dir="$(mktemp -d "$CONF/update.XXXXXX")" || return 1
-  walled /usr/bin/curl -fL -m 1800 --progress-bar "$url" > "$dir/new.zip" && ditto -xk "$dir/new.zip" "$dir/new" || { rm -rf "$dir"; die "The download did not work. Claude stays as it is."; }
+  walled /usr/bin/curl -fL -m 1800 --progress-bar "$url" > "$dir/new.zip" & p=$!; trap 'kill $(tree $p) 2>/dev/null; rm -rf "$dir"; exit 1' TERM; wait $p; rc=$?; trap '' TERM      # up to here it can be stopped
+  [ $rc = 0 ] && ditto -xk "$dir/new.zip" "$dir/new" || { rm -rf "$dir"; die "The download did not work. Claude stays as it is."; }
   app="$dir/new/Claude.app"
   if ! codesign --verify --deep --strict -R="$MAKER and identifier \"com.anthropic.claudefordesktop\"" "$app" || ! spctl -a -t exec "$app" || ! newer "$(version "$app")" "$have"; then
     rm -rf "$dir"; die "What came is not a newer, genuine Claude that Apple has checked. It was thrown away, and Claude stays as it is."; fi
@@ -471,7 +482,7 @@ update_app() {
 }
 update() {
   find_port; confirm; open_gate; ID="$(identity 2>/dev/null)"; what_is_open >/dev/null; ONLY=1; servers_ready >/dev/null; WALL="$(profile)"
-  [ "${1:-}" != app ] || { update_app; return; }
+  case "${1:-}" in app) update_app; return ;; look) update_app look; return ;; esac
   ( update_app ); BIN="$(command -v claude)" || return 0
   echo; echo "Claude Code:"; walled "$BIN" update
 }
@@ -479,13 +490,34 @@ update() {
 # ---------- links ----------
 # In place of "open", which the wall refuses: hands links, and nothing else, to this launcher, which opens them in your browser
 HELPER='#!/bin/bash
-# Part of onlyvpn. Behind its wall this stands in for "open", for links only
-for u in "$@"; do case "$u" in http://*|https://*) [ -p "$(dirname "$0")/links" ] && { printf "%s\n" "$u" > "$(dirname "$0")/links"; exit; } ;; esac; done
+# Part of onlyvpn. Behind its wall this stands in for "open": for links, documents and folders. Programs only with that switch on
+way="$(dirname "$0")/links"; show=""; [ "$#" = 2 ] && [ "$1" = -R ] && { show=-R; shift; }
+if [ -p "$way" ] && [ "$#" = 1 ]; then
+  case "$1" in http://*|https://*) printf "%s\n" "$1" > "$way"; exit ;; -*) ;; *) [ ! -e "$1" ] || { f="$(cd "$(dirname "$1")" && pwd -P)/$(basename "$1")"; printf "%s\n" "$show$f" > "$way"; exit; } ;; esac
+fi
+for u in "$@"; do case "$u" in http://*|https://*) [ -p "$way" ] && { printf "%s\n" "$u" > "$way"; exit; } ;; esac; done
 exec /usr/bin/open "$@"'
+SSHHELPER='#!/bin/bash
+# Part of onlyvpn. Behind its wall SSH goes through the VPN port, unless that host has a way of its own
+if [ -n "$ONLYVPN_PORT" ]; then
+  how="$(/usr/bin/ssh -G "$@" 2>/dev/null)"
+  echo "$how" | grep -iE "^proxy(command|jump) " | grep -qvi " none$" || echo "$how" | grep -qE "^hostname (localhost|127\.0\.0\.1|::1)$" || set -- -o "ProxyCommand=/usr/bin/nc -X connect -x 127.0.0.1:$ONLYVPN_PORT %h %p" "$@"
+fi
+exec /usr/bin/ssh "$@"'
+CARDS='// Part of onlyvpn. Behind its wall no program may list the network cards of this Mac, as your real address is among them. Next.js,
+// webpack and others would stop at that, so they are told of the one that leads to this Mac itself
+const os = require("os"), real = os.networkInterfaces;
+os.networkInterfaces = function networkInterfaces() { try { return real.call(os) } catch { return { lo0: [{ address: "127.0.0.1", netmask: "255.0.0.0", family: "IPv4", mac: "00:00:00:00:00:00", internal: true, cidr: "127.0.0.1/8" }] } } };
+try { require("module").syncBuiltinESMExports() } catch {}'
+hand_over() {  # hand_over WHAT: opens it outside the wall. Not what would run there: the switch "apps" is for that
+  case "$1" in https://*|http://localhost[:/]*|http://127.0.0.1[:/]*) /usr/bin/open "$1"; return ;; -R/*) /usr/bin/open -R "${1#-R}"; return ;; /*) ;; *) return ;; esac
+  case "$(echo "$1" | tr '[:upper:]' '[:lower:]')" in *.app|*.command|*.tool|*.sh|*.terminal|*.workflow|*.action|*.pkg|*.mpkg|*.scpt|*.scptd|*.applescript|*.jar|*.prefpane|*.webloc|*.inetloc|*.fileloc) return ;; esac
+  if [ -d "$1" ] || { [ -f "$1" ] && [ ! -x "$1" ]; }; then /usr/bin/open "$1"; fi
+}
 links_ready() {
-  mkdir -p "$HELP" && printf '%s\n' "$HELPER" > "$HELP/open" && chmod 755 "$HELP/open"; rm -f "$HELP/links"; on links || return 0
+  mkdir -p "$HELP" && printf '%s\n' "$HELPER" > "$HELP/open" && printf '%s\n' "$SSHHELPER" > "$HELP/ssh" && chmod 755 "$HELP/open" "$HELP/ssh"; printf '%s\n' "$CARDS" > "$HELP/cards.js"; rm -f "$HELP/links"; on links || return 0
   LINKSMINE=1; mkfifo -m 600 "$HELP/links" && exec 8<>"$HELP/links" || return 0
-  ( trap '' INT HUP; while IFS= read -r u <&8; do case "$u" in https://*|http://localhost[:/]*|http://127.0.0.1[:/]*) /usr/bin/open "$u" >/dev/null 2>&1; sleep 1 ;; esac; done ) & LINKSPID=$!; disown
+  ( trap '' INT HUP; while IFS= read -r u <&8; do hand_over "$u" >/dev/null 2>&1; sleep 1; done ) >/dev/null 2>&1 7>&- & LINKSPID=$!; disown
 }
 
 # ---------- the gate ----------
@@ -511,7 +543,7 @@ my $door = IO::Select->new($l); while (getppid == $boss) { my $got = $door->can_
   if (!$dead && -e $ok) { my ($since, $told) = (time, 0); while (abs(time - ((stat $ok)[9] // 0)) > $soon) {
     unless ($told++) { my @a = stat $act; unless (@a && $a[7] && $a[9] == time) {      # once a second is enough, however many wait
       if (open(my $t, ">", $act)) { print $t "$$ ", time; close $t } if (open(my $w, "<", $watch)) { my $n = <$w> // ""; close $w; kill "USR2", $1 if $n =~ /^(\d+)$/ } } }
-    if (time - $since > 9) { all($c, "HTTP/1.1 502 Not known what the servers would see\r\nContent-Length: 0\r\n\r\n"); exit } select(undef, undef, undef, 0.1) } }
+    if (time - $since > 9) { all($c, "HTTP/1.1 502 Not known what the servers would see\r\nContent-Length: 0\r\n\r\n"); exit } select(undef, undef, undef, 0.02) } }
   my $v; unless (up() && socket($v, PF_INET, SOCK_STREAM, 0) && connect($v, pack_sockaddr_in($vpn, INADDR_LOOPBACK))) { all($c, "HTTP/1.1 502 The VPN is off\r\nContent-Length: 0\r\n\r\n"); exit }
   all($v, "CONNECT $host:$port HTTP/1.1\r\nHost: $host:$port\r\n\r\n"); my ($a, $more) = head($v); defined $a or exit;
   $a =~ s{^HTTP/\S+ 2[^\r\n]*}{HTTP/1.0 200 Connected} if $how eq "HTTP/1.0";      # the nc of macOS, through which SSH goes, knows no other answer
@@ -521,7 +553,7 @@ my $door = IO::Select->new($l); while (getppid == $boss) { my $got = $door->can_
 open_gate() {
   local f i; f="$(mktemp "$CONF/gate.XXXXXX")" || die "Could not write to $CONF"; rm -f "$f"
   DOORFILE="$f.door"; TUNFILE="$f.tun"; BEATFILE="$f.beat"; ACTFILE="$f.act"; OKFILE="$f.ok"; WATCHFILE="$f.watch"; TUN="$(tunnel)"; [ -z "$TUN" ] || HADTUN=1; echo "$TUN" > "$TUNFILE"; : > "$ACTFILE"
-  /usr/bin/perl -e "$GATE" "$PORT" "$f" "$TUNFILE" "$BEATFILE" "$ACTFILE" "$OKFILE" "$SOON" "$WATCHFILE" </dev/null >/dev/null 2>&1 & GATEPID=$!; disown; trap 'kill -CONT $GATEPID 2>/dev/null; kill $GATEPID $LINKSPID 2>/dev/null; [ $LINKSMINE = 0 ] || rm -f "$HELP/links"; rm -f "$TUNFILE" "$DOORFILE" "$BEATFILE" "$ACTFILE" "$OKFILE" "$WATCHFILE"' EXIT
+  /usr/bin/perl -e "$GATE" "$PORT" "$f" "$TUNFILE" "$BEATFILE" "$ACTFILE" "$OKFILE" "$SOON" "$WATCHFILE" </dev/null >/dev/null 2>&1 7>&- & GATEPID=$!; disown; trap 'kill -CONT $GATEPID 2>/dev/null; kill $GATEPID $LINKSPID 2>/dev/null; [ $LINKSMINE = 0 ] || rm -f "$HELP/links"; rm -f "$TUNFILE" "$DOORFILE" "$BEATFILE" "$ACTFILE" "$OKFILE" "$WATCHFILE"' EXIT
   for i in $(seq 50); do [ ! -s "$f" ] || break; sleep 0.1; done; DOOR="$(cat "$f" 2>/dev/null)"; rm -f "$f"; is_port "$DOOR" || die "Not started: the gate in front of your VPN app does not open."
   DOORFILE="$f.door"; echo "$DOOR $GATEPID" > "$DOORFILE"
 }
@@ -567,29 +599,39 @@ readable() {  # reads what they answered: KIND (where from), for what should not
     /^@@ / { from = substr($0, 4); next }
     { t = tolower($0); for (v in kind) if (index(t, v)) { w = from; if (match($0, /"[^"]+" = /)) w = w ", " substr($0, RSTART + 1, RLENGTH - 5); print kind[v] " (" w ")" } }' | sort -u
 }
+at_once() { local f="$1"; shift; ( "$@" > "$f" 2>/dev/null; : > "$f.done" ) & }      # at_once FILE COMMAND...: does not wait for it
+until_done() { local i f; for f in "$@"; do for i in $(seq 400); do [ ! -e "$f.done" ] || break; sleep 0.05; done; done; }      # the wait of the old bash does not wait for all
+sees_site() { walled /usr/bin/curl -s -m 10 "https://$SITE/cdn-cgi/trace" | sed -n 's/^ip=//p'; }
+sees_router() { local l; l="$(netstat -rn -f inet </dev/null 2>/dev/null | awk '$1 == "default" && $NF ~ /^en/ {print $2; exit}')"; walled /usr/bin/curl -s -m 5 -p -o /dev/null -w '%{http_code}' "http://${l:-192.168.1.1}/"; }
+sees_itself() { walled /bin/sh -c 'echo "$1" | while IFS= read -r c; do echo "@@ $c"; eval "$c" </dev/null; done' - "$ASK" 2>/dev/null | readable; }
+sees_me() { via "$1" 6 | grep -Eo '([0-9]{1,3}\.){3}[0-9]{1,3}' | head -1; }
 check() {
-  local bad=0 out found other l
+  local bad=0 out found other d
   echo "Checking the wall around $LABEL..."
   out="$(walled /bin/echo works 2>&1)"
   [ "$out" = works ] || { fail "the sandbox does not start on this macOS: $out"; return 1; }
-  out="$(walled /usr/bin/perl -e "$PROBE" 2>&1)"
-  if on vpn; then note "$LABEL may go around your VPN, as \"only through my VPN\" is off"; else case "$out" in done) ok "every connection around your VPN is refused: IPv4, IPv6, UDP and name lookups" ;; *) fail "not refused: $(echo "$out" | grep -v '^done$' | paste -sd, -)" ;; esac; fi
-  out="$(walled /usr/bin/curl -s -m 10 "https://$SITE/cdn-cgi/trace" 2>/dev/null | sed -n 's/^ip=//p')"
+  d="$(mktemp -d "$CONF/check.XXXXXX")" || die "Could not write to $CONF"
+  at_once "$d/probe" walled /usr/bin/perl -e "$PROBE"; at_once "$d/site" sees_site; at_once "$d/itself" sees_itself; [ $FREE = 0 ] || at_once "$d/router" sees_router
+  # Only to tell you about other websites. It changes nothing about the wall, so Claude Code in a Terminal does not wait for it
+  [ "$WHAT" = code ] || { at_once "$d/abroad" sees_me https://ipinfo.io/ip; at_once "$d/china" sees_me https://myip.ipip.net/; }
+  until_done "$d/probe" "$d/site" "$d/itself" $([ $FREE = 0 ] || echo "$d/router") $([ "$WHAT" = code ] || echo "$d/abroad" "$d/china")
+  out="$(cat "$d/probe" 2>/dev/null)"
+  if on vpn; then note "$LABEL may go around your VPN, as \"only through my VPN\" is off"; else case "$out" in done) ok "every connection around your VPN is refused: IPv4, IPv6, UDP and name lookups" ;; *) fail "not refused: $(echo "${out:-no answer}" | grep -v '^done$' | paste -sd, -)" ;; esac; fi
+  out="$(cat "$d/site" 2>/dev/null)"
   if [ -n "$out" ] && mine "$out"; then ok "$SITE sees $out, your VPN"; else fail "from inside, $SITE sees ${out:-nothing, so there is no connection}"; fi
-
-  found="$(walled /bin/sh -c 'echo "$1" | while IFS= read -r c; do echo "@@ $c"; eval "$c" </dev/null; done' - "$ASK" 2>/dev/null | readable)"
+  [ -e "$d/itself.done" ] || fail "it could not be told what $LABEL can read about this Mac's network"
+  found="$(cat "$d/itself" 2>/dev/null)"
   if [ -z "$found" ]; then ok "$([ $MACID = 1 ] || echo "serial number, ")your real IPv6 address and the hardware addresses of your network cards cannot be read"
   else note "$LABEL can still read the following. It cannot connect with it, but it could mention it:"; echo "$found" | sed 's/^/          /'; fi
 
-  [ -z "$BADPORTS" ] || { note "These ports on this Mac stay closed for $LABEL:"; echo "$BADPORTS" | sed 's/^/          /'; }
-  if [ $FREE = 1 ]; then l="$(netstat -rn -f inet </dev/null 2>/dev/null | awk '$1 == "default" && $NF ~ /^en/ {print $2; exit}')"
-    out="$(walled /usr/bin/curl -s -m 5 -p -o /dev/null -w '%{http_code}' "http://${l:-192.168.1.1}/" 2>/dev/null)"
+  [ -z "$BADPORTS" ] || [ $BRIEF = 1 ] || { note "These ports on this Mac stay closed for $LABEL:"; echo "$BADPORTS" | sed 's/^/          /'; }
+  if [ $FREE = 1 ]; then out="$(cat "$d/router" 2>/dev/null)"
     if [ "${out:-000}" = 000 ]; then ok "your router cannot be reached through your VPN app either"; else fail "through your VPN app, $LABEL reaches your router"; fi; fi
-  other="$(via https://ipinfo.io/ip 6 | grep -Eo '([0-9]{1,3}\.){3}[0-9]{1,3}' | head -1)"
+  other="$(cat "$d/abroad" 2>/dev/null)"
   [ -z "$other" ] || mine "$other" || note "ipinfo.io sees $other instead. That is another server of your VPN, or your own address if your VPN app sends some websites around the VPN. Global mode in the VPN app prevents it"
-  other="$(via https://myip.ipip.net/ 6 | grep -Eo '([0-9]{1,3}\.){3}[0-9]{1,3}' | head -1)"
+  other="$(cat "$d/china" 2>/dev/null)"
   [ -z "$other" ] || mine "$other" || note "A website in China sees $other instead. If that is your own address, your VPN app sends some websites around the VPN. $SITE is not among them, but pages that $LABEL opens may be, and one could tell it that address. Global mode in the VPN app prevents it"
-  return $bad
+  rm -rf "$d"; return $bad
 }
 
 # ---------- starting, and keeping watch ----------
@@ -601,12 +643,24 @@ look() {  # look KNOWN [1]: the questions that take a while. What SITE sees, the
     # Claude's servers see a confirmed address: for the next SOON seconds the gate lets new connections through
     ! mine "$IP" || [ -z "$OKFILE" ] || [ ! -e "$OKFILE" ] || echo $SECONDS > "$OKFILE"; fi
   [ "${2:-0}" != 1 ] || return 0      # asked only because a connection waits at the gate: the rest waits for its regular turn
-  case " $OPENED " in *" cowork "*|*" chrome "*|*" apps "*|*" docker "*) l="$(outside_leaks)"; [ -z "$l" ] || echo "why $l. $LABEL can reach programs outside the wall, so this could show your real address" ;; esac
+  case " $OPENED " in *" chrome "*|*" apps "*|*" docker "*) l="$(outside_leaks)"; [ -z "$l" ] || echo "why $l. $LABEL can reach programs outside the wall, so this could show your real address" ;; esac
   ! on links || { l="$(browser_leaks)"; [ -z "$l" ] || echo "why $l"; }
-  [ $GROUPED = 0 ] || pf_holds || echo "why The firewall's rule that keeps your network away from Claude's servers is gone"
+  [ $GROUPED = 0 ] || pf_holds || echo "note Your network can reach the servers that Claude starts, as the firewall's rule for them is gone"
   # Another program that came later, and leads past the VPN
-  now="$(listening)"; [ $FREE = 0 ] || { p="$(echo "$now" | grep -vxF "$1")"; [ -z "$p" ] || { l="$(bad_ports $p | grep -E "^($(echo $p | tr ' ' '|')) ")"; [ -z "$l" ] || echo "why Another program on port $l. Quit it, or quit $LABEL"; }; }
+  now="$(listening)"; [ $FREE = 0 ] || { p="$(echo "$now" | grep -vxF "$1")"; [ -z "$p" ] || { l="$(bad_ports $p | grep -E "^($(echo $p | tr ' ' '|')) ")"; [ -z "$l" ] || echo "$l" | while IFS= read -r p; do
+      # Only a way past the VPN is a reason to stop. One that tells something about this Mac is only mentioned
+      case "$p" in *" leads out as "*) ours "${p%% *}" || echo "why Another program on port $p. Quit it, or quit $LABEL" ;; *) echo "note A new program on port $p. $LABEL goes on" ;; esac; done; }; }
   echo "known $(echo $now)"      # the ports that are open now. Asked here, so that the watch itself never has to wait for it
+}
+# Cowork's machine sends all through Claude itself, so through the gate. The app could also give it a connection of its own, which
+# would lead around both. macOS then makes a card named vmenet. If one comes while that machine runs, the machine is ended
+cards_of_machines() { ifconfig -l 2>/dev/null | tr ' ' '\n' | grep '^vmenet'; }
+stray_machine() {
+  local m; [ -n "$(cards_of_machines | grep -vxF "$MACHINES")" ] || return 0; m="$("$ONLYVPN_GUARD" --machines)"; [ -n "$m" ] || return 0
+  kill -KILL $m 2>/dev/null; echo "Cowork's machine had a connection of its own, past your VPN, so it was ended"
+}
+ours() {  # ours PORT: only programs behind this wall listen there. They can go nowhere but through the gate
+  local o l; o="$(lsof -nPt -iTCP:"$1" -sTCP:LISTEN 2>/dev/null)"; l="$(behind)"; [ -n "$o" ] && [ -n "$l" ] && [ -z "$(echo "$o" | grep -vxF "$l")" ]
 }
 behind() { [ -z "${ONLYVPN_GUARD:-}" ] || [ $FREE = 0 ] || "$ONLYVPN_GUARD" --behind $$; }      # all that runs behind this wall, also what has cut its ties to Claude
 wake() {  # wake PID: it, all it has started, and the sudo above it, which stops itself when its program is stopped
@@ -614,7 +668,7 @@ wake() {  # wake PID: it, all it has started, and the sudo above it, which stops
   kill -CONT $(tree "$1") $(behind) 2>/dev/null
 }
 watch_vpn() {  # watch_vpn PIDFILE: freezes the app when your VPN is gone, and while it would go out by another address than your VPN's
-  local pid all r="$1.look" job='' since=0 next=0 fresh=0 misses=0 paused=0 why='' q t l known p i act='' lastact='' others='' poke=1 quick=0 full=0 me='' tick silent=1 held=0 woke=-99; known="$(listening)"
+  local pid all r="$1.look" job='' since=0 next=0 fresh=0 misses=0 paused=0 why='' q t l known p i act='' lastact='' others='' poke=1 quick=0 full=0 me='' tick silent=1 held=0 woke=-99 told=''; known="$(listening)"
   trap '[ -z "$job" ] || kill $job 2>/dev/null; rm -f "$r" "$r.new"; [ -z "${ONLYVPN_COST:-}" ] || times > "$ONLYVPN_COST"; exit 0' TERM; trap '' INT HUP; trap 'fresh=1' USR1      # USR1: the network has changed, look now
   trap 'poke=1' USR2      # USR2: no time to sleep. A connection waits at the gate, or an answer has come
   beat() { [ -z "$BEATFILE" ] || echo $SECONDS > "$BEATFILE"; }      # the gate lets nothing through once this stops coming
@@ -640,6 +694,7 @@ watch_vpn() {  # watch_vpn PIDFILE: freezes the app when your VPN is gone, and w
     if [ "$WHAT" = claude ]; then      # a second one, started without the wall
       p="$(pgrep -f "^$APP/Contents/MacOS/")"      # only when these are not the same as a second ago is it asked which of them are ours
       [ "$p" = "$others" ] || { others="$p"; p="$(echo "$p" | grep -vxF "$(tree "$pid")")"; [ -z "$p" ] || { others=''; kill $p 2>/dev/null; tell "Claude was also started without the wall. That one was closed" & }; }; fi
+    if [ "$WHAT" = claude ] && [ -n "${ONLYVPN_GUARD:-}" ] && on cowork; then p="$(stray_machine)"; [ -z "$p" ] || tell "$p" & fi
     q=''
     if [ $HADTUN = 1 ]; then t="$(tunnel)"
       if [ -z "$t" ]; then q="Your VPN is not connected"; elif [ "$t" != "$TUN" ]; then TUN="$t"; echo "$t" > "$TUNFILE.new" && mv "$TUNFILE.new" "$TUNFILE"; fresh=1; misses=1; ! kept freeze || hold "Your VPN has changed, so it is looked at again"; fi
@@ -652,6 +707,7 @@ watch_vpn() {  # watch_vpn PIDFILE: freezes the app when your VPN is gone, and w
       since=$SECONDS; lastact="$act"; ( trap - USR1 USR2 TERM; look "$known" $quick > "$r.new" 2>/dev/null; mv "$r.new" "$r"; [ -z "$me" ] || kill -USR2 "$me" 2>/dev/null ) & job=$!; continue; fi
     [ -e "$r" ] || continue
     l="$(cat "$r")"; rm -f "$r"; job=''; next=$((SECONDS + 3)); t="$(echo "$l" | sed -n 's/^why //p' | head -1)"; q=''
+    p="$(echo "$l" | sed -n 's/^note //p' | head -1)"; [ -z "$p" ] || [ "$p" = "$told" ] || { told="$p"; tell "$p" & }
     case "$l" in
       seen*) misses=0; IP="$(echo "$l" | awk '{print $2; exit}')"; LAND="$(echo "$l" | awk '{print $3; exit}')"
         mine "$IP" || ! kept freeze || q=new ;;
@@ -671,7 +727,7 @@ start() {  # start COMMAND...
   [ "$WHAT" != claude ] || rm -f "$CONF/stop" "$CONF/left"
   # From here on the gate wants to hear from the watch every few seconds, and wants a fresh look before anything new goes out
   [ -z "$BEATFILE" ] || { echo 0 > "$BEATFILE"; ! kept freeze || { echo 0 > "$OKFILE"; touch -t 200001010000 "$OKFILE"; }; }
-  watch_vpn "$pidfile" </dev/null >/dev/null 2>&1 & w=$!; [ -z "$WATCHFILE" ] || echo $w > "$WATCHFILE"; [ "$WHAT" != claude ] || echo $w > "$CONF/watch"
+  watch_vpn "$pidfile" </dev/null >/dev/null 2>&1 7>&- & w=$!; [ -z "$WATCHFILE" ] || echo $w > "$WATCHFILE"; [ "$WHAT" != claude ] || echo $w > "$CONF/watch"
   trap : INT HUP TERM                            # these are for the app; the watch goes on until it has ended
   walled /bin/sh -c 'echo $$ >&9; exec 9>&-; exec "$@"' - "$@" 9>"$pidfile" 8>&-; rc=$?
   # Stopped in Claude Guard: everything of Claude ends, also in the background, in a Terminal, and what was started without the
@@ -712,7 +768,7 @@ who() {  # known, new or own, then the address and country that SITE sees. own: 
 [ "$(uname -s)" = Darwin ] || die "This is for macOS."
 mkdir -p "$CONF" && chmod 700 "$CONF" || die "Could not write to $CONF"
 LOG="$HOME/Library/Logs/onlyvpn.log"      # not in the hidden folder: a program that may not look at its own output stops at once
-HOMEDIR="$(cd "$HOME" && pwd -P)"; HELP="$HOMEDIR/Library/Caches/onlyvpn"; LINKSPID=''; LINKSMINE=0; LOCAL=''; NETINFO=0; MACID=1; ONLY=0; FREE=1; GROUPED=0; HADTUN=0; TUN=''; OPENED=''; EXITS=''; BADPORTS=''; TELLING=''; SITE=claude.ai; FLAGS=''; BIN=''; QUIET=0; protections
+HOMEDIR="$(cd "$HOME" && pwd -P)"; HELP="$HOMEDIR/Library/Caches/onlyvpn"; LINKSPID=''; LINKSMINE=0; LOCAL=''; NETINFO=0; MACID=1; ONLY=0; FREE=1; GROUPED=0; HADTUN=0; TUN=''; OPENED=''; EXITS=''; BADPORTS=''; SITE=claude.ai; FLAGS=''; BIN=''; QUIET=0; OWNOUT=0; MACHINES=''; protections
 if [ "${1:-}" = -l ]; then
   LOCAL="$(echo "${2:-}" | tr ',' ' ')"; [ -n "$LOCAL" ] || die "-l needs ports, as in -l 3000,5173"; for p in $LOCAL; do is_port "$p" || die "$p is not a port."; done; shift 2
 fi
@@ -731,33 +787,35 @@ case "$WHAT" in
   protect) protect "$@"; exit ;;
   protected) echo $PROTECT; exit ;;
   condition) outside_reasons; exit 0 ;;
-  ready) guarded && echo servers; grep -q '^# onlyvpn: ' "$HOME/.ssh/config" 2>/dev/null && echo ssh; exit ;;
+  ready) guarded && echo servers; grep -q '^# onlyvpn: ' "$HOME/.ssh/config" 2>/dev/null && echo ssh; terminal_set && echo terminal; exit ;;
+  terminal) terminal "${1:-}"; exit ;;
   ssh) grep -q '^# onlyvpn: ' "$HOME/.ssh/config" 2>/dev/null || ssh_lines; exit ;;
   switches) switches; exit ;;
   allow) allow "${1:-}"; exit ;;
   forbid) forbid "${1:-}"; exit ;;
   guard-setup) guard_setup "${1:-}"; exit ;;
-  servers) [ "${1:-}" != off ] || { guard_off; exit; }; rm -f "$CONF/no-servers"; OPENED=''; servers_ready; on servers && echo "Claude can start servers on this Mac, and your network cannot reach them."; exit ;;
+  servers) [ "${1:-}" != off ] || { guard_off; exit; }; rm -f "$CONF/no-servers"; OPENED=''; servers_ready; on fenced && echo "Your network cannot reach the servers that Claude starts on this Mac."; exit ;;
   update) KIND=app; LABEL=Claude; at_home; update "${1:-}"; exit ;;
   port) is_port "${1:-}" || die "Which port? For example: bash $0 port 7890"; echo "$1" > "$CONF/port"; echo "Remembered."; exit ;;
   vpn) find_port; for SITE in claude.ai chatgpt.com; do if seen; then confirm; echo "$SITE sees $IP ($LAND), your VPN."; else echo "$SITE does not answer through port $PORT."; fi; done; exit ;;
-  *) sed -n '2,20p' "$ME" | sed 's/^# \{0,1\}//'; exit ;;
+  *) sed -n '2,21p' "$ME" | sed 's/^# \{0,1\}//'; exit ;;
 esac
-protections; ! kept serial || MACID=0; [ $FREE = 0 ] || at_home
+protections; ! kept serial || MACID=0; [ $FREE = 0 ] || at_home; [ "$WHAT" != code ] || [ $ONLY = 1 ] || BRIEF=1
+[ "$KIND" != cli ] || [ $ONLY = 1 ] || [ $QUIET = 1 ] || [ -t 1 ] || { exec 7>&1 1>&2; OWNOUT=1; }      # another program reads what this one writes: only its own words go there
 
 find_port; if [ $FREE = 1 ]; then open_gate; else DOOR="$PORT"; fi
 case "$WHAT" in
   claude) find_app Claude ;; claudecheck) if [ $QUIET = 1 ]; then BIN="$ONLYVPN_GUARD"; else find_app "Claude Check"; fi ;; chatgpt) find_app ChatGPT Codex ;;
-  code) BIN="$(command -v claude)" || die "Claude Code is not installed." ;;
+  code) BIN="$(command -v claude)" || BIN="$(ls "$HOME/.local/bin/claude" "$HOME/.claude/local/claude" 2>/dev/null | head -1)"; [ -n "$BIN" ] || die "Claude Code is not installed." ;;
   run) BIN="$(command -v "$1")" || die "There is no $1."; shift ;;
   codex) BIN="$(command -v codex)" || die "Codex is not installed."
     case "$HOMEDIR/" in "$(pwd -P)/"*) die "Go to the folder of your project first. Codex may change everything in the folder it is started in." ;; esac
     FLAGS="--sandbox danger-full-access --ask-for-approval untrusted" ;;
 esac
-confirm; ID="$(identity 2>/dev/null)"; TELLING="$(telling_files)"
+confirm; ID="$(identity 2>/dev/null)"; 
 if [ $FREE = 1 ]; then
   all_listening | grep -qx "$PORT" || die "Not started: macOS does not say which ports are open on this Mac, so a program that leads past your VPN could go unnoticed."
-  what_is_open; servers_ready; BADPORTS="$(bad_ports $(listening))"; EXITS="$(echo "$BADPORTS" | sed 's/ .*//')"; [ $ONLY = 1 ] || [ $QUIET = 1 ] || { ssh_ready; links_ready; }; fi
+  what_is_open; servers_ready; BADPORTS="$(bad_ports $(listening))"; EXITS="$(echo "$BADPORTS" | sed 's/ .*//')"; [ $ONLY = 1 ] || [ $QUIET = 1 ] || links_ready; MACHINES="$(cards_of_machines)"; fi
 WALL="$(profile)"
 check || die "Not started, because the wall does not hold."
 [ $ONLY = 0 ] || exit 0
@@ -770,4 +828,5 @@ if [ "$KIND" = app ]; then
   # Claude Guard lets Claude have its own permissions, such as for the microphone, and not those of what started it
   SECONDS=0; start ${ONLYVPN_GUARD:+"$ONLYVPN_GUARD" --own} "$BIN" $FLAGS $SHOWN "$@" </dev/null >"$LOG" 2>&1; rc=$?
   [ $SECONDS -ge 15 ] || { tail -15 "$LOG"; die "$LABEL ended right away (code $rc), so it may not get along with the wall. The lines above say more."; }
+elif [ $OWNOUT = 1 ]; then start "$BIN" $FLAGS "$@" >&7 7>&-
 else start "$BIN" $FLAGS "$@"; fi

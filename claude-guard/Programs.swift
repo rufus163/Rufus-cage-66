@@ -33,6 +33,16 @@ func isBehind(_ pid: Int32, start: Int32? = nil) -> Bool {
 /// What puts Claude or Claude Code behind the wall, and may still be busy with that
 func isEngine(_ p: Program) -> Bool { guard p.name == "bash" else { return false }; let w = words(of: p.pid); return w.count > 2 && w[1].hasSuffix("onlyvpn.sh") && ["claude", "code", "run"].contains(w[2]) }
 func isApp(_ p: Program) -> Bool { p.path.contains("/Claude.app/Contents/") || p.path.contains("/Library/Application Support/Claude/") || p.path.contains("/Library/Caches/com.anthropic.") }
+/// The program whose permissions count for another one
+func responsible(for pid: Int32) -> Int32 {
+    guard let found = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "responsibility_get_pid_responsible_for_pid") else { return -1 }
+    return unsafeBitCast(found, to: (@convention(c) (Int32) -> Int32).self)(pid)
+}
+/// Cowork's virtual machine. macOS runs it, outside the wall, on behalf of Claude
+func machines(in all: [Program] = programs()) -> [Program] {
+    let some = all.filter { $0.name == "com.apple.Virtualization.VirtualMachine" }; if some.isEmpty { return [] }
+    let app = Set(all.filter(isApp).map(\.pid)); return some.filter { app.contains(responsible(for: $0.pid)) }
+}
 /// Claude Code is one file named claude or after its version, or, in older ones, a script that Node or Bun runs
 func isCode(_ p: Program) -> Bool {
     if ["claude", "claude.exe"].contains(p.name) || p.path.contains("/share/claude/versions/") { return true }
@@ -45,8 +55,8 @@ func claudes(_ which: Which, in all: [Program] = programs()) -> [Program] {
     var ids: Set<Int32>
     switch which {
     case .start(let n): return all.filter { isBehind($0.pid, start: n) && $0.pid != getpid() }
-    case .app: ids = Set(all.filter(isApp).map(\.pid))
-    case .all: ids = Set(all.filter { isApp($0) || isCode($0) || isBehind($0.pid) || isEngine($0) }.map(\.pid))
+    case .app: ids = Set((all.filter(isApp) + machines(in: all)).map(\.pid))
+    case .all: ids = Set(all.filter { isApp($0) || isCode($0) || isBehind($0.pid) || isEngine($0) }.map(\.pid) + machines(in: all).map(\.pid))
     }
     while true { let more = all.filter { ids.contains($0.parent) && !ids.contains($0.pid) }; if more.isEmpty { break }; ids.formUnion(more.map(\.pid)) }
     // Not this one and what it was started by

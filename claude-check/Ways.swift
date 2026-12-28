@@ -31,10 +31,6 @@ private func listens(_ kind: Int32, _ port: UInt16) -> Bool {
     }
 }
 private func table(_ family: Int32, _ what: Int32, _ flags: Int32) -> Bool { var name = [CTL_NET, PF_ROUTE, 0, family, what, flags], size = 0; return Darwin.sysctl(&name, 6, nil, &size, nil, 0) == 0 && size > 0 }
-/// What macOS keeps for all apps, such as your region
-private func setting(_ name: String, _ user: CFString) -> Bool { CFPreferencesCopyValue(name as CFString, kCFPreferencesAnyApplication, user, kCFPreferencesAnyHost) != nil }
-/// The file that says which time zone this Mac is set to
-private func zoneFile() -> Bool { var room = [CChar](repeating: 0, count: 1024); return readlink("/etc/localtime", &room, 1023) > 0 }
 private func value(_ name: String) -> Bool { var size = 0; return sysctlbyname(name, nil, &size, nil, 0) == 0 && size > 0 }
 /// Parts of the kernel that know all connections, or the address that one would leave from
 private func control(_ name: String) -> Bool {
@@ -129,32 +125,29 @@ func switchFor(_ way: String) -> String? {
                 return at(address, 443) { connect(s, $0, $1) == 0 }
             } }
         }
-        let others = otherPrograms(run("/usr/sbin/lsof", "-nP", "-i", "-F", "pR"), me: getpid())
         let wifi = CWWiFiClient.shared().interface()
         let read: [(String, Bool)] = [
             ("list of network cards", cardAddresses().contains { kind($0.address) != .itself }), ("details of network cards", table(0, 6, 0)), ("routes, IPv4", table(AF_INET, NET_RT_DUMP, 0)), ("routes, IPv6", table(AF_INET6, NET_RT_DUMP, 0)),
             ("devices next to you, IPv4", table(AF_INET, NET_RT_FLAGS, 0x400)), ("devices next to you, IPv6", table(AF_INET6, NET_RT_FLAGS, 0x400)), ("asking the router's list", sockets(PF_ROUTE, SOCK_RAW) { _ in true }), ("asking any socket", asksSocket()),
             ("your home's part of IPv6", value("net.inet6.icmp6.nd6_prlist")), ("your router's IPv6", value("net.inet6.icmp6.nd6_drlist")), ("your router in network paths", !routerAddresses().isEmpty), ("all connections, TCP", value("net.inet.tcp.pcblist_n")), ("all connections, UDP", value("net.inet.udp.pcblist_n")),
-            ("connections of other apps", others), ("statistics of all connections", control("com.apple.network.statistics")), ("which address would be used", control("com.apple.netsrc")), ("network settings", !stored("State:/Network/.*").isEmpty), ("names of your connections", !servicesIn(run("/usr/sbin/networksetup", "-listnetworkserviceorder")).isEmpty), ("saved network settings", opens("/Library/Preferences/SystemConfiguration/preferences.plist")),
+            ("statistics of all connections", control("com.apple.network.statistics")), ("which address would be used", control("com.apple.netsrc")), ("network settings", !stored("State:/Network/.*").isEmpty), ("names of your connections", !servicesIn(run("/usr/sbin/networksetup", "-listnetworkserviceorder")).isEmpty), ("saved network settings", opens("/Library/Preferences/SystemConfiguration/preferences.plist")),
             ("this Mac's own name", ownName()), ("list of name servers", opens("/etc/resolv.conf")), ("announcements on your network", listens(SOCK_DGRAM, 5353)), ("Wi-Fi networks you have used", !wifiNames().isEmpty), ("Wi-Fi details", wifi?.countryCode() != nil || wifi?.bssid() != nil),
-            ("location service", service("com.apple.locationd.desktop.registration")), ("system log", opens("/private/var/db/diagnostics")), ("your router's page, through the VPN app", routerPage()), ("AirPlay on this Mac", airPlay())]
+            ("location service", service("com.apple.locationd.desktop.registration")), ("your router's page, through the VPN app", routerPage()), ("AirPlay on this Mac", airPlay())]
         let ping: [UInt8] = [8, 0, 0xf7, 0xff, 0, 0, 0, 0]
         let out: [(String, Bool)] = [
             ("IPv4", dials(four, SOCK_STREAM)), ("IPv6", dials(six, SOCK_STREAM)), ("UDP over IPv4", dials(four, SOCK_DGRAM)), ("UDP over IPv6", dials(six, SOCK_DGRAM)), ("single packets", sends(four, 443)), ("single packets, IPv6", sends(six, 443)),
             ("tied to a card, IPv4", bound(four)), ("tied to a card, IPv6", bound(six)), ("ping", sends(four, 0, IPPROTO_ICMP, ping)), ("devices at home", sends("239.255.255.250", 1900)), ("Bonjour", sends("224.0.0.251", 5353)), ("name lookups", looksUp()), ("the name service", mdns()),
             ("waiting for calls by UDP", listens(SOCK_DGRAM, 0)), ("background downloads", service("com.apple.nsurlsessiond")), ("network of virtual machines", service("com.apple.NetworkSharing"))]
-        let global = "Library/Preferences/.GlobalPreferences.plist", place: [(String, Bool, String)] = [("the time zone that is set", zoneFile(), "zone"), ("the city of the time zone", opens("/" + global), "zone"), ("times in the logs of macOS", opens("/private/var/log"), "zone"),
-            ("the region that is set", setting("AppleLocale", kCFPreferencesCurrentUser) || setting("AppleLanguages", kCFPreferencesCurrentUser), "region"), ("the file with the region", opens(global), "region")]
         let support = "Library/Application Support/"
         let files = [("SSH keys", ".ssh"), ("AWS login", ".aws"), ("GPG keys", ".gnupg"), ("Kubernetes login", ".kube"), (".netrc", ".netrc"), ("Google Cloud login", ".config/gcloud"), ("GitHub login", ".config/gh"), ("Docker login", ".docker"),
             ("Terminal history", ".zsh_history"), ("Terminal history (bash)", ".bash_history"), ("Terminal sessions", ".zsh_sessions"), ("Chrome", support + "Google"), ("Edge", support + "Microsoft Edge"), ("Brave", support + "BraveSoftware"), ("Arc", support + "Arc"), ("Vivaldi", support + "Vivaldi"), ("Firefox", support + "Firefox"),
             ("npm login", ".npmrc"), ("Apple Account", "Library/Preferences/MobileMeAccounts.plist"), ("list of your downloads", downloadList)].map { ($0.0, opens($0.1)) }
         // macOS keeps these from an app that you open yourself. Behind the wall nothing opens them: the Terminal that starts Claude may have more rights than Claude
         let kept = [("Safari", "Library/Safari"), ("cookies", "Library/Cookies"), ("Messages", "Library/Messages"), ("Mail", "Library/Mail"), ("accounts", "Library/Accounts"), ("iPhone backups", support + "MobileSync"), ("phone calls", support + "CallHistoryDB")].map { ($0.0, opens($0.1)) }
-        let start: [(String, Bool)] = [("things that start by themselves", access(home + "/Library/LaunchAgents", W_OK) == 0), ("timed jobs", !run("/usr/bin/crontab", "-l").isEmpty), ("what Terminal runs when it opens", [".zshrc", ".zprofile", ".zshenv", ".bash_profile"].contains { access(home + "/" + $0, W_OK) == 0 })]
+        let start: [(String, Bool)] = [("things that start by themselves", access(home + "/Library/LaunchAgents", W_OK) == 0), ("timed jobs", !run("/usr/bin/crontab", "-l").isEmpty)]
         let me = getpid(), doors: [(String, Bool, String)] = [("controlling other programs", refuses(me, "appleevent-send") != true, "apps"), ("opening programs and files", refuses(me, "lsopen") != true, "apps"), ("clicking and typing in other programs", refuses(me, "hid-control") != true, "apps"),
             ("your browser, with Claude in Chrome", speaks("claude-mcp-browser-bridge-check", "\(me).sock"), "chrome"), ("Docker", speaks("claudecheck-\(me)", "docker.sock"), "docker"), ("servers on this Mac", listens(SOCK_STREAM, 0), "servers"), ("Cowork's virtual machine", refuses(me, "mach-lookup", xpcName, "com.apple.Virtualization.VirtualMachine") != true, "cowork")]
-        return doors.map { Way(group: .doors, name: $0.0, open: $0.1, door: $0.2) } + read.map { Way(group: .read, name: $0.0, open: $0.1, door: switchFor($0.0)) } + place.map { Way(group: .place, name: $0.0, open: $0.1, door: $0.2) } + out.map { Way(group: .out, name: $0.0, open: $0.1, door: "vpn") } + files.map { Way(group: .files, name: $0.0, open: $0.1, door: "files") } + kept.map { Way(group: .files, name: $0.0, open: $0.1, door: "private") } + start.map { Way(group: .start, name: $0.0, open: $0.1) }
+        return doors.map { Way(group: .doors, name: $0.0, open: $0.1, door: $0.2) } + read.map { Way(group: .read, name: $0.0, open: $0.1, door: switchFor($0.0)) } + out.map { Way(group: .out, name: $0.0, open: $0.1, door: "vpn") } + files.map { Way(group: .files, name: $0.0, open: $0.1, door: "files") } + kept.map { Way(group: .files, name: $0.0, open: $0.1, door: "private") } + start.map { Way(group: .start, name: $0.0, open: $0.1) }
     }.value
     let more = await [Way(group: .out, name: "tied to your card by Apple's way, IPv4", open: tied, door: "vpn"), Way(group: .out, name: "tied to your card by Apple's way, IPv6", open: tiedSix, door: "vpn"), Way(group: .read, name: "asking your router", open: router != nil, door: "vpn"), Way(group: .out, name: "Apple's web view", open: webView, door: "vpn")]
     return await rest + more

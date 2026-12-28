@@ -144,6 +144,20 @@ jobs:
       - name: Time zone and region
         if: success() || failure()
         run: bash claude-guard/test/place.sh
+  guard-feel:
+    if: inputs.only == 'guard-feel'
+    strategy: { fail-fast: false, matrix: { os: [ xcode-27, macos-26 ] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - run: (HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet --cask claude > /tmp/claude.log 2>&1; xattr -dr com.apple.quarantine /Applications/Claude.app; touch /tmp/claude.done) &
+      - name: Build
+        run: |
+          bash claude-check/build.sh /tmp/out guard > /tmp/b1 2>&1 & bash claude-check/build.sh /tmp/out2 > /tmp/b2 2>&1; wait; grep -h error /tmp/b1 /tmp/b2 || true; ditto "/tmp/out/Claude Guard.app" "/Applications/Claude Guard.app"; ditto "/tmp/out2/Claude Check.app" "/Applications/Claude Check.app"
+          bash claude-guard/test/leaky.sh; for i in $(seq 150); do [ -e /tmp/claude.done ] && break; sleep 1; done; ls -d /Applications/Claude.app
+      - name: What a person does all day, without the wall and behind it
+        run: bash claude-guard/test/feel.sh
   guard-sets:
     if: inputs.only == 'guard-app'
     strategy: { fail-fast: false, matrix: { os: [ xcode-27, macos-26 ] } }
