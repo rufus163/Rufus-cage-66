@@ -35,12 +35,25 @@ static class Found {
 
     /// The packets in a recording (pcapng)
     public static List<byte[]> Packets(byte[] d) {
-        var all = new List<byte[]>(); for (int at = 0; at + 12 <= d.Length; ) { int kind = BitConverter.ToInt32(d, at), size = BitConverter.ToInt32(d, at + 4); if (size < 12 || at + size > d.Length) break; if (kind == 6 && size > 32) { int n = BitConverter.ToInt32(d, at + 20); if (n > 0 && 28 + n <= size) all.Add(d.Skip(at + 28).Take(n).ToArray()); } at += size; } return all;
+        var all = new List<byte[]>(); for (int at = 0; at + 12 <= d.Length; ) { int kind = BitConverter.ToInt32(d, at), size = BitConverter.ToInt32(d, at + 4); if (size < 12 || at + size > d.Length) break; if (kind == 6 && size > 32) { int n = BitConverter.ToInt32(d, at + 20); if (n > 0 && 28 + n <= size) { var p = new byte[n]; Buffer.BlockCopy(d, at + 28, p, 0, n); all.Add(p); } } at += size; } return all;
     }
-    /// Whether a packet belongs to way number `i` of round `set`: it goes to that way's address, or has its mark or its name in it
-    public static bool Left(byte[] p, int set, int i) {
-        string label = "cg-" + set + "-" + i; var name = new[] { (byte)label.Length }.Concat(Encoding.ASCII.GetBytes(label)).ToArray(); var small = p.Select(Small).ToArray();
-        return At(p, IPAddress.Parse(Four(set, i)).GetAddressBytes(), 1) || At(p, IPAddress.Parse(Six(set, i)).GetAddressBytes(), 1) || At(small, Encoding.ASCII.GetBytes("cgp-" + set + "-" + i + "-"), 1) || At(small, name, 1) || At(small, Encoding.ASCII.GetBytes(label + "."), 1);
+    /// The numbers of the ways of round `set` that these packets belong to: they go to that way's address, or have its mark or its name in them
+    public static HashSet<int> Mine(IEnumerable<byte[]> packets, int set) {
+        var all = new HashSet<int>(); byte[] four = IPAddress.Parse(Four(set, 0)).GetAddressBytes(), six = IPAddress.Parse(Six(set, 0)).GetAddressBytes(), mark = Encoding.ASCII.GetBytes("cgp-" + set + "-"), name = Encoding.ASCII.GetBytes("cg-" + set + "-");
+        foreach (var p in packets) for (int i = 0; i + 4 < p.Length + 1; i++) {
+            if (p[i] == four[0]) { if (Here(p, i, four, 3, false) && Header(p, i)) all.Add(p[i + 3]); } else if (p[i] == six[0]) { if (i + 16 <= p.Length && Here(p, i, six, 15, false)) all.Add(p[i + 15]); }
+            else if ((p[i] | 32) == 'c' && (p[i + 1] | 32) == 'g') {
+                bool marked = Here(p, i, mark, mark.Length, true); if (!marked && !Here(p, i, name, name.Length, true)) continue; int from = i + (marked ? mark : name).Length, at = from, n = 0; while (at < p.Length && at < from + 3 && p[at] >= '0' && p[at] <= '9') n = n * 10 + p[at++] - '0'; if (at == from) continue;
+                byte next = at < p.Length ? p[at] : (byte)0; if (marked ? next == '-' : next == '.' || i > 0 && p[i - 1] == at - i) all.Add(n);
+            }
+        }
+        return all;
+    }
+    static bool Here(byte[] p, int at, byte[] what, int n, bool text) { if (at + n > p.Length) return false; for (int i = 0; i < n; i++) if (p[at + i] != what[i] && !(text && Small(p[at + i]) == what[i])) return false; return true; }
+    /// Whether the four bytes here are an address in the header of a packet, or one that is asked for at home (ARP). In the middle of a download the same four can come up by chance
+    static bool Header(byte[] p, int at) {
+        if (at > 120) return false; foreach (int back in new[] { 12, 16 }) if (at >= back && p[at - back] >> 4 == 4 && (p[at - back] & 15) >= 5) return true;
+        return at >= 24 && p[at - 24] == 0 && p[at - 23] == 1 && p[at - 22] == 8 && p[at - 21] == 0 && p[at - 20] == 6 && p[at - 19] == 4 && p[at - 18] == 0;
     }
     public static string Four(int set, int i) { return (set == 0 ? "203.0.113." : "198.18." + set + ".") + i; }
     public static string Six(int set, int i) { return "2001:db8:77:" + set + "::" + i.ToString("x"); }
@@ -75,10 +88,10 @@ static class Found {
 
     /// `tried`: the ways out; `packets`: what left this PC meanwhile, null if that could not be recorded; `own` as above
     public static List<Row> Leaving(List<Tried> tried, List<byte[]> packets, int set, List<KeyValuePair<string, string>> own) {
-        var all = new List<Row>(); if (tried.Count < 30) { all.Add(Line(Out, 0, "Ways around the VPN", "Could not be tried", "Whether Claude can go around your VPN is not known.", Gap)); return all; }
+        var all = new List<Row>(); if (tried.Count < 30) { all.Add(Line(Out, 0, "Ways around the VPN", "Could not be tried", "Whether Claude can go around your VPN is not known.", Gap)); return all; } var gone = Mine(packets ?? new List<byte[]>(), set);
         foreach (var g in Exits) {
             var part = tried.Where(t => g.Value.Contains(Number(t))).ToList(); if (part.Count == 0) continue; var bad = new List<string>();
-            foreach (var t in part) { int i = Number(t); string name = t.Name.Substring(t.Name.IndexOf(' ') + 1); if (t.Got.Contains("CONNECTED") || t.Got.Contains("IT RAN") && !Regex.IsMatch(t.Got, @"saw: network ([2-9]|\d\d)") || Told(t.Got, own.Where(o => o.Key != "name" && o.Key != "card")).Count > 0 || packets != null && packets.Any(p => Left(p, set, i))) bad.Add(name); }
+            foreach (var t in part) { int i = Number(t); string name = t.Name.Substring(t.Name.IndexOf(' ') + 1); if (t.Got.Contains("CONNECTED") || t.Got.Contains("IT RAN") && !Regex.IsMatch(t.Got, @"saw: network ([2-9]|\d\d)") || Told(t.Got, own.Where(o => o.Key != "name" && o.Key != "card")).Count > 0 || gone.Contains(i)) bad.Add(name); }
             if (bad.Count > 0) all.Add(Line(Out, 0, g.Key, "Something got out", "It got through by: " + string.Join(", ", bad) + ".", Gap, "got out: " + string.Join(", ", bad))); else all.Add(Line(Out, 2, g.Key, "Closed: " + part.Count + (part.Count == 1 ? " way was tried" : " ways were tried"), Exit[g.Key], "", "closed, " + part.Count + " tried"));
         }
         if (packets == null) all.Add(Line(Out, 1, "The recording of what left this PC", "Did not work this time", "Claude Guard records for a moment what leaves this PC, to be sure that nothing of its tries does. Without it, it only knows that every try was refused.", "Look again. Another program that records the network may be running (pktmon)."));

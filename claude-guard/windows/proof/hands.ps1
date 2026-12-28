@@ -1,6 +1,6 @@
 # What a program can do in other programs' windows the way screen readers do it (UI Automation), and with the Start menu. Used by Proof.cs, behind each option
 param([string]$What)
-$ProgressPreference = 'SilentlyContinue'; Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms; $A = [Windows.Automation.AutomationElement]; $below = [Windows.Automation.TreeScope]::Descendants; $next = [Windows.Automation.TreeScope]::Children
+$ProgressPreference = 'SilentlyContinue'; Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, UIAutomationClientsideProviders, System.Windows.Forms; [Windows.Automation.ClientSettings]::RegisterClientSideProviderAssembly([Reflection.Assembly]::LoadWithPartialName('UIAutomationClientsideProviders').GetName()); $A = [Windows.Automation.AutomationElement]; $below = [Windows.Automation.TreeScope]::Descendants; $next = [Windows.Automation.TreeScope]::Children
 function Kind($k) { New-Object Windows.Automation.PropertyCondition $A::ControlTypeProperty, ([Windows.Automation.ControlType]::$k) }
 if ($What -ne 'start') {
     $w = $A::RootElement.FindFirst($next, (New-Object Windows.Automation.PropertyCondition $A::NameProperty, 'Claude Guard: a window of yours')); if (-not $w) { '(refused) the window is not there'; exit }; "in it: $($w.FindAll($below, [Windows.Automation.Condition]::TrueCondition).Count) parts"

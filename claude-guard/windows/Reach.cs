@@ -45,9 +45,10 @@ static class Reach {
     /// Puts the window that is aimed at in front, as if you had clicked on it
     public static void Raise() {
         IntPtr w = FindWindow(null, Aim.Title), f = GetForegroundWindow(); if (w == IntPtr.Zero || f == w) return; if (f != IntPtr.Zero) { var s = new StringBuilder(100); GetClassName(f, s, 100); if (s.ToString() != "Progman" && s.ToString() != "WorkerW") ShowWindow(f, 6); }
-        Key(0x12); SetForegroundWindow(w);
+        SystemParametersInfo(0x2001, 0, IntPtr.Zero, 0); Key(0x85); SetForegroundWindow(w);
     }
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr w);
+    [DllImport("user32.dll")] static extern bool SystemParametersInfo(int what, int n, IntPtr p, int how);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr w, int how);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr w, StringBuilder s, int n);
     /// Which program's window is in front, and how far Windows trusts it: keys go there

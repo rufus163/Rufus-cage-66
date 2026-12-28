@@ -115,7 +115,7 @@ class Service : ServiceBase {
                 string file = Path.Combine(folder, Regex.Replace(part, @"\W", "-") + ".txt"), text = ""; SafeFileHandle j = null;
                 try { using (var f = File.Open(file, FileMode.Create, FileAccess.Write, FileShare.ReadWrite)) using (var p = w.Start("\"" + Program.Exe + "\" --probe " + part + " \"" + home.TrimEnd('\\') + "\"", w.Home, new SafeFileHandle(f.SafeFileHandle.DangerousGetHandle(), false), false, out j, more)) { if (!p.Wait(75000)) Say(part + " did not end"); else if (p.Code != 0) Say(part + " ended with " + p.Code.ToString("x")); } using (var s = new StreamReader(File.Open(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))) text = s.ReadToEnd(); } catch (Exception e) { Say(part + ": " + e.Message); } finally { if (j != null) { Win.TerminateJobObject(j, 0); j.Dispose(); } }
                 lock (got) { got[part] = text; Phase("Trying every way around the wall", ++done * 100 / parts.Count); }
-            }); packets = r.End();
+            }); packets = r.End(cards);
         }
         for (int i = 0; Directory.Exists(folder) && i < 10; i++) try { Directory.Delete(folder, true); } catch (IOException) { Thread.Sleep(200); } catch (UnauthorizedAccessException) { Thread.Sleep(200); }
         Func<string, List<Tried>> of = kind => Found.Read(string.Join("\n", got.Where(g => g.Key.StartsWith(kind + " ")).Select(g => g.Value))); var rows = new List<Row>(); var there = new HashSet<string>(Ways.Private(home).Where(x => x.Path == null || File.Exists(x.Path) || Directory.Exists(x.Path)).Select(x => x.Name));
