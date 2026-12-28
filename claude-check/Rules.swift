@@ -16,6 +16,8 @@ let everyday: Set<String> = ["local", "lan", "home", "home.arpa", "localdomain",
 
 func hasVPN(_ f: Facts) -> Bool { !f.tunnels.isEmpty || f.proxy != nil || f.cards.contains { isTunnel($0.card) && kind($0.address) != .near } }
 
+/// Your home, as in onlyvpn.sh
+let homeZone = "America/Los_Angeles", homeRegion = "US"
 func findings(_ f: Facts) -> [Finding] {
     var all: [Finding] = []
     func add(_ category: Category, _ level: Level, _ title: String, _ value: String, _ why: String, fix: String? = nil, action: Action? = nil, short: String, tags: [String] = []) {
@@ -202,8 +204,15 @@ func findings(_ f: Facts) -> [Finding] {
     if !f.bluetooth.isEmpty { add(.person, .hint, "Names of your Bluetooth devices", f.bluetooth.joined(separator: ", "), "Headphones and phones often have their owner's name in theirs.", short: "\(f.bluetooth.count)", tags: f.bluetooth) }
     let owner = f.fullName.split(separator: " ").contains { $0.count > 2 && f.computer.localizedCaseInsensitiveContains($0) }
     add(.person, owner ? .hint : .fine, "Name of the Mac", f.computer, owner ? "Your own name is in it." : "Your own name is not in it.", fix: owner ? "System Settings > General > About > Name." : nil, short: owner ? "has your name in it" : "does not have your name in it")
-    add(.place, .hint, "Time zone", f.zone, "Follows where your Mac is, unless you set it by hand. Websites get it too.", short: f.zone)
-    add(.place, .hint, "Region", f.region, "From System Settings > General > Language & Region.", short: f.region)
+    // Behind the wall Claude is always shown those of your home, unless you switched that off
+    func atHome(_ title: String, _ shown: String, _ home: String, _ door: String, _ otherwise: String) {
+        if !f.wall || shown.isEmpty { add(.place, .hint, title, shown, otherwise, short: shown) }
+        else if f.opened.contains(door) { add(.place, .mine, title, shown, "The one that is set on this Mac. You switched off that Claude is shown the one of your home.", short: "\(shown), opened by me") }
+        else if shown == home { add(.place, .fine, title, shown, "The one of your home, which Claude is always shown, wherever you are. What is set on this Mac is closed to it.", short: shown) }
+        else { add(.place, .real, title, shown, "Claude should be shown \(home), the one of your home, but it is shown this one.", fix: "Do not start Claude this way until this is repaired.", short: "shows \(shown)") }
+    }
+    atHome("Time zone", f.zone, homeZone, "zone", "Follows where your Mac is, unless you set it by hand. Websites get it too.")
+    atHome("Region", f.region, homeRegion, "region", "From System Settings > General > Language & Region.")
     add(.place, .hint, "Languages", f.languages.joined(separator: ", "), "In your order of preference. Websites get them too.", short: f.languages.joined(separator: ", "), tags: f.languages)
     if !f.keyboards.isEmpty { add(.place, .hint, "Keyboards", f.keyboards.joined(separator: ", "), "Which languages you type in.", short: f.keyboards.joined(separator: ", "), tags: f.keyboards) }
     let ids = [f.serial, f.hardware].compactMap { $0 }

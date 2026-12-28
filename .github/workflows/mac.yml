@@ -127,6 +127,23 @@ jobs:
       - name: The watch itself, and what it costs
         if: success() || failure()
         run: bash claude-guard/test/watch.sh
+  guard-place:
+    if: inputs.only == 'guard-place'
+    strategy: { fail-fast: false, matrix: { os: [ xcode-27, macos-26 ] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - run: (HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet --cask claude > /tmp/claude.log 2>&1; xattr -dr com.apple.quarantine /Applications/Claude.app; touch /tmp/claude.done) &
+      - name: Build
+        run: |
+          bash claude-check/build.sh /tmp/out guard; ditto "/tmp/out/Claude Guard.app" "/Applications/Claude Guard.app"
+          bash claude-guard/test/leaky.sh; for i in $(seq 150); do [ -e /tmp/claude.done ] && break; sleep 1; done; ls -d /Applications/Claude.app; "/Applications/Claude Guard.app/Contents/MacOS/ClaudeGuard" --test | tail -3
+      - name: Stopping, and a sleeping Mac
+        run: bash claude-guard/test/stop.sh
+      - name: Time zone and region
+        if: success() || failure()
+        run: bash claude-guard/test/place.sh
   guard-sets:
     if: inputs.only == 'guard-app'
     strategy: { fail-fast: false, matrix: { os: [ xcode-27, macos-26 ] } }

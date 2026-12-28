@@ -14,6 +14,8 @@ let allProtections: [Protection] = [
     Protection(id: "vpn", part: .ban, symbol: "lock.shield", title: "Only through my VPN", text: "Every connection of Claude and of all it starts has to go through your VPN, also calls and name lookups. Everything else is blocked. No VPN, no internet for Claude.", off: "Claude can go around your VPN, so its servers could see your real address."),
     Protection(id: "address", part: .ban, symbol: "eye.slash", title: "Hide my real IPv6 and IPv4 address", text: "Claude cannot read this Mac's addresses, your router or your hardware addresses. This also holds while IPv6 is switched on.", off: "Claude can read them, as any app can."),
     Protection(id: "freeze", part: .ban, symbol: "snowflake", title: "Freeze Claude when my VPN drops", text: "It stops at once and its connections are cut. It goes on by itself when the VPN is back. It also stops if Claude's servers see an address that you have not confirmed, and no new connection leaves before that was checked in the last 3 seconds.", off: "Claude keeps running, and nobody notices if your VPN sends it out by another address."),
+    Protection(id: "zone", part: .ban, symbol: "clock", title: "Always show Los Angeles time", text: "Claude is told the time zone of your home, wherever you are, and cannot read the one of this Mac. The clock of your Mac stays as it is, so times in Claude can differ from it.", off: "Claude sees the time zone of the place you are in."),
+    Protection(id: "region", part: .ban, symbol: "globe.americas", title: "Always show the United States as region", text: "Claude is told the region of your home and cannot read the one of this Mac. Your languages stay as they are.", off: "Claude sees the region that is set on this Mac."),
     Protection(id: "location", part: .privacy, symbol: "location.slash", title: "Hide my location and Wi-Fi", text: "The location service, the names of Wi-Fi networks you have used, and what Maps, Weather and Find My remember.", off: "Wi-Fi names are on public maps, so they can show where you live."),
     Protection(id: "private", part: .privacy, symbol: "envelope.badge.shield.half.filled", title: "Keep Messages, Mail and Photos closed", text: "Also Safari, contacts, calendars, calls and iPhone backups. macOS keeps these from Claude too, unless it was allowed to open them.", off: "Only macOS decides whether Claude may open them."),
     Protection(id: "keys", part: .privacy, symbol: "key", title: "Hide keys, logins and browser data", text: "SSH keys, saved logins, Terminal history, and the data of Chrome and other browsers. While this is on, SSH and the logins of GitHub, npm and Docker do not work in Claude.", off: "Claude can use these logins, and read them."),
@@ -77,6 +79,26 @@ enum Wall {
         return (try? p.run()) != nil
     }
     static func file(_ name: String) -> String? { (try? String(contentsOfFile: folder + "/" + name, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// Every watch, also those over Claude Code in a Terminal. Its number alone is not enough: another program could have it by now
+    static func watches() -> [Int32] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []).filter { $0.hasPrefix("gate.") && $0.hasSuffix(".watch") }.compactMap(file).compactMap(Int32.init).filter { $0 > 1 && words(of: $0).contains { $0.hasSuffix("onlyvpn.sh") } }
+    }
+    static func wake() { for w in watches() { kill(w, SIGUSR1) } }
+    /// Just before this Mac sleeps, and once it is really awake: in between nothing of Claude moves. macOS waits with sleeping until this returns
+    static func asleep(_ yes: Bool) {
+        let note = folder + "/asleep"
+        if !yes { try? FileManager.default.removeItem(atPath: note); wake(); return }
+        guard !watches().isEmpty, (try? "\(getpid())\n".write(toFile: note, atomically: true, encoding: .utf8)) != nil else { return }
+        wake(); let main = file("state") != nil
+        for _ in 0..<25 { usleep(100_000); if main, file("state")?.hasPrefix("paused") == true { break } }
+    }
+    /// Claude Code in a Terminal, behind the same wall
+    static func terminal(in place: URL) -> Bool {
+        func quoted(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+        let path = folder + "/Claude Code.command", text = "#!/bin/zsh -il\nclear; cd \(quoted(place.path)) && export ONLYVPN_GUARD=\(quoted(Bundle.main.executablePath ?? "")) && exec /bin/bash \(quoted(script)) code\n"
+        guard (try? text.write(toFile: path, atomically: true, encoding: .utf8)) != nil, chmod(path, 0o700) == 0 else { return false }
+        return NSWorkspace.shared.open(URL(fileURLWithPath: path))
+    }
     /// The process that watches over Claude, if there is one. Its number alone is not enough: another program could have it by now
     static func watch() -> Int32? {
         guard let pid = file("watch").flatMap(Int32.init), pid > 1, run("/bin/ps", "-o", "command=", "-p", "\(pid)").contains("onlyvpn.sh") else { return nil }
@@ -107,15 +129,19 @@ enum Wall {
     @Published private(set) var address = ""
     @Published private(set) var parts = (behind: 0, all: 0)
     @Published private(set) var ended: String?      // why it is over, if you did not end it
+    @Published private(set) var left: [String] = []      // what was still there after Stop
+    @Published private(set) var sessions = (behind: 0, outside: 0)      // Claude Code, not counting what belongs to the app
+    @Published private(set) var ending = false
     @Published private(set) var updating = false
     @Published private(set) var updateSaid: String?
-    private var watch: Int32?, store: SCDynamicStore?, mine = false, following = false, lostWatch = false, awake: NSObjectProtocol?
+    private var watch: Int32?, store: SCDynamicStore?, mine = false, following = false, lostWatch = false, awake: NSObjectProtocol?, sleepers: [NSObjectProtocol] = []
 
     // ---------- page 1 ----------
     func load() async {
         guard !loaded else { return }
         on = Set(await Wall.ask("protected").said.split(separator: " ").map(String.init)).intersection(allProtections.map(\.id)); loaded = true
         if Wall.watch() != nil { claude = .running; step = .launch; follow() }      // Claude is still running from before
+        listen(); watchSleep()
         async let looked: Void = lookOutside(); ready = Set(await Wall.ask("ready").said.split(whereSeparator: \.isWhitespace).map(String.init)); await looked
     }
     /// Asks anew whether a program outside the wall could show the real address. Until the answer is there, the last one counts
@@ -178,7 +204,17 @@ enum Wall {
     func quitTheOther() async {
         for a in NSRunningApplication.runningApplications(withBundleIdentifier: claudeApp) { a.terminate() }
         for _ in 0..<40 { if NSRunningApplication.runningApplications(withBundleIdentifier: claudeApp).isEmpty { break }; try? await Task.sleep(nanoseconds: 200_000_000) }
-        objectWillChange.send()
+        left = await Task.detached { end(.app) }.value      // and what it left behind
+    }
+    /// Ends everything of Claude, wherever it runs
+    func endAll() async { guard !ending else { return }; ending = true; left = await Task.detached { end(.all) }.value; await count(); ending = false }
+    func count() async {
+        sessions = await Task.detached {
+            let all = programs(), app = Set(claudes(.app, in: all).map(\.pid)), code = all.filter { !app.contains($0.pid) && isCode($0) }, behind = code.filter { isBehind($0.pid) }.count; return (behind, code.count - behind) }.value
+    }
+    func startCode() {
+        let ask = NSOpenPanel(); ask.canChooseDirectories = true; ask.canChooseFiles = false; ask.canCreateDirectories = true; ask.prompt = "Open Claude Code Here"; ask.message = "Which folder should Claude Code work in?"
+        guard ask.runModal() == .OK, let place = ask.url else { return }; if !Wall.terminal(in: place) { ended = "The Terminal could not be opened." }
     }
     /// Claude cannot update itself behind the wall, so the new one is fetched here, through the VPN, and only taken if it is genuine and newer
     func update() async {
@@ -189,7 +225,7 @@ enum Wall {
     }
     func launch() {
         guard claude == .off, !updating else { return }
-        claude = .starting; ended = nil; mine = true; parts = (0, 0); try? FileManager.default.removeItem(atPath: Wall.folder + "/state")      // nothing left over from a run that was cut short
+        claude = .starting; ended = nil; left = []; mine = true; parts = (0, 0); try? FileManager.default.removeItem(atPath: Wall.folder + "/state")      // nothing left over from a run that was cut short
         let started = Wall.startClaude { code in Task { @MainActor in self.over(code) } }
         if started { follow() } else { over(1) }
     }
@@ -197,7 +233,8 @@ enum Wall {
         let wanted = claude == .stopping, lost = lostWatch; claude = .off; mine = false; watch = nil; parts = (0, 0); question = nil; lostWatch = false
         if let awake { ProcessInfo.processInfo.endActivity(awake) }; awake = nil
         let last = ((try? String(contentsOfFile: Wall.log, encoding: .utf8)) ?? "").split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
-        ended = wanted ? nil : lost ? "The watch over Claude had stopped, so Claude was closed." : code == 0 ? "Claude was closed, so the protection has ended." : last.first { $0.hasPrefix("FAIL") }.map { String($0.dropFirst(4)).trimmingCharacters(in: .whitespaces) } ?? last.last ?? "Claude did not start."
+        if wanted { left = (Wall.file("left") ?? "").split(separator: "\n").map(String.init) }
+        ended = wanted ? (left.isEmpty ? "Stopped. Nothing of Claude is running any more, also not in the background." : nil) : lost ? "The watch over Claude had stopped, so Claude was closed." : code == 0 ? "Claude was closed, so the protection has ended." : last.first { $0.hasPrefix("FAIL") }.map { String($0.dropFirst(4)).trimmingCharacters(in: .whitespaces) } ?? last.last ?? "Claude did not start."
     }
     /// Reads what the watch says, and wakes it at once when anything about the network changes
     private func follow() {
@@ -232,7 +269,7 @@ enum Wall {
         lostWatch = true; for a in NSRunningApplication.runningApplications(withBundleIdentifier: claudeApp) { a.forceTerminate() }
         Task {
             try? await Task.sleep(nanoseconds: 5_000_000_000); guard lostWatch, claude != .off else { return }
-            _ = await Task.detached { run("/usr/bin/pkill", "-KILL", "-f", "^/Applications/Claude\\.app/Contents/") }.value; over(1)
+            _ = await Task.detached { end(.app) }.value; over(1)
         }
     }
     private func listen() {
@@ -241,15 +278,19 @@ enum Wall {
         SCDynamicStoreSetNotificationKeys(store, nil, ["State:/Network/Interface", "State:/Network/Interface/.*/(IPv4|IPv6|Link)", "State:/Network/Global/.*", "State:/Network/Service/.*"] as CFArray)
         SCDynamicStoreSetDispatchQueue(store, .main)
     }
-    func nudge() { if let watch, claude != .off { kill(watch, SIGUSR1) } }
-    /// Ends the protection, and Claude with it
+    func nudge() { Wall.wake() }
+    private func watchSleep() {
+        let from = NSWorkspace.shared.notificationCenter; try? FileManager.default.removeItem(atPath: Wall.folder + "/asleep")
+        sleepers = [from.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: nil) { _ in Wall.asleep(true) }, from.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: nil) { _ in Wall.asleep(false) }]
+    }
+    /// Ends the protection, and everything of Claude with it: the engine does that, and is only helped if it does not answer
     func stop() async {
         guard claude != .off, claude != .stopping else { return }
         claude = .stopping; FileManager.default.createFile(atPath: Wall.folder + "/stop", contents: nil); nudge()
-        for _ in 0..<75 { if claude == .off { return }; try? await Task.sleep(nanoseconds: 200_000_000) }
-        for a in NSRunningApplication.runningApplications(withBundleIdentifier: claudeApp) { a.forceTerminate() }
-        for _ in 0..<25 { if claude == .off { return }; try? await Task.sleep(nanoseconds: 200_000_000) }
-        over(0)
+        for _ in 0..<100 { if claude == .off { await count(); return }; try? await Task.sleep(nanoseconds: 200_000_000) }
+        let still = await Task.detached { end(.all) }.value
+        for _ in 0..<15 { if claude == .off { break }; try? await Task.sleep(nanoseconds: 200_000_000) }
+        if claude != .off { over(0) }; left = still; await count()
     }
 }
 
@@ -285,7 +326,7 @@ struct ChoosePage: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text("What should be protected?").font(.title.bold())
                 Text("This only affects Claude. Your other apps, your router and this Mac's settings stay as they are.").foregroundColor(.secondary).padding(.bottom, 6)
-                part("A. Against a ban, and for your privacy", "What Claude's servers see of your connection. One steady address raises less suspicion than one that jumps or leaks. No app can promise that an account is never banned.", allProtections.filter { $0.part == .ban })
+                part("A. Against a ban, and for your privacy", "What Claude's servers see of your connection and of where you are. One steady address raises less suspicion than one that jumps or leaks. No app can promise that an account is never banned.", allProtections.filter { $0.part == .ban })
                 part("B. Only for your privacy", "What Claude could read or reach on this Mac.", allProtections.filter { $0.part == .privacy && !$0.outside })
                 Text("Four features that leave the wall").font(.headline).padding(.top, 10)
                 Text("Leave these on unless you need the feature. With one switched off, Claude can use programs that run outside the wall, where nothing is hidden. So they can only be off while nothing out there could show your real address.").font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -451,18 +492,29 @@ struct LaunchPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 switch g.claude {
+                case .off where !g.left.isEmpty: Banner(symbol: "exclamationmark.shield.fill", color: .red, title: "Something of Claude is still running", text: "macOS did not end: \(g.left.joined(separator: ", ")). Restart your Mac to be sure.")
                 case .off: Banner(symbol: "shield", color: .blue, title: "Ready", text: g.ended ?? "Start Claude from here, not from the Dock. Only then it is protected.")
                 case .starting: Banner(symbol: "hourglass", color: .blue, title: "Starting Claude...", text: "The wall is tested once more before Claude opens. This takes a moment.")
                 case .running: Banner(symbol: "checkmark.shield.fill", color: .green, title: "Claude is protected", text: "You can use Claude now. Keep this app open; you may close its window.")
                 case .paused(let why): Banner(symbol: "snowflake", color: .orange, title: "Claude is frozen", text: "\(why). Nothing of Claude reaches the internet. It goes on by itself when all is well again.")
                 case .new: Banner(symbol: "snowflake", color: .orange, title: "Claude is frozen", text: "Its servers would now see another address.")
-                case .stopping: Banner(symbol: "hourglass", color: .blue, title: "Stopping...", text: "Claude is being closed.")
+                case .stopping: Banner(symbol: "hourglass", color: .blue, title: "Stopping...", text: "Everything of Claude is being closed, also in the background.")
                 }
                 if let q = g.question, g.claude == .new { AskAddress(q: q, g: g) }
                 if g.openWithoutUs {
                     HStack { Label("Claude is already open, without protection.", systemImage: "exclamationmark.triangle").foregroundColor(.orange); Spacer(); Button("Quit Claude") { Task { await g.quitTheOther() } } }
                         .padding(14).background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
+                VStack(alignment: .leading, spacing: 9) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("Claude Code in a Terminal, behind the same wall. One that you start there yourself is not protected.").font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                        Spacer(); Button("Open Claude Code...") { g.startCode() }
+                    }
+                    if g.sessions.behind > 0 { Label("Claude Code is running in a Terminal, protected.", systemImage: "checkmark.shield").foregroundColor(.green) }
+                    if g.sessions.outside > 0 { Label("Claude Code is running without protection.", systemImage: "exclamationmark.triangle").foregroundColor(.orange) }
+                    if g.claude == .off, g.sessions.behind + g.sessions.outside > 0 { HStack { Spacer(); if g.ending { ProgressView().controlSize(.small) }; Button("Quit Everything of Claude") { Task { await g.endAll() } }.disabled(g.ending) } }
+                }.padding(14).frame(maxWidth: .infinity, alignment: .leading).background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .task { while !Task.isCancelled { await g.count(); try? await Task.sleep(nanoseconds: NSApplication.shared.isActive ? 4_000_000_000 : 20_000_000_000) } }
                 if g.claude == .off {
                     HStack(alignment: .firstTextBaseline) {
                         Text(g.updateSaid ?? "Behind the wall, Claude cannot update itself. A new one is fetched through your VPN, and only taken if it is really from Anthropic.").font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -482,7 +534,7 @@ struct LaunchPage: View {
         Footer {
             if g.claude == .off { Button("Back") { g.step = .choose } }
             Spacer()
-            if g.claude != .off { Button("Stop Protection", role: .destructive) { Task { await g.stop() } }.controlSize(.large).disabled(g.claude == .stopping).help("Also quits Claude") }
+            if g.claude != .off { Button("Stop Protection", role: .destructive) { Task { await g.stop() } }.controlSize(.large).disabled(g.claude == .stopping).help("Quits everything of Claude, also in the background and in a Terminal") }
             if g.claude == .off { Button("Launch Claude") { g.launch() }.keyboardShortcut(.defaultAction).controlSize(.large).disabled(g.openWithoutUs || g.updating) }
         }
     }
@@ -533,8 +585,13 @@ func responsible(for pid: Int32) -> Int32 {
     if let a = g.answer { for p in allProtections { say("  \(p.id): \(g.isOn(p) ? "on" : "off"), \(a.tried[p.id] ?? 0) tried, open: \(a.open[p.id]?.joined(separator: ", ") ?? "none")") }; say("  always closed: \(a.tried["always"] ?? 0) tried, open: \(a.open["always"]?.joined(separator: ", ") ?? "none")") }
     guard let seconds = option("--for").flatMap(Double.init), g.mayLaunch else { exit(g.mayLaunch ? 0 : 1) }
     g.step = .launch; g.launch(); var last = ""; let until = Date().addingTimeInterval(seconds)
+    // For tests: says what macOS says before it sleeps, and after so many seconds that it is awake again
+    if let nap = option("--nap")?.split(separator: ",").compactMap({ Double($0) }), nap.count == 2 {
+        func says(_ name: Notification.Name, after: Double) { DispatchQueue.main.asyncAfter(deadline: .now() + after) { NSWorkspace.shared.notificationCenter.post(name: name, object: NSWorkspace.shared); print("said: \(name.rawValue)"); fflush(stdout) } }
+        says(NSWorkspace.willSleepNotification, after: nap[0]); says(NSWorkspace.didWakeNotification, after: nap[0] + nap[1])
+    }
     while Date() < until { let now = "\(g.claude) \(g.address) \(g.parts.behind)/\(g.parts.all)"; if now != last { say(now); last = now }; if g.claude == .off { say("over: \(g.ended ?? "")"); exit(1) }; try? await Task.sleep(nanoseconds: 100_000_000) }
-    say("stopping"); await g.stop(); say("\(g.claude), Claude is \(NSRunningApplication.runningApplications(withBundleIdentifier: g.claudeApp).isEmpty ? "closed" : "STILL OPEN")"); exit(0)
+    say("stopping"); await g.stop(); say("\(g.claude), Claude is \(NSRunningApplication.runningApplications(withBundleIdentifier: g.claudeApp).isEmpty ? "closed" : "STILL OPEN"), left: \(g.left.isEmpty ? "nothing" : g.left.joined(separator: ", "))"); exit(0)
 }
 
 @main enum Main {
@@ -542,6 +599,9 @@ func responsible(for pid: Int32) -> Int32 {
         let words = CommandLine.arguments
         if words.count > 2, words[1] == "--own" { become(Array(words.dropFirst(2))) }
         if words.count > 2, words[1] == "--responsible", let pid = Int32(words[2]) { print(responsible(for: pid)); exit(0) }
+        if words.count > 2, words[1] == "--behind", let start = Int32(words[2]) { claudes(.start(start)).forEach { print($0.pid) }; exit(0) }
+        if words.count > 2, words[1] == "--end" { let left = end(Int32(words[2]).map(Which.start) ?? .all); left.forEach { print($0) }; exit(left.isEmpty ? 0 : 1) }
+        if option("--running") != nil { let all = programs(); for p in claudes(.all, in: all) { print("\(p.pid) \(isBehind(p.pid) ? "behind" : "outside") \(isApp(p) ? "app" : isCode(p) ? "code" : "other") \(p.path)") }; exit(0) }
         if option("--test") != nil { exit(test() ? 0 : 1) }
         if option("--data") != nil {      // behind the wall
             NSApplication.shared.setActivationPolicy(.prohibited)      // no second icon in the Dock

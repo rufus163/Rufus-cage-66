@@ -93,18 +93,19 @@ telling_files() {  # logs and settings that mention one of your addresses
 
 # ---------- what is protected ----------
 # Each of these can be off. vpn: every connection goes through the VPN app. address: this Mac's addresses and router cannot be
-# read. freeze: Claude stops when the VPN does. location: also Wi-Fi names. private: what macOS itself keeps from apps, such as
+# read. freeze: Claude stops when the VPN does. zone, region: Claude is always shown those of your home. location: also Wi-Fi names. private: what macOS itself keeps from apps, such as
 # Messages. keys: SSH keys, logins, browser data. serial: serial number and hardware ID. The last four: see risk
-PROTECTIONS='vpn address freeze location private keys serial cowork chrome apps docker'; SWITCHES='cowork chrome apps docker'
+PROTECTIONS='vpn address freeze zone region location private keys serial cowork chrome apps docker'; SWITCHES='cowork chrome apps docker'
 protections() {  # sets PROTECT, those that are on
   if [ $FREE = 0 ]; then PROTECT='vpn address freeze location keys serial'
   elif [ -e "$CONF/protect" ]; then PROTECT="$(grep -xE "$(echo $PROTECTIONS | tr ' ' '|')" "$CONF/protect" | tr '\n' ' ')"
-  else local p; PROTECT='vpn address freeze location private'; for p in $SWITCHES; do grep -qxF "$p" "$CONF/open" 2>/dev/null || PROTECT="$PROTECT $p"; done; fi      # "open" is from before there was "protect"
+    grep -qxF '# 2' "$CONF/protect" || PROTECT="$PROTECT zone region"      # chosen before there were these two
+  else local p; PROTECT='vpn address freeze zone region location private'; for p in $SWITCHES; do grep -qxF "$p" "$CONF/open" 2>/dev/null || PROTECT="$PROTECT $p"; done; fi      # "open" is from before there was "protect"
 }
 kept() { case " $PROTECT " in *" $1 "*) ;; *) return 1 ;; esac; }
 protect() {  # protect NAME...: these and no others
   local p; for p in "$@"; do case " $PROTECTIONS " in *" $p "*) ;; *) die "Which one? $PROTECTIONS" ;; esac; done
-  { echo '# what onlyvpn protects'; printf '%s\n' "$@"; } > "$CONF/protect.new" && mv "$CONF/protect.new" "$CONF/protect" && rm -f "$CONF/open"
+  { echo '# what onlyvpn protects'; echo '# 2'; printf '%s\n' "$@"; } > "$CONF/protect.new" && mv "$CONF/protect.new" "$CONF/protect" && rm -f "$CONF/open"
 }
 is_open() { ! kept "$1"; }
 risk() {
@@ -181,13 +182,29 @@ browser_leaks() {  # says what a page in your browser would see of you, if that 
 what_is_open() {  # sets OPENED: what is not protected. The last four only while nothing outside the wall could show your address
   local p l want=''; OPENED=''; WHY=''; [ $FREE = 1 ] || return 0
   kept keys || OPENED='files'
-  for p in vpn address location private; do kept $p || OPENED="$OPENED $p"; done
+  for p in vpn address zone region location private; do kept $p || OPENED="$OPENED $p"; done
   for p in $SWITCHES; do kept $p || want="$want $p"; done
   if [ -n "$want" ]; then WHY="$(outside_leaks)"; if [ -z "$WHY" ]; then OPENED="$OPENED$want"; else note "This stays closed for now:$want. $WHY"; fi; fi
   l="$(browser_leaks)"; if [ -z "$l" ]; then OPENED="$OPENED links"; else note "Links do not open in your browser, so signing in does not work. $l"; fi
 }
 on() { case " $OPENED " in *" $1 "*) ;; *) return 1 ;; esac; }
 forbid() { case " $SWITCHES " in *" ${1:-none} "*) ;; *) die "Which one? $SWITCHES" ;; esac; is_open "$1" || die "That is not on."; protect $PROTECT "$1"; echo "Off, from the next start."; }
+
+# ---------- home ----------
+# Claude is always shown the time zone and region of your home, also while you travel. Your languages stay as they are
+ZONE=America/Los_Angeles; REGION=US; PLACE=''; SHOWN=''
+at_home() {  # sets PLACE, what every program is told, and SHOWN, what one with a window is told on top of it
+  local n v l have; PLACE=''; SHOWN=''
+  ! kept zone || PLACE="TZ=$ZONE"
+  kept region || return 0
+  have="$(locale -a 2>/dev/null)"
+  for n in LANG LC_ALL LC_COLLATE LC_CTYPE LC_MESSAGES LC_MONETARY LC_NUMERIC LC_TIME; do
+    v="${!n:-}"; [[ "$v" =~ ^([a-z]+)_[A-Z] ]] || continue
+    v="${BASH_REMATCH[1]}_$REGION.UTF-8"; echo "$have" | grep -qxF "$v" || v="en_$REGION.UTF-8"; PLACE="$PLACE $n=$v"
+  done
+  l="$(defaults read -g AppleLocale 2>/dev/null)"; l="${l%%[_@]*}"; SHOWN="-AppleLocale ${l:-en}_$REGION"
+  l="$(defaults read -g AppleLanguages 2>/dev/null | sed -nE "s/^[^A-Za-z]*([a-z]{2,3}(-[A-Z][a-z]{3})?).*/\"\1-$REGION\"/p" | awk '!had[$0]++' | paste -sd, -)"; [ -z "$l" ] || SHOWN="$SHOWN -AppleLanguages ($l)"
+}
 
 # ---------- the wall ----------
 # Everything is allowed except what is refused here; later lines win. An app you use every day needs far too many parts of
@@ -201,6 +218,8 @@ profile() {
 EOF
   # Nothing behind the wall may stop what watches over it from outside, or change it
   [ $FREE = 0 ] || echo '(deny signal) (allow signal (target self)) (allow signal (target same-sandbox))'
+  # Two files that do not exist. That these are refused tells which programs are behind this wall, and behind which start of it
+  [ $FREE = 0 ] || echo "(deny file-read-data (literal \"/private/var/empty/claude-wall\") (literal \"/private/var/empty/claude-wall-$$\"))"
   [ -z "${ONLYVPN_GUARD:-}" ] || echo "(deny file-write* (subpath \"${ONLYVPN_GUARD%/Contents/MacOS/*}\"))"
   if ! on vpn; then cat <<'EOF'
 
@@ -282,6 +301,18 @@ EOF
 (deny file-read* (subpath "/private/var/db/locationd") (regex #"^/Library/Preferences/com\.apple\.wifi"))
 (deny file-read* (literal "/Library/Preferences/SystemConfiguration/com.apple.airport.preferences.plist") (literal "/Library/Preferences/com.apple.wifi.known-networks.plist"))
 EOF
+  [ $FREE = 0 ] || on zone || cat <<'EOF'
+
+; --- the time zone that this Mac is set to, and its city. Logs have it with each time
+(deny file-read* (literal "/private/etc/localtime") (literal "/private/var/db/timezone/localtime") (regex #"^/Library/Preferences/(\.GlobalPreferences|com\.apple\.timezone[^/]*)\.plist$"))
+(deny file-read-data (subpath "/private/var/log") (regex #"^(/Users/[^/]+)?/Library/Logs/DiagnosticReports(/|$)"))
+EOF
+  [ $FREE = 0 ] || on region || cat <<'EOF'
+
+; --- the region that this Mac is set to
+(deny file-read* (regex #"/Library/Preferences/(ByHost/)?\.GlobalPreferences[^/]*\.plist$"))
+(when (defined? 'user-preference-read) (deny user-preference-read (preference-domain "kCFPreferencesAnyApplication")))
+EOF
   # Claude may see the real serial number and hardware ID of this Mac, Codex and ChatGPT not
   [ $MACID = 1 ] || cat <<'EOF'
 
@@ -360,7 +391,7 @@ EOF
 walled() {  # walled COMMAND...
   local p="http://127.0.0.1:$DOOR" no="localhost,127.0.0.1,::1,.local"
   ONLYVPN_PORT="$DOOR" ONLYVPN_OPEN="$OPENED" ONLYVPN_VPN="$([ "$WHAT" != claudecheck ] || paste -sd, - < "$CONF/addresses")" HTTP_PROXY="$p" HTTPS_PROXY="$p" ALL_PROXY="$p" http_proxy="$p" https_proxy="$p" all_proxy="$p" NO_PROXY="$no" no_proxy="$no" NODE_USE_ENV_PROXY=1 PATH="$([ $FREE = 0 ] || echo "$HELP:")$PATH" BROWSER="$([ $FREE = 0 ] && echo "${BROWSER:-}" || echo "$HELP/open")" \
-    $([ $GROUPED = 1 ] && echo "sudo -n -E -C 10 -u $ME_USER -g $GROUP --") "$SANDBOX" -p "$WALL" -D "HOME=$HOMEDIR" -D "FOLDER=$(pwd -P)" -D "SELF=$ME" /usr/bin/env -u SUDO_COMMAND -u SUDO_USER -u SUDO_UID -u SUDO_GID "$@"
+    $([ $GROUPED = 1 ] && echo "sudo -n -E -C 10 -u $ME_USER -g $GROUP --") "$SANDBOX" -p "$WALL" -D "HOME=$HOMEDIR" -D "FOLDER=$(pwd -P)" -D "SELF=$ME" /usr/bin/env -u SUDO_COMMAND -u SUDO_USER -u SUDO_UID -u SUDO_GID $PLACE "$@"
 }
 
 # ---------- servers on this Mac, but not for your network ----------
@@ -470,14 +501,14 @@ sub head { my $s = shift; my $b = ""; while ($b !~ /\r?\n\r?\n/) { return if len
 sub up { return 0 if $dead; open(my $t, "<", $tun) or return 0; my $n = <$t>; close $t; for my $c (split /,/, $n // "") { return 0 if $c =~ /^([a-z]+[0-9]+)\s*$/ && `/sbin/ifconfig $1 2>/dev/null` !~ /^\s+inet /m } 1 }
 sub all { my ($s, $b) = @_; while (length $b) { my $n = syswrite($s, $b) or return 0; substr($b, 0, $n) = "" } 1 }
 my $l; socket($l, PF_INET, SOCK_STREAM, 0) && bind($l, pack_sockaddr_in(0, INADDR_LOOPBACK)) && listen($l, 256) or exit 1; open(my $f, ">", "$file.new") or exit 1; print $f +(unpack_sockaddr_in(getsockname $l))[0]; close $f; rename "$file.new", $file;
-my $door = IO::Select->new($l); while (getppid == $boss) { my $got = $door->can_read(2); my $now = time; $grace = $now + 5 if $now - $last > 6; $last = $now;      # after sleep, the watch gets a moment
-  my @s = stat $beat; $dead = @s && $now - $s[9] > 15 && $now > $grace; if ($dead && !$cut) { $cut = 1; system("/usr/bin/pkill", "-KILL", "-P", $$) } $cut = 0 unless $dead;      # the watch has stopped: nothing goes on
+my $door = IO::Select->new($l); while (getppid == $boss) { my $got = $door->can_read(2); my $now = time; $grace = $now + 5 if abs($now - $last) > 6; $last = $now;      # after sleep, the watch gets a moment
+  my @s = stat $beat; $dead = @s && abs($now - $s[9]) > 15 && $now > $grace; if ($dead && !$cut) { $cut = 1; system("/usr/bin/pkill", "-KILL", "-P", $$) } $cut = 0 unless $dead;      # the watch has stopped: nothing goes on
   next unless $got; accept(my $c, $l) or next; my $p = fork; if ($p) { close $c; next } exit 0 unless defined $p; close $l;
   my ($h, $rest) = head($c) or exit; $h =~ m{^(\S+) +(\S+) +(HTTP/\S+)} or exit; my ($verb, $to, $how, $host, $port, $path) = ($1, $2, $3);
   if ($verb eq "CONNECT") { ($host, $port) = $to =~ /^(.*):(\d+)$/ or exit } else { ($host, $port, $path) = $to =~ m{^http://(?:[^/@]*@)?(\[[^\]]*\]|[^/:?]*)(?::(\d+))?(.*)$}i or do { all($c, "HTTP/1.1 400 Not for a proxy\r\nContent-Length: 0\r\n\r\n"); exit }; $port ||= 80; $path = "/$path" if $path !~ m{^/} }
   if (home($host)) { all($c, "HTTP/1.1 403 Your home network is hidden from Claude\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"); exit }
   # Nothing new goes out on a look that is older than a few seconds. The watch is told to look now, and this connection waits for it
-  if (!$dead && -e $ok) { my ($since, $told) = (time, 0); while (time - ((stat $ok)[9] // 0) > $soon) {
+  if (!$dead && -e $ok) { my ($since, $told) = (time, 0); while (abs(time - ((stat $ok)[9] // 0)) > $soon) {
     unless ($told++) { my @a = stat $act; unless (@a && $a[7] && $a[9] == time) {      # once a second is enough, however many wait
       if (open(my $t, ">", $act)) { print $t "$$ ", time; close $t } if (open(my $w, "<", $watch)) { my $n = <$w> // ""; close $w; kill "USR2", $1 if $n =~ /^(\d+)$/ } } }
     if (time - $since > 9) { all($c, "HTTP/1.1 502 Not known what the servers would see\r\nContent-Length: 0\r\n\r\n"); exit } select(undef, undef, undef, 0.1) } }
@@ -577,26 +608,35 @@ look() {  # look KNOWN [1]: the questions that take a while. What SITE sees, the
   now="$(listening)"; [ $FREE = 0 ] || { p="$(echo "$now" | grep -vxF "$1")"; [ -z "$p" ] || { l="$(bad_ports $p | grep -E "^($(echo $p | tr ' ' '|')) ")"; [ -z "$l" ] || echo "why Another program on port $l. Quit it, or quit $LABEL"; }; }
   echo "known $(echo $now)"      # the ports that are open now. Asked here, so that the watch itself never has to wait for it
 }
+behind() { [ -z "${ONLYVPN_GUARD:-}" ] || [ $FREE = 0 ] || "$ONLYVPN_GUARD" --behind $$; }      # all that runs behind this wall, also what has cut its ties to Claude
 wake() {  # wake PID: it, all it has started, and the sudo above it, which stops itself when its program is stopped
   local p; p="$(ps -o ppid= -p "$1" 2>/dev/null | tr -d ' ')"; case "$(ps -o comm= -p "${p:-0}" 2>/dev/null)" in *sudo) kill -CONT "$p" 2>/dev/null ;; esac
-  kill -CONT $(tree "$1") 2>/dev/null
+  kill -CONT $(tree "$1") $(behind) 2>/dev/null
 }
 watch_vpn() {  # watch_vpn PIDFILE: freezes the app when your VPN is gone, and while it would go out by another address than your VPN's
-  local pid all r="$1.look" job='' since=0 next=0 fresh=0 misses=0 paused=0 why='' q t l known p i act='' lastact='' others='' poke=1 quick=0 full=0 me=''; known="$(listening)"
+  local pid all r="$1.look" job='' since=0 next=0 fresh=0 misses=0 paused=0 why='' q t l known p i act='' lastact='' others='' poke=1 quick=0 full=0 me='' tick silent=1 held=0 woke=-99; known="$(listening)"
   trap '[ -z "$job" ] || kill $job 2>/dev/null; rm -f "$r" "$r.new"; [ -z "${ONLYVPN_COST:-}" ] || times > "$ONLYVPN_COST"; exit 0' TERM; trap '' INT HUP; trap 'fresh=1' USR1      # USR1: the network has changed, look now
   trap 'poke=1' USR2      # USR2: no time to sleep. A connection waits at the gate, or an answer has come
   beat() { [ -z "$BEATFILE" ] || echo $SECONDS > "$BEATFILE"; }      # the gate lets nothing through once this stops coming
   while [ ! -s "$1" ]; do beat; sleep 0.2; done; pid="$(cat "$1")"; beat; say running ''; [ -z "$WATCHFILE" ] || me="$(cat "$WATCHFILE" 2>/dev/null)"
-  hold() {  # nothing of it moves, and nothing that it sent before goes on
+  hold() {  # hold WHY [STATE] [1]: nothing of it moves, and nothing that it sent before goes on. 1: you need not be told, as when the Mac sleeps
     kill -STOP $(tree "$pid") 2>/dev/null      # each time, as something may have been starting just then
-    [ $paused = 1 ] && [ "$1" = "$why" ] || say "${2:-paused}" "$1"
-    [ $paused = 1 ] || { paused=1; [ $FREE = 0 ] || { kill -STOP $GATEPID; pkill -KILL -P $GATEPID; } 2>/dev/null; tell "Paused: $1" & }; why="$1"
+    [ $paused = 1 ] || { paused=1; silent=1; held=0; why=''; [ $FREE = 0 ] || { kill -STOP $GATEPID; pkill -KILL -P $GATEPID; } 2>/dev/null; }
+    [ $held -gt 2 ] || { held=$((held + 1)); kill -STOP $(behind) 2>/dev/null; }
+    [ "$1" = "$why" ] || say "${2:-paused}" "$1"; why="$1"
+    [ $silent = 0 ] || [ -n "${3:-}" ] || { silent=0; tell "Paused: $1" & }
   }
+  tick=$SECONDS
   while { [ $poke = 1 ] || { sleep 1 & wait $!; }; }; poke=0; kill -0 "$pid" 2>/dev/null; do
-    beat
+    beat; i=$((SECONDS - tick)); tick=$SECONDS
     if [ "$WHAT" = claude ] && [ -e "$CONF/stop" ]; then      # from Claude Guard: end it, also when it is frozen
       rm -f "$CONF/stop"; say stopping ''; all="$(tree "$pid")"; echo $all > "$1.all"; wake "$pid"; kill -TERM "$pid" 2>/dev/null
       for i in $(seq 30); do kill -0 "$pid" 2>/dev/null || break; sleep 0.2; done; kill -KILL $all 2>/dev/null; continue; fi
+    # The Mac goes to sleep: Claude Guard says so just before, and again once it is really awake. Between the two nothing of Claude
+    # moves, also when macOS wakes up for a moment now and then. Without Claude Guard: a gap in time, after which nothing that was
+    # known before counts, also when the clock was set
+    if kept freeze && [ -s "$CONF/asleep" ] && kill -0 "$(cat "$CONF/asleep")" 2>/dev/null; then hold "Your Mac is asleep" paused 1; woke=$SECONDS; misses=1; fresh=1; [ -z "$job" ] || kill $job 2>/dev/null; job=''; rm -f "$r"; continue; fi
+    if [ $i -gt 10 ] || [ $i -lt 0 ]; then woke=$SECONDS; misses=1; fresh=1; since=$SECONDS; ! kept freeze || hold "Your Mac was asleep, so your VPN is looked at again" paused 1; fi
     if [ "$WHAT" = claude ]; then      # a second one, started without the wall
       p="$(pgrep -f "^$APP/Contents/MacOS/")"      # only when these are not the same as a second ago is it asked which of them are ours
       [ "$p" = "$others" ] || { others="$p"; p="$(echo "$p" | grep -vxF "$(tree "$pid")")"; [ -z "$p" ] || { others=''; kill $p 2>/dev/null; tell "Claude was also started without the wall. That one was closed" & }; }; fi
@@ -604,7 +644,7 @@ watch_vpn() {  # watch_vpn PIDFILE: freezes the app when your VPN is gone, and w
     if [ $HADTUN = 1 ]; then t="$(tunnel)"
       if [ -z "$t" ]; then q="Your VPN is not connected"; elif [ "$t" != "$TUN" ]; then TUN="$t"; echo "$t" > "$TUNFILE.new" && mv "$TUNFILE.new" "$TUNFILE"; fresh=1; misses=1; ! kept freeze || hold "Your VPN has changed, so it is looked at again"; fi
     elif ! nc -z -w 1 127.0.0.1 "$PORT" >/dev/null 2>&1; then q="Your VPN app does not answer"; fi
-    if [ -n "$q" ] && kept freeze; then hold "$q"; misses=1; fresh=1; [ -z "$job" ] || kill $job 2>/dev/null; job=''; rm -f "$r"; continue; fi
+    if [ -n "$q" ] && kept freeze; then hold "$q" paused $([ $((SECONDS - woke)) -gt 20 ] || echo 1); misses=1; fresh=1; [ -z "$job" ] || kill $job 2>/dev/null; job=''; rm -f "$r"; continue; fi
     if [ $fresh = 1 ] || { [ -n "$job" ] && [ $((SECONDS - since)) -gt 60 ]; }; then [ -z "$job" ] || kill $job 2>/dev/null; job=''; rm -f "$r"; next=0; fresh=0; fi
     if [ -z "$job" ]; then quick=0; act=''; [ -z "$ACTFILE" ] || IFS= read -r act < "$ACTFILE"
       # At the gate a connection waits, as what Claude's servers see was last asked more than SOON seconds ago: asked now, not only every EVERY seconds
@@ -622,20 +662,23 @@ watch_vpn() {  # watch_vpn PIDFILE: freezes the app when your VPN is gone, and w
     elif [ $misses -gt 0 ] && kept freeze; then :      # asked once more before anything happens
     elif [ $quick = 1 ]; then next=$full; say running ''      # only the address was asked. All else at its regular time
     else next=$((SECONDS + EVERY)); known="$(echo "$l" | sed -n 's/^known //p' | tr ' ' '\n')"
-      if [ $paused = 1 ]; then kill -CONT $GATEPID 2>/dev/null; wake "$pid"; paused=0; why=''; tell "All is well again" & fi; say running ''; fi
+      if [ $paused = 1 ]; then kill -CONT $GATEPID 2>/dev/null; wake "$pid"; paused=0; why=''; [ $silent = 1 ] || tell "All is well again" & fi; say running ''; fi
   done
   [ -z "${ONLYVPN_COST:-}" ] || times > "$ONLYVPN_COST"      # for tests: how much processor time all of this took
 }
 start() {  # start COMMAND...
   local pidfile w rc; pidfile="$(mktemp "$CONF/run.XXXXXX")" || die "Could not write to $CONF"
-  [ "$WHAT" != claude ] || rm -f "$CONF/stop"
+  [ "$WHAT" != claude ] || rm -f "$CONF/stop" "$CONF/left"
   # From here on the gate wants to hear from the watch every few seconds, and wants a fresh look before anything new goes out
   [ -z "$BEATFILE" ] || { echo 0 > "$BEATFILE"; ! kept freeze || { echo 0 > "$OKFILE"; touch -t 200001010000 "$OKFILE"; }; }
   watch_vpn "$pidfile" </dev/null >/dev/null 2>&1 & w=$!; [ -z "$WATCHFILE" ] || echo $w > "$WATCHFILE"; [ "$WHAT" != claude ] || echo $w > "$CONF/watch"
   trap : INT HUP TERM                            # these are for the app; the watch goes on until it has ended
   walled /bin/sh -c 'echo $$ >&9; exec 9>&-; exec "$@"' - "$@" 9>"$pidfile" 8>&-; rc=$?
-  # Ended from Claude Guard: what Claude has started ends with it
-  [ ! -s "$pidfile.all" ] || { sleep 1; kill -KILL $(cat "$pidfile.all") 2>/dev/null; }
+  # Stopped in Claude Guard: everything of Claude ends, also in the background, in a Terminal, and what was started without the
+  # wall. "left" has what is still there. Quit in Claude itself: all that this start of it has left behind
+  if [ "$WHAT" = claude ] && [ -n "${ONLYVPN_GUARD:-}" ]; then
+    if [ -e "$pidfile.all" ]; then "$ONLYVPN_GUARD" --end all > "$CONF/left" 2>/dev/null; else "$ONLYVPN_GUARD" --end $$ >/dev/null 2>&1; fi
+  elif [ -s "$pidfile.all" ]; then sleep 1; kill -KILL $(cat "$pidfile.all") 2>/dev/null; fi
   kill $w 2>/dev/null; wait $w 2>/dev/null; rm -f "$pidfile" "$pidfile.all"; [ -z "$BEATFILE" ] || rm -f "$BEATFILE" "$OKFILE"; [ "$WHAT" != claude ] || rm -f "$CONF/watch" "$CONF/state"; return $rc
 }
 
@@ -695,12 +738,12 @@ case "$WHAT" in
   forbid) forbid "${1:-}"; exit ;;
   guard-setup) guard_setup "${1:-}"; exit ;;
   servers) [ "${1:-}" != off ] || { guard_off; exit; }; rm -f "$CONF/no-servers"; OPENED=''; servers_ready; on servers && echo "Claude can start servers on this Mac, and your network cannot reach them."; exit ;;
-  update) KIND=app; LABEL=Claude; update "${1:-}"; exit ;;
+  update) KIND=app; LABEL=Claude; at_home; update "${1:-}"; exit ;;
   port) is_port "${1:-}" || die "Which port? For example: bash $0 port 7890"; echo "$1" > "$CONF/port"; echo "Remembered."; exit ;;
   vpn) find_port; for SITE in claude.ai chatgpt.com; do if seen; then confirm; echo "$SITE sees $IP ($LAND), your VPN."; else echo "$SITE does not answer through port $PORT."; fi; done; exit ;;
   *) sed -n '2,20p' "$ME" | sed 's/^# \{0,1\}//'; exit ;;
 esac
-protections; ! kept serial || MACID=0
+protections; ! kept serial || MACID=0; [ $FREE = 0 ] || at_home
 
 find_port; if [ $FREE = 1 ]; then open_gate; else DOOR="$PORT"; fi
 case "$WHAT" in
@@ -718,13 +761,13 @@ if [ $FREE = 1 ]; then
 WALL="$(profile)"
 check || die "Not started, because the wall does not hold."
 [ $ONLY = 0 ] || exit 0
-[ $QUIET = 0 ] || { walled "$BIN" --own "$BIN" --data; exit; }
+[ $QUIET = 0 ] || { walled "$BIN" --own "$BIN" --data $SHOWN; exit; }
 
 if [ "$KIND" = app ]; then
   # Handed to one that is already open, it would run without the wall
   ! pgrep -f "$APP/Contents/MacOS/" >/dev/null || die "$LABEL is already open, without the wall. Quit it with Cmd-Q, then try again."
   echo "Starting $LABEL. Leave this window open; closing it closes $LABEL."
   # Claude Guard lets Claude have its own permissions, such as for the microphone, and not those of what started it
-  SECONDS=0; start ${ONLYVPN_GUARD:+"$ONLYVPN_GUARD" --own} "$BIN" $FLAGS "$@" </dev/null >"$LOG" 2>&1; rc=$?
+  SECONDS=0; start ${ONLYVPN_GUARD:+"$ONLYVPN_GUARD" --own} "$BIN" $FLAGS $SHOWN "$@" </dev/null >"$LOG" 2>&1; rc=$?
   [ $SECONDS -ge 15 ] || { tail -15 "$LOG"; die "$LABEL ended right away (code $rc), so it may not get along with the wall. The lines above say more."; }
 else start "$BIN" $FLAGS "$@"; fi
