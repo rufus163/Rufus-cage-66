@@ -85,7 +85,7 @@ jobs:
       - run: bash claude-check/build.sh /tmp/out && ditto "/tmp/out/Claude Check.app" "/Applications/Claude Check.app"; clang -Wall -Wno-deprecated-declarations claude-guard/test/probe.c -framework IOKit -framework CoreFoundation -o /tmp/probe; xcrun swiftc claude-guard/test/click.swift -o /tmp/click; bash claude-guard/test/leaky.sh; expect claude-guard/test/yes.exp bash onlyvpn.sh servers
       - run: bash claude-guard/test/switches.sh
   claude-features:
-    if: inputs.only == 'claude-guard'
+    if: inputs.only == 'claude-guard' || inputs.only == 'claude-features'
     runs-on: xcode-27
     timeout-minutes: 24
     steps:
@@ -96,12 +96,12 @@ jobs:
       - name: Claude Code, and what it does all day
         run: |
           for i in $(seq 240); do [ -e /tmp/tools.done ] && break; sleep 1; done; export PATH="$HOME/.local/bin:$PATH"; sw_vers -productVersion; claude --version
-          bash claude-guard/test/leaky.sh tight; bash /tmp/confirm; expect claude-guard/test/yes.exp bash onlyvpn.sh code --version | tail -14; sudo cat /etc/pf.anchors/onlyvpn /etc/sudoers.d/onlyvpn; tail -4 ~/.ssh/config
+          bash claude-guard/test/leaky.sh tight; bash /tmp/confirm; expect claude-guard/test/yes.exp bash onlyvpn.sh code --version | tail -14; sudo cat /etc/pf.anchors/onlyvpn /etc/sudoers.d/onlyvpn
           bash claude-guard/test/features.sh; echo "--- the browser that got the link"; pgrep -lf 'Safari.app/Contents/MacOS|Google Chrome.app/Contents/MacOS|firefox' | head -3; echo "--- asked the VPN for"; sort /tmp/hosts | uniq -c | sort -rn | head -40
       - name: claude, typed in a Terminal
         if: success() || failure()
         run: |
-          export PATH="$HOME/.local/bin:$PATH"; bash /tmp/confirm; time claude --version; bash onlyvpn.sh terminal; cp ~/.zshrc /tmp/zshrc; cat ~/.zshrc
+          export PATH="$HOME/.local/bin:$PATH" SHELL=/bin/zsh; bash /tmp/confirm; time claude --version; bash onlyvpn.sh terminal; cp ~/.zshrc /tmp/zshrc; cat ~/.zshrc
           for i in 1 2; do s=$(date +%s); zsh -ic 'claude --version' 2>/tmp/err | tee /tmp/v; echo "after $(($(date +%s) - s)) seconds"; done; cat /tmp/err; [ "$(wc -l < /tmp/v)" -eq 1 ] || { echo "FAIL  more than its own words"; exit 1; }
           zsh -ic 'claude --version; echo "in a Terminal: $(ps -o command= -p $$ | cut -c1-30)"' > /dev/null; script -q /dev/null zsh -ic 'claude --version' | tr -d '\r'
           echo "--- a new shell of a program behind the wall finds the helpers for links and SSH first"; bash onlyvpn.sh run /bin/zsh -lic 'echo "helpers: $(command -v open) $(command -v ssh)"' 2>/dev/null | grep '^helpers' | tee /tmp/h; grep -c '^# onlyvpn' ~/.ssh/config
