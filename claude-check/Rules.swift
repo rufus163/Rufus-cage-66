@@ -135,7 +135,9 @@ func findings(_ f: Facts) -> [Finding] {
 
     // ---------- every way, tried one by one ----------
     for group in Way.Group.allCases {
-        let tried = f.ways.filter { $0.group == group }; if tried.isEmpty { continue }
+        let tried = f.ways.filter { $0.group == group && !($0.door == "servers" && $0.open && f.opened.contains("servers")) }; if tried.isEmpty { continue }
+        if group == .doors, f.ways.contains(where: { $0.door == "servers" && $0.open }), f.wall, f.opened.contains("servers") {
+            add(.wall, .mine, "Servers on this Mac", "opened by me", "Claude may start servers on this Mac, such as for a website it builds. macOS's own firewall turns away whatever comes from your network for them.", fix: "To close it again: bash onlyvpn.sh servers off", short: "opened by me, not for your network") }
         let mine = f.wall ? tried.filter { $0.open && $0.door.map(f.opened.contains) == true }.map(\.name) : [], open = tried.filter(\.open).map(\.name).filter { !mine.contains($0) }, title = mine.isEmpty ? group.rawValue : "\(group.rawValue), opened"
         if !mine.isEmpty { add(.wall, .mine, title, "\(mine.count) of \(tried.count) opened by me", group == .files ? "Claude may work with your files, so it can read these too. None of them leads past the VPN." : "You switched this on. These programs are outside the wall, so through them Claude could learn what the wall hides. The launcher only allows it while IPv6 is off and Enforce Routes is on.", fix: group == .files ? nil : "To close it again: bash onlyvpn.sh forbid, and its name.", short: "\(mine.count) of \(tried.count): \(mine.joined(separator: ", "))", tags: mine)
             if open.isEmpty && mine.count == tried.count { continue } }

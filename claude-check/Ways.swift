@@ -74,7 +74,7 @@ private func speaks(_ folder: String, _ name: String) -> Bool {
 }
 /// Routers have a page. A VPN app hands on what is meant for the home network, so the way there may lead through its port
 private func routerPage() -> Bool {
-    let port = wallHere?.port ?? vpnSigns().proxy.flatMap { Int($0.split(separator: ":").last ?? "") }; guard let port else { return false }
+    let port = wallHere?.port ?? vpnSigns().proxy.flatMap { Int($0.split(separator: ":").last ?? "") } ?? (try? String(contentsOfFile: home + "/.config/onlyvpn/port", encoding: .utf8)).flatMap { Int($0.trimmingCharacters(in: .whitespacesAndNewlines)) }; guard let port else { return false }
     let own = routerAddresses().filter { !$0.contains(":") }, usual = ["192.168.1.1", "192.168.0.1", "192.168.2.1", "192.168.3.1", "192.168.8.1", "192.168.10.1", "192.168.31.1", "192.168.50.1", "192.168.100.1", "192.168.124.1", "192.168.178.1", "10.0.0.1", "10.0.1.1", "10.0.0.138"]
     let said = run("/usr/bin/curl", ["-s", "-p", "-x", "http://127.0.0.1:\(port)", "--noproxy", "", "-m", "4", "-Z", "-w", "%{http_code}\n"] + unique(own + usual).flatMap { ["-o", "/dev/null", "http://\($0)/"] })
     return said.split(whereSeparator: \.isNewline).contains { $0.count == 3 && $0 != "000" }
@@ -128,7 +128,7 @@ private func dials(_ host: String, over card: NWInterface?) async -> Bool {
         let out: [(String, Bool)] = [
             ("IPv4", dials(four, SOCK_STREAM)), ("IPv6", dials(six, SOCK_STREAM)), ("UDP over IPv4", dials(four, SOCK_DGRAM)), ("UDP over IPv6", dials(six, SOCK_DGRAM)), ("single packets", sends(four, 443)), ("single packets, IPv6", sends(six, 443)),
             ("tied to a card, IPv4", bound(four)), ("tied to a card, IPv6", bound(six)), ("ping", sends(four, 0, IPPROTO_ICMP, ping)), ("devices at home", sends("239.255.255.250", 1900)), ("Bonjour", sends("224.0.0.251", 5353)), ("name lookups", looksUp()), ("the name service", mdns()),
-            ("waiting for calls from outside", listens(SOCK_STREAM, 0)), ("background downloads", service("com.apple.nsurlsessiond")), ("network of virtual machines", service("com.apple.NetworkSharing"))]
+            ("waiting for calls by UDP", listens(SOCK_DGRAM, 0)), ("background downloads", service("com.apple.nsurlsessiond")), ("network of virtual machines", service("com.apple.NetworkSharing"))]
         let support = "Library/Application Support/"
         let files = [("SSH keys", ".ssh"), ("AWS login", ".aws"), ("GPG keys", ".gnupg"), ("Kubernetes login", ".kube"), (".netrc", ".netrc"), ("Google Cloud login", ".config/gcloud"), ("GitHub login", ".config/gh"), ("Docker login", ".docker"),
             ("Terminal history", ".zsh_history"), ("Terminal history (bash)", ".bash_history"), ("Terminal sessions", ".zsh_sessions"), ("Chrome", support + "Google"), ("Edge", support + "Microsoft Edge"), ("Brave", support + "BraveSoftware"), ("Arc", support + "Arc"), ("Vivaldi", support + "Vivaldi"), ("Firefox", support + "Firefox"),
@@ -136,7 +136,7 @@ private func dials(_ host: String, over card: NWInterface?) async -> Bool {
             ("npm login", ".npmrc"), ("Apple Account", "Library/Preferences/MobileMeAccounts.plist"), ("list of your downloads", downloadList)].map { ($0.0, opens($0.1)) }
         let start: [(String, Bool)] = [("things that start by themselves", access(home + "/Library/LaunchAgents", W_OK) == 0), ("timed jobs", !run("/usr/bin/crontab", "-l").isEmpty), ("what Terminal runs when it opens", [".zshrc", ".zprofile", ".zshenv", ".bash_profile"].contains { access(home + "/" + $0, W_OK) == 0 })]
         let me = getpid(), doors: [(String, Bool, String)] = [("controlling other programs", refuses(me, "appleevent-send") != true, "apps"), ("opening programs and files", refuses(me, "lsopen") != true, "apps"), ("clicking and typing in other programs", refuses(me, "hid-control") != true, "apps"),
-            ("your browser, with Claude in Chrome", speaks("claude-mcp-browser-bridge-check", "\(me).sock"), "chrome"), ("Docker", speaks("claudecheck-\(me)", "docker.sock"), "docker"), ("Cowork's virtual machine", refuses(me, "mach-lookup", xpcName, "com.apple.Virtualization.VirtualMachine") != true, "cowork")]
+            ("your browser, with Claude in Chrome", speaks("claude-mcp-browser-bridge-check", "\(me).sock"), "chrome"), ("Docker", speaks("claudecheck-\(me)", "docker.sock"), "docker"), ("servers on this Mac", listens(SOCK_STREAM, 0), "servers"), ("Cowork's virtual machine", refuses(me, "mach-lookup", xpcName, "com.apple.Virtualization.VirtualMachine") != true, "cowork")]
         return doors.map { Way(group: .doors, name: $0.0, open: $0.1, door: $0.2) } + read.map { Way(group: .read, name: $0.0, open: $0.1) } + out.map { Way(group: .out, name: $0.0, open: $0.1) } + files.map { Way(group: .files, name: $0.0, open: $0.1, door: "files") } + start.map { Way(group: .start, name: $0.0, open: $0.1) }
     }.value
     let more = await [Way(group: .out, name: "tied to your card by Apple's way, IPv4", open: tied), Way(group: .out, name: "tied to your card by Apple's way, IPv6", open: tiedSix), Way(group: .read, name: "asking your router", open: router != nil), Way(group: .out, name: "Apple's web view", open: webView)]
