@@ -43,6 +43,8 @@ static class Program {
     /// Behind the wall: every n-th way of one kind, starting with way i. What they get is passed on and judged out there
     static int Probe(string part, string share, string home) {
         int i = int.Parse(share.Split('/')[0]), n = int.Parse(share.Split('/')[1]); if (part == "check") { Console.WriteLine(Inside()); Console.Out.Flush(); Environment.Exit(0); }
+        // your own folders and your drives: only whether they open, nothing of what is in them
+        if (part == "files") { foreach (string place in (Environment.GetEnvironmentVariable("CG_PLACES") ?? "").Split('|')) { int at = place.IndexOf('='); if (at < 1) continue; string got; try { got = "WORKS " + (System.IO.Directory.EnumerateFileSystemEntries(place.Substring(at + 1)).Take(1).Count() > 0 ? "" : "empty"); } catch (Exception e) { got = "(refused) " + e.GetType().Name + " " + (System.Runtime.InteropServices.Marshal.GetHRForException(e) & 0xFFFF); } Console.WriteLine("@@ " + place.Substring(0, at) + "\n" + got); } Console.Out.Flush(); Environment.Exit(0); }
         var all = (part == "read" ? Ways.Read(false) : part == "private" ? Ways.Private(home) : part == "works" ? Ways.Works() : Ways.Out(0)).Where((w, k) => k % n == i); foreach (var w in all) { string got = w.Try(); Console.WriteLine("@@ " + w.Name + "\n" + got.TrimEnd()); Console.Out.Flush(); } Environment.Exit(0); return 0;
     }
     /// Claude Check, as Claude would run it. Red only what gives away an address; of the rest, what is worth knowing

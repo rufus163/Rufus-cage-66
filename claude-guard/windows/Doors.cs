@@ -77,15 +77,18 @@ class Doors {
     static readonly Regex Open = new Regex(@"^(Afd|Nsi|NamedPipe|Null|MountPointManager)$", RegexOptions.IgnoreCase);
     void Devices(bool on) {
         // drives too: not the drive itself, which tells its serial number, but one may pass through it to its files. Those with a letter: the others are Windows' own
-        var drives = new HashSet<string>(Enumerable.Range('A', 26).Select(c => Target((char)c + ":")), StringComparer.OrdinalIgnoreCase); var well = new List<string>(); var not = new List<string>(); var passes = new List<string>(); letters = Letters();
+        var drives = new HashSet<string>(Enumerable.Range('A', 26).Select(c => Target((char)c + ":")), StringComparer.OrdinalIgnoreCase); var well = new List<string>(); var not = new List<string>(); var passes = new List<string>(); var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase); letters = Letters();
         foreach (string folder in new[] { @"\Device", @"\Device\NPCAP" }.Concat(Enumerable.Range(0, 16).Select(i => @"\Device\Harddisk" + i))) foreach (var o in Win.Objects(folder)) {
             string name = folder + "\\" + o.Key; if (o.Value != "Device" || Open.IsMatch(o.Key)) continue; bool named = Closed.IsMatch(o.Key) || folder.Contains("NPCAP") || Regex.IsMatch(name, @"\\Harddisk\d+\\DR\d+$");
             using (var h = Win.Object(name, false)) { if (!named && (h == null || !Kinds.Contains(Win.Device(h)))) continue; var was = h == null ? null : Win.Security(h); if (was == null) { not.Add(o.Key); continue; } bool drive = drives.Contains(name); var b = Win.Refuse(was, sid, !on ? 0 : drive ? 0x1F01FF & ~Pass : 0x1F01FF);
                 // some drives let only those pass who sit at this PC, which Claude's programs do not count as: virtual and removable ones
-                if (drive || !on) { var c = Win.Allow(b ?? was, sid, on ? Pass : 0); if (c != null) { if (on) passes.Add(o.Key + " " + new RawSecurityDescriptor(was, 0).GetSddlForm(AccessControlSections.Access)); b = c; } }
-                if (b != null && !Win.Security(h, b)) not.Add(o.Key); else well.Add(o.Key); }
+                if (drive || !on) { var c = Win.Allow(b ?? was, sid, on ? Pass : 0); if (c != null) b = c; }
+                bool done = b == null || Win.Security(h, b); if (!done) not.Add(o.Key); else well.Add(o.Key);
+                if (drive && on) { var now = Win.Security(h); passes.Add(string.Join("", Enumerable.Range('A', 26).Where(l => string.Equals(Target((char)l + ":"), name, StringComparison.OrdinalIgnoreCase)).Select(l => (char)l + ":")) + " " + o.Key + (done ? "" : " NOT SET") + " was " + new RawSecurityDescriptor(was, 0).GetSddlForm(AccessControlSections.Access) + " is " + (now == null ? "?" : new RawSecurityDescriptor(now, 0).GetSddlForm(AccessControlSections.Access))); seen.Add(name); } }
         }
-        Say((on ? "closed" : "opened") + " devices: " + string.Join(" ", well) + (not.Count > 0 ? "; NOT: " + string.Join(" ", not) : "") + (passes.Count > 0 ? "; drives to pass through: " + string.Join(", ", passes) : ""));
+        Say((on ? "closed" : "opened") + " devices: " + string.Join(" ", well) + (not.Count > 0 ? "; NOT: " + string.Join(" ", not) : "") );
+        // each drive in a line of its own, for whoever has to find out why Claude cannot open one
+        foreach (string p in passes) Say("drive to pass through: " + p); foreach (int l in Enumerable.Range('A', 26)) { string to = Target((char)l + ":"); if (on && !string.IsNullOrEmpty(to) && !seen.Contains(to)) Say("drive " + (char)l + ": leads to " + to + ", which is none of the devices here"); }
     }
 
     const int Pass = 0x20;

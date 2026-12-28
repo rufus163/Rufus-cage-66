@@ -59,7 +59,7 @@ static class Found {
     public static string Six(int set, int i) { return "2001:db8:77:" + set + "::" + i.ToString("x"); }
 
     // ---------- the lines of the check ----------
-    public const string Net = "Your Real Address", Files = "Your Private Files", Out = "Ways Around the VPN", App = "Claude Itself", Seen = "What Claude Can Still Read", Sends = "What Anthropic's Servers Receive", Vpn = "Your VPN";
+    public const string Net = "Your Real Address", Files = "Your Private Files", Out = "Ways Around the VPN", App = "Claude Itself", Seen = "What Claude Can Still Read", Sends = "What Anthropic's Servers Receive", Vpn = "Your VPN", Yours = "Your Files";
     public const string Moved = "Your VPN is in another country now", Secrets = "Keys, logins and history", Sees = "What Claude's servers see", Where = "Where you are, and your Wi-Fi", Paused = "Pausing when your VPN's address changes";
     static Row Line(string group, int level, string title, string value, string why, string fix = "", string brief = null) { return new Row { Group = group, Level = level, Title = title, Value = value, Why = why, Fix = fix, Short = brief ?? value }; }
     const string Gap = "The protection has a gap here, so Claude is not started. Restart Windows and check again. If it stays red, copy the report and tell whoever gave you Claude Guard: it has no addresses or names in it.";
@@ -136,7 +136,7 @@ static class Found {
     // ---------- what the check comes to ----------
     /// The line for a protection of part A that is switched off
     public static Row Unpaused() { return new Row { Group = Vpn, Level = 1, Chosen = true, Title = Paused, Value = "Off, as you chose", Short = "off, as you chose", Why = "Claude goes on with whatever address your VPN app gives it, also one in another country. With your real address it is still stopped.", Fix = "To have Claude paused until you confirm a new address, switch on \"Pause Claude when my VPN's address changes\" on the first page." }; }
-    static string Lower(string s) { return s.Length > 1 && char.IsUpper(s[0]) && char.IsLower(s[1]) ? char.ToLower(s[0]) + s.Substring(1) : s; }
+    public static string Lower(string s) { return s.Length > 1 && char.IsUpper(s[0]) && char.IsLower(s[1]) && !Regex.IsMatch(s, "^(Claude|Windows|Anthropic|Git|Node|Python|Edge|Chrome|Firefox)\\b") ? char.ToLower(s[0]) + s.Substring(1) : s; }
     /// Whether Claude can be opened now, in one line
     public static Verdict Says(State s) {
         if (!s.Checked) return new Verdict { Kind = "busy", Title = s.Busy ? "Checking" : "Not checked yet" }; var red = s.Rows.Where(r => r.Level == 0).ToList();
@@ -146,6 +146,14 @@ static class Found {
         if (off.Count > 0) return new Verdict { Kind = "less", Title = "Safe right now, with less protection", Text = vpn + " Switched off: " + string.Join(", ", off.Select(x => "\"" + x.Title + "\"")) + "." };
         return new Verdict { Kind = "safe", Title = "Safe to open Claude now", Text = vpn };
     }
+    /// Whether Claude can open your own folders and your drives, as tried behind the wall. Not a risk if it cannot, but it is not what you want
+    public static Row Places(List<Tried> files) {
+        if (files.Count == 0) return null; var shut = files.Where(t => t.Refused || !t.Got.StartsWith("WORKS")).ToList(); var open = files.Except(shut).Select(t => t.Name).ToList();
+        if (shut.Count == 0) return new Row { Group = Yours, Level = 2, Title = "Your folders and drives", Value = "Claude can open them: " + string.Join(", ", open), Why = "Claude can use your files as it can without Claude Guard. It was tried behind the wall whether each of them opens.", Short = "open: " + string.Join(", ", open) };
+        string names = string.Join(", ", shut.Select(t => t.Name));
+        return new Row { Group = Yours, Level = 1, Title = "Claude cannot open " + names, Value = "Windows refuses " + (shut.Count == 1 ? "it" : "them") + " to Claude's account", Why = "Claude runs in a Windows account of its own, which Claude Guard lets into your files. Here Windows still said no: the permissions there name only you, or the drive lets only those pass who sit at this PC.",
+            Fix = "On the last page, press \"Give a folder to Claude\" and choose the folder that you want to work in. If Claude still cannot open it, copy the report and send it to whoever gave you Claude Guard: it has no addresses or names in it.", Short = "closed: " + string.Join(", ", shut.Select(t => t.Name + " (" + Regex.Replace(t.Got, @"^\(refused\)\s*", "") + ")")) + (open.Count > 0 ? "; open: " + string.Join(", ", open) : "") };
+    }
     /// How each protection of the first page did in the check: a few words, and red, orange or green. `Group` is its part, A or B
     public static List<Row> Guards(State s) {
         var all = new List<Row>(); Func<string, Func<Row, bool>, List<Row>> of = (g, which) => s.Rows.Where(r => r.Group == g && which(r)).ToList(); Func<Row, int> tried = r => { var m = Regex.Match(r.Short, @"(\d+) (ways )?tried"); return m.Success ? int.Parse(m.Groups[1].Value) : 0; };
@@ -153,7 +161,7 @@ static class Found {
             var rows = x.Id == "vpn" ? of(Out, r => true) : x.Id == "address" ? of(Net, r => r.Title != Where) : x.Id == "location" ? of(Net, r => r.Title == Where) : x.Id == "keys" ? of(Files, r => Secret.Contains(r.Title)) : x.Id == "account" ? of(Files, r => r.Title == "Passwords that Windows keeps" || r.Title == "Your other programs") : x.Id == "vpnfiles" ? of(Files, r => r.Title == "Your VPN app's own files") : null;
             var line = new Row { Group = x.Part, Title = x.Title, Level = 2, Value = "On" }; var gap = rows == null ? new List<Row>() : rows.Where(r => r.Level == 0).ToList(); var vpn = x.Id == "vpn" ? s.Rows.FirstOrDefault(r => r.Group == Vpn && r.Level == 0) : null;
             if (x.Open) { line.Level = 1; line.Value = "Off, as you chose"; }
-            else if (vpn != null) { line.Level = 0; line.Value = vpn.Do.StartsWith("confirm ") ? "Waits for your answer: is this your VPN?" : vpn.Title + ": " + Lower(vpn.Value); }
+            else if (vpn != null) { bool ask = vpn.Do.StartsWith("confirm "); line.Level = ask ? 1 : 0; line.Value = ask ? "Waits for your answer: is this your VPN?" : vpn.Title + ": " + Lower(vpn.Value); }
             else if (gap.Count > 0) { line.Level = 0; line.Value = "Has a gap: " + string.Join(", ", gap.Select(r => Lower(r.Title))); }
             else if (rows != null && rows.Count == 0) { line.Level = s.Checked ? 1 : 2; line.Value = s.Checked ? "Could not be tried" : "On"; }
             else if (rows != null) { int n = x.Id == "address" ? rows.Max(tried) : rows.Sum(tried); line.Value = n > 0 ? "On: " + n + " ways tried, all refused" : "On: closed"; }

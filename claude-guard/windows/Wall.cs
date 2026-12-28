@@ -142,6 +142,11 @@ class Wall : IDisposable {
     public static List<string> Drives(bool rights) {
         var all = new List<string>(); foreach (var d in DriveInfo.GetDrives()) try { if ((d.DriveType == DriveType.Fixed || d.DriveType == DriveType.Removable) && d.IsReady && (!rights || d.DriveFormat == "NTFS" || d.DriveFormat == "ReFS")) all.Add(d.Name.TrimEnd('\\')); } catch (IOException) { } catch (UnauthorizedAccessException) { } return all;
     }
+    /// What Claude should be able to open, each with a name that tells nothing about you: "Desktop=C:\Users\...\Desktop|drive D:=D:\"
+    public static string Open(string userSid, string yours) {
+        var all = new List<string> { "your own folder=" + yours }; foreach (var p in new[] { "Desktop", "Documents=Personal", "Downloads={374DE290-123F-4565-9164-39C4925E467B}" }) { string name = p.Split('=')[0], at = null; try { at = Of(userSid, p.Split('=').Last(), yours); } catch (Exception) { } at = at ?? Path.Combine(yours, name); if (Directory.Exists(at)) all.Add(name + "=" + at); }
+        foreach (string d in Drives(false)) all.Add("drive " + d + "=" + d + "\\"); return string.Join("|", all.Where(a => !a.Substring(a.IndexOf('=') + 1).Contains("|")));
+    }
     static bool Inside(string f, string d) { return (f.TrimEnd('\\') + "\\").StartsWith(d.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase); }
     static readonly string[] Places = { "Desktop", "Personal", "{374DE290-123F-4565-9164-39C4925E467B}", "My Pictures", "My Music", "My Video" }; const string Shell = @"\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders";
     static string Of(string userSid, string name, string yours) { using (var k = Registry.Users.OpenSubKey(userSid + Shell)) { string s = k == null ? null : k.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string; if (s == null) return null; s = Regex.Replace(s, "%USERPROFILE%", yours.Replace("$", "$$"), RegexOptions.IgnoreCase); return s.Contains("%") || s.StartsWith(@"\\") ? null : s; } }

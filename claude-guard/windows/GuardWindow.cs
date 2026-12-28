@@ -104,7 +104,7 @@ class GuardWindow : Window {
             foreach (var t in s.Switches.Where(x => x.Part == part)) {
                 var x = t; Divide(all); bool on = !x.Open; FrameworkElement right;
                 if (x.Lock != "") { var l = new StackPanel { Orientation = Orientation.Horizontal }; l.Children.Add(Look.Icon("\uE72E", 12, "Dim")); var w = Look.Text("Always on", 12.5, "Dim"); w.Margin = new Thickness(6, 0, 0, 0); l.Children.Add(w); right = l; }
-                else { var b = new ToggleButton { Template = Toggle, IsChecked = on, IsEnabled = !s.Running, Width = 40, Height = 20, Cursor = Cursors.Hand, FocusVisualStyle = Look.Style("Focus") }; AutomationProperties.SetName(b, x.Title); AutomationProperties.SetHelpText(b, on ? x.Text : "Off: " + x.Off); b.Click += (o, e) => Do("switch", x.Id + (x.Open ? " closed" : " open")); right = b; }
+                else { var b = new ToggleButton { Template = Toggle, IsChecked = on, IsEnabled = !s.Running, Width = 40, Height = 20, Cursor = Cursors.Hand, FocusVisualStyle = Look.Style("Focus") }; AutomationProperties.SetName(b, x.Title); AutomationProperties.SetHelpText(b, on ? x.Text : "Off: " + x.Off); RoutedEventHandler turned = (o, e) => Do("switch", x.Id + (b.IsChecked == true ? " closed" : " open")); b.Checked += turned; b.Unchecked += turned; right = b; }      // not Click: a screen reader turns a switch without one
                 var line = (Grid)Line(Look.Tile(on ? "\uE72E" : "\uE785", on ? "Fine" : "Hint", 30), x.Title, x.Text, right); if (!on) ((StackPanel)line.Children[1]).Children.Add(Space(Look.Text("Off: " + x.Off, 13, "Hint"), 3, 0)); else if (x.Lock.Contains(":")) ((StackPanel)line.Children[1]).Children.Add(Space(Look.Text(x.Lock + ".", 12.5, "Dim"), 3, 0));
                 all.Children.Add(new Border { Padding = new Thickness(16, 11, 16, 12), Child = line });
             }
@@ -123,7 +123,7 @@ class GuardWindow : Window {
         else Head(v.Kind == "no" ? "Real" : v.Kind == "less" ? "Hint" : "Fine", v.Kind == "no" ? "\uEB90" : "\uEA18", v.Title, v.Text);
         if (!(s.Busy && s.Rows.Count == 0)) {
             if (s.Checked) { var all = Card("Your protections"); foreach (var g in Found.Guards(s)) { Divide(all); var w = Look.Text(g.Value, 13, Colour(g.Level), g.Level == 0); w.MaxWidth = 300; w.TextAlignment = TextAlignment.Right; all.Children.Add(new Border { Padding = new Thickness(16, 8, 16, 9), Child = Line(Look.Tile(Look.Glyph((Level)g.Level), Colour(g.Level), 24), g.Group + ". " + g.Title, null, w) }); } }
-            Rows("To fix first", s.Rows.Where(r => r.Level == 0)); Rows("Might be a risk", s.Rows.Where(r => r.Level == 1 && !r.Chosen)); Rows("Open, as you chose", s.Rows.Where(r => r.Level == 1 && r.Chosen));
+            Rows("To fix first", s.Rows.Where(r => r.Level == 0)); Rows("Does not work yet", s.Rows.Where(r => r.Level == 1 && r.Group == Found.Yours)); Rows("Might be a risk", s.Rows.Where(r => r.Level == 1 && !r.Chosen && r.Group != Found.Yours)); Rows("Open, as you chose", s.Rows.Where(r => r.Level == 1 && r.Chosen));
             var fine = s.Rows.Where(r => r.Level == 2).ToList(); if (fine.Count > 0) {
                 var b = Look.Button((more ? "Not a risk: " : "Not a risk: " + fine.Count + " more"), more ? "\uE70E" : "\uE70D", () => { more = !more; Paint(); }, "Link"); if (more) AutomationProperties.SetName(b, "Not a risk: hide them"); b.HorizontalAlignment = HorizontalAlignment.Left; b.Margin = new Thickness(-6, 14, 0, 0); list.Children.Add(b);
                 if (more) foreach (string g in new[] { Found.Vpn, Found.Net, Found.Files, Found.Out, Found.App, Found.Seen, Found.Sends }) Rows(g, fine.Where(r => r.Group == g));
@@ -145,7 +145,7 @@ class GuardWindow : Window {
 
     // ---------- 3: Claude ----------
     void Launch(State s) {
-        bool app = s.Opened.Contains("claude"), shell = s.Opened.Contains("terminal"), unpaused = s.Switches.Any(x => x.Id == "pause" && x.Open); int hints = s.Rows.Count(r => r.Level == 1);
+        bool app = s.Opened.Contains("claude"), shell = s.Opened.Contains("terminal"), unpaused = s.Switches.Any(x => x.Id == "pause" && x.Open); int hints = s.Rows.Count(r => r.Level == 1 && r.Group != Found.Yours);
         if (s.Running && s.Pause != "") {
             bool fresh = s.Pausing == "New", none = s.Pausing == "NoVpn"; Head(none ? "Hint" : "Real", none ? "\uEB5E" : "\uE769", none ? "Claude has no internet" : "Claude is paused", none ? "Your VPN does not answer. Claude goes on as soon as it is back." : fresh ? "Websites see Claude at an address that you have not confirmed: " + string.Join(", ", s.New) + ". If it is your VPN's, confirm it, and Claude goes on." : "Your VPN app would let Claude out with your real address. Turn your VPN on, or switch it to \"Global\", and Claude goes on.",
                 fresh ? Look.Button(s.New.Count > 1 ? "These are my VPN's" : "This is my VPN", "\uE73E", () => { foreach (string a in s.New) Do("confirm", a.Split(' ')[0]); }, "Strong") : null, Look.Button("Close Claude", "\uE711", () => Do("stop", null)));
@@ -170,7 +170,8 @@ class GuardWindow : Window {
     void Folders(State s) {
         var all = Card("Your files"); var inside = new StackPanel(); all.Children.Add(new Border { Padding = new Thickness(16, 12, 16, 14), Child = inside });
         inside.Children.Add(Look.Text("Claude can use the files that you can use: your own folder with Desktop, Documents and Downloads" + (s.Drives.Count > 0 ? ", and every drive of this PC (" + string.Join(", ", s.Drives) + ")" : ", and your other drives") + ". In Claude, choose a folder as in any other program.", 13.5));
-        inside.Children.Add(Space(Look.Text("If Windows says somewhere that Claude has no permission, give it that folder here.", 13, "Dim"), 6, 0));
+        var shut = s.Rows.FirstOrDefault(r => r.Level == 1 && r.Group == Found.Yours); if (shut != null) inside.Children.Add(Space(Look.Text(shut.Title + ": " + Found.Lower(shut.Value) + ". Give Claude the folder that you want to work in:", 13, "Hint", true), 6, 0));
+        else inside.Children.Add(Space(Look.Text("If Windows says somewhere that Claude has no permission, give it that folder here.", 13, "Dim"), 6, 0));
         foreach (string f in s.Folders) { string folder = f; inside.Children.Add(Space(Line(Look.Tile("\uE8B7", "Grey", 26), folder, null, Look.Button("Take back", null, () => Do("nofolder", folder), "Link")), 8, 0)); }
         var add = Look.Button("Give a folder to Claude...", "\uE710", () => { using (var d = new System.Windows.Forms.FolderBrowserDialog { Description = "Which folder may Claude read and change?", ShowNewFolderButton = true }) if (d.ShowDialog() == System.Windows.Forms.DialogResult.OK) Do("folder", d.SelectedPath); }); add.HorizontalAlignment = HorizontalAlignment.Left; add.Margin = new Thickness(0, 12, 0, 0); inside.Children.Add(add);
     }
