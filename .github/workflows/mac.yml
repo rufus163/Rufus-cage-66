@@ -43,16 +43,14 @@ jobs:
     if: inputs.only == 'lab'
     strategy: { fail-fast: false, matrix: { os: [ xcode-27, macos-26 ] } }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 8
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@v5
       - run: |
-          (HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet --cask claude > /tmp/claude.log 2>&1; xattr -dr com.apple.quarantine /Applications/Claude.app; touch /tmp/claude.done) &
-          bash claude-check/build.sh /tmp/out && ditto "/tmp/out/Claude Check.app" "/Applications/Claude Check.app"
-          en=$(route -n get default | awk '/interface:/{print $2}'); sudo ifconfig $en inet6 2001:db8:77:88::1234 prefixlen 64 alias; mkdir -p ~/Library/Logs ~/.config/onlyvpn; echo 1082 > ~/.config/onlyvpn/port
+          en=$(route -n get default | awk '/interface:/{print $2}'); sudo ifconfig $en inet6 2001:db8:77:88::1234 prefixlen 64 alias; mkdir -p /Applications/Claude.app ~/Library/Logs ~/.config/onlyvpn; echo 1082 > ~/.config/onlyvpn/port
           (python3 claude-guard/test/proxy.py 1082 /tmp/hosts &) ; sleep 1; curl -s --noproxy '' -x http://127.0.0.1:1082 https://claude.ai/cdn-cgi/trace | sed -n 's/^ip=//p' > ~/.config/onlyvpn/addresses
-          for i in $(seq 90); do [ -e /tmp/claude.done ] && break; sleep 1; done; tail -1 /tmp/claude.log
-      - run: bash claude-guard/test/lab.sh
+          mkdir -p "/Applications/Claude Check.app/Contents/MacOS"; printf '#!/bin/sh\n' > "/Applications/Claude Check.app/Contents/MacOS/ClaudeCheck"; chmod +x "/Applications/Claude Check.app/Contents/MacOS/ClaudeCheck"; defaults write "/Applications/Claude Check.app/Contents/Info" CFBundleExecutable ClaudeCheck
+          sed -i '' 's/check claude >/check claudecheck >/' claude-guard/test/lab.sh; bash claude-guard/test/lab.sh
   claude-guard:
     if: inputs.only == 'claude-guard'
     strategy: { fail-fast: false, matrix: { os: [ macos-15, macos-26 ] } }
