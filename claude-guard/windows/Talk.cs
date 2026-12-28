@@ -24,7 +24,7 @@ class State {
 
 static class Talk {
     const string Name = "Claude Guard"; public static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = 64 << 20 };
-    /// In the service. `claude`: the account that may not, or null. `answer`: gets the line, the caller's session, who it is, and whether a folder is theirs
+    /// In the service. `claude`: the account that may not, or null. `answer`: gets the line, the caller's session, who it is, and whether they can use a folder themselves
     public static void Listen(Func<SecurityIdentifier> claude, Func<string, int, SecurityIdentifier, Func<string, bool>, string> answer) {
         for (int i = 0; i < 4; i++) new Thread(() => { for (;;) try { One(claude(), answer); } catch (Exception) { Thread.Sleep(200); } }) { IsBackground = true }.Start();
     }
@@ -33,7 +33,7 @@ static class Talk {
         who.AddAccessRule(new PipeAccessRule(new SecurityIdentifier("S-1-5-18"), PipeAccessRights.FullControl, AccessControlType.Allow)); foreach (string s in new[] { "S-1-5-4", "S-1-5-32-544" }) who.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(s), PipeAccessRights.ReadWrite | PipeAccessRights.Synchronize, AccessControlType.Allow));
         using (var p = new NamedPipeServerStream(Name, PipeDirection.InOut, 8, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 65536, 65536, who)) {
             p.WaitForConnection(); int session; GetNamedPipeClientSessionId(p.SafePipeHandle, out session); string line = Read(p, 1 << 16); if (line == null) return; SecurityIdentifier sid = null; p.RunAsClient(() => { using (var i = WindowsIdentity.GetCurrent(TokenAccessLevels.Query)) sid = i.User; });
-            if (claude != null && sid == claude) return; string said; try { said = answer(line, session, sid, folder => { bool may = false; p.RunAsClient(() => { using (var h = Win.CreateFile(folder, 0x60000, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero)) may = !h.IsInvalid; }); return may; }); } catch (Exception e) { said = Json.Serialize(new Dictionary<string, object> { { "error", e.Message } }); } var b = Encoding.UTF8.GetBytes(said + "\n"); p.Write(b, 0, b.Length); p.Flush(); p.WaitForPipeDrain();
+            if (claude != null && sid == claude) return; string said; try { said = answer(line, session, sid, folder => { bool may = false; p.RunAsClient(() => { using (var h = Win.CreateFile(folder, Opening.Mine, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero)) may = !h.IsInvalid; }); return may; }); } catch (Exception e) { said = Json.Serialize(new Dictionary<string, object> { { "error", e.Message } }); } var b = Encoding.UTF8.GetBytes(said + "\n"); p.Write(b, 0, b.Length); p.Flush(); p.WaitForPipeDrain();
         }
     }
     /// In the window, which has the rights of an ordinary program. Null: the service is not there, and `Why` says how that showed

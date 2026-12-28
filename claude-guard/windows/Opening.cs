@@ -16,29 +16,39 @@ static class Opening {
     public const int Read = 0x1200A9, Use = 0x1301BF, All = 0x1F01FF;
 
     /// Allows this to Claude's account in a folder (or for one file) and everything below, or refuses all of it there. 0: no longer. `done`: how many, and how many could not be changed
-    public static void Allow(string root, SecurityIdentifier sid, int access, Action<int, int> done = null, Func<bool> stop = null) { Tree(root, sid, false, access, done, stop); }
-    public static void Refuse(string root, SecurityIdentifier sid, bool on, Action<int, int> done = null, Func<bool> stop = null) { Tree(root, sid, true, on ? All : 0, done, stop); }
-    static void Tree(string root, SecurityIdentifier sid, bool refuse, int access, Action<int, int> done, Func<bool> stop) {
+    /// `giver`: who gives it. What is closed to them in there stays closed: this has the rights of Windows itself, and whoever asks has not
+    public static void Allow(string root, SecurityIdentifier sid, int access, Action<int, int> done = null, Func<bool> stop = null, SecurityIdentifier giver = null) { Tree(root, sid, false, access, done, stop, access == 0 ? null : giver); }
+    public static void Refuse(string root, SecurityIdentifier sid, bool on, Action<int, int> done = null, Func<bool> stop = null) { Tree(root, sid, true, on ? All : 0, done, stop, null); }
+    static void Tree(string root, SecurityIdentifier sid, bool refuse, int access, Action<int, int> done, Func<bool> stop, SecurityIdentifier giver) {
         root = root.TrimEnd('\\'); int attributes = GetFileAttributes(Long(root)); if (attributes == -1 || (attributes & 0x400) != 0) return; bool isFolder = (attributes & 0x10) != 0;
-        var known = new ConcurrentDictionary<string, byte[]>(); int left = 1, all = 1, failed = One(root, isFolder, sid, refuse, access, true, known) ? 0 : 1; if (isFolder) using (var todo = new BlockingCollection<string>(new ConcurrentStack<string>())) {
+        var known = new ConcurrentDictionary<string, byte[]>(); int left = 1, all = 1, failed = One(root, isFolder, sid, refuse, access, true, known, null) == false ? 1 : 0; if (isFolder) using (var todo = new BlockingCollection<string>(new ConcurrentStack<string>())) {
             todo.Add(root); var hands = Enumerable.Range(0, Math.Min(16, Math.Max(2, Environment.ProcessorCount))).Select(i => new Thread(() => {
                 foreach (string folder in todo.GetConsumingEnumerable()) {
                     try { if (stop == null || !stop()) foreach (var f in In(folder)) {
                         // a link leads to somewhere else: what is there has its own permissions
                         if ((f.attributes & 0x400) != 0 && (f.r0 & 0x20000000) != 0) continue; string p = folder + "\\" + f.name; bool below = (f.attributes & 0x10) != 0;
-                        if (!One(p, below, sid, refuse, access, false, known)) Interlocked.Increment(ref failed); int n = Interlocked.Increment(ref all); if (n % 1000 == 0 && done != null) done(n, failed); if (below) { Interlocked.Increment(ref left); todo.Add(p); }
+                        bool? well = One(p, below, sid, refuse, access, false, known, giver); if (well == null) continue; if (well == false) Interlocked.Increment(ref failed); int n = Interlocked.Increment(ref all); if (n % 1000 == 0 && done != null) done(n, failed); if (below) { Interlocked.Increment(ref left); todo.Add(p); }
                     } } catch (Exception) { Interlocked.Increment(ref failed); }
                     if (Interlocked.Decrement(ref left) == 0) todo.CompleteAdding();
                 }
             }) { IsBackground = true, Priority = ThreadPriority.BelowNormal }).ToList(); hands.ForEach(t => t.Start()); hands.ForEach(t => t.Join());
         } if (done != null) done(all, failed);
     }
-    static bool One(string path, bool folder, SecurityIdentifier sid, bool refuse, int access, bool first, ConcurrentDictionary<string, byte[]> known) {
+    /// Null: it stays closed, and so does what is in it
+    static bool? One(string path, bool folder, SecurityIdentifier sid, bool refuse, int access, bool first, ConcurrentDictionary<string, byte[]> known, SecurityIdentifier giver) {
         using (var h = Win.CreateFile(Long(path), 0x60000, 7, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero)) {
             if (h.IsInvalid) return Marshal.GetLastWin32Error() == 2; var was = Win.Security(h); if (was == null) return false; string key = (folder ? "d" : "f") + Convert.ToBase64String(was); byte[] now;
-            if (first || !known.TryGetValue(key, out now)) { now = Made(was, folder, sid, refuse, access, first) ?? new byte[0]; if (!first) known[key] = now; } return now.Length == 0 || Win.Security(h, now);
+            if (first || !known.TryGetValue(key, out now)) { now = !first && giver != null && !Theirs(was, giver) ? Closed : Made(was, folder, sid, refuse, access, first) ?? new byte[0]; if (!first) known[key] = now; } if (now == Closed) return null; return now.Length == 0 || Win.Security(h, now);
         }
     }
+    static readonly byte[] Closed = new byte[1];
+    /// Whether something in a folder that `giver` gives is theirs to use as well. What has the permissions of the folder above is; what has some of its own has to say so
+    public static bool Theirs(byte[] was, SecurityIdentifier giver) {
+        var sd = new RawSecurityDescriptor(was, 0); var acl = sd.DiscretionaryAcl; if (acl == null) return true; Func<CommonAce, bool> about = a => a.SecurityIdentifier == giver || a.SecurityIdentifier.Value == "S-1-1-0" || a.SecurityIdentifier.Value == "S-1-5-11" || a.SecurityIdentifier.Value == "S-1-5-32-545" || a.SecurityIdentifier.Value == "S-1-5-4"; var lines = acl.OfType<CommonAce>().Where(about).ToList();
+        return !lines.Any(a => a.AceQualifier == AceQualifier.AccessDenied) && ((sd.ControlFlags & ControlFlags.DiscretionaryAclProtected) == 0 || lines.Any(a => a.AceQualifier == AceQualifier.AccessAllowed && (a.AccessMask & Mine) == Mine));
+    }
+    /// Reading and changing, which you need to have in a folder yourself to give it to Claude
+    public const int Mine = 0x1201BF;
     /// The same permissions with this one line for `sid`, and no other of its kind. `first`: it begins here, and comes from the folder above otherwise. Null: it is so already
     public static byte[] Made(byte[] was, bool folder, SecurityIdentifier sid, bool refuse, int access, bool first) {
         var sd = new RawSecurityDescriptor(was, 0); var acl = sd.DiscretionaryAcl; if (acl == null) return null; var before = new byte[acl.BinaryLength]; acl.GetBinaryForm(before, 0); var kind = refuse ? AceQualifier.AccessDenied : AceQualifier.AccessAllowed;

@@ -12,6 +12,9 @@ public static class Normal {
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool CreateRestrictedToken(IntPtr t, int how, int a, IntPtr b, int c, IntPtr d, int e, IntPtr f, out IntPtr made);
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool ConvertStringSidToSid(string s, out IntPtr sid);
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetTokenInformation(IntPtr t, int kind, ref Label l, int size);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetTokenInformation(IntPtr t, int kind, ref IntPtr p, int size);
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool ConvertStringSecurityDescriptorToSecurityDescriptor(string s, int version, out IntPtr sd, IntPtr size);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetSecurityDescriptorDacl(IntPtr sd, out bool there, out IntPtr acl, out bool usual);
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateProcessAsUser(IntPtr t, string exe, StringBuilder line, IntPtr a, IntPtr b, bool inherit, int flags, IntPtr env, string folder, ref Si si, out Pi pi);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateFile(string f, int access, int share, ref Sa sa, int how, int flags, IntPtr t);
     [DllImport("kernel32.dll")] static extern int WaitForSingleObject(IntPtr h, int ms);
@@ -21,7 +24,10 @@ public static class Normal {
     static IntPtr made = IntPtr.Zero;
     static IntPtr Token() {
         if (made != IntPtr.Zero) return made; IntPtr mine, less, sid; Check(OpenProcessToken(GetCurrentProcess(), 0xF01FF, out mine), "own rights"); Check(CreateRestrictedToken(mine, 4, 0, IntPtr.Zero, 0, IntPtr.Zero, 0, IntPtr.Zero, out less), "fewer rights");
-        Check(ConvertStringSidToSid("S-1-16-8192", out sid), "trust"); var l = new Label { sid = sid, how = 0x20 }; Check(SetTokenInformation(less, 25, ref l, Marshal.SizeOf(typeof(Label)) + 12), "ordinary trust"); return made = less;
+        Check(ConvertStringSidToSid("S-1-16-8192", out sid), "trust"); var l = new Label { sid = sid, how = 0x20 }; Check(SetTokenInformation(less, 25, ref l, Marshal.SizeOf(typeof(Label)) + 12), "ordinary trust");
+        // what it makes belongs to the person, and not to the administrators it no longer counts among: without this, no program with a terminal would start
+        string me = System.Security.Principal.WindowsIdentity.GetCurrent().User.Value; IntPtr owner, sd, acl; bool there, usual; Check(ConvertStringSidToSid(me, out owner), "owner"); Check(SetTokenInformation(less, 4, ref owner, IntPtr.Size), "owner");
+        Check(ConvertStringSecurityDescriptorToSecurityDescriptor("D:(A;;GA;;;" + me + ")(A;;GA;;;SY)(A;;GXGR;;;IU)", 1, out sd, IntPtr.Zero), "permissions"); Check(GetSecurityDescriptorDacl(sd, out there, out acl, out usual), "permissions"); Check(SetTokenInformation(less, 6, ref acl, IntPtr.Size), "permissions"); return made = less;
     }
     public static int Code;
     /// Runs it, and returns what it says. `wait` 0: only starts it, and returns its number

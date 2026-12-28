@@ -50,7 +50,7 @@ class Service : ServiceBase {
             case "stop": lock (one) End(); break;
             case "confirm": if (about != null && Answers.Bytes(about) != null && !IsReal(about)) { Kept.List("confirmed", Kept.List("confirmed").Concat(new[] { about })); gate.Doubt(); if (state.Running) Task.Run(() => gate.Look()); else Check(null, true); } break;
             case "forget": Kept.List("confirmed", Kept.List("confirmed").Where(c => c != about)); gate.Doubt(); if (state.Running) Task.Run(() => gate.Look()); else state.Checked = state.Good = false; break;
-            case "folder": { string no = Shared.Wrong(about ?? "", home) ?? (may(about) ? null : "This folder is not yours to give."); if (no != null) return Error(no); Give(about, true); break; }
+            case "folder": { string no = Shared.Wrong(about ?? "", home) ?? (may(about) ? null : "You cannot change what is in this folder yourself, so you cannot give it to Claude either."); if (no != null) return Error(no); Give(about, true); break; }
             case "nofolder": Give(about, false); break;
             case "closeother": foreach (var p in Others()) try { p.Kill(); } catch (Exception e) { Say("" + e); } Thread.Sleep(500); Check(null); break;
             case "switch": { var p = (about ?? "").Split(' '); if (p.Length == 2 && Options.All().Any(x => x.Id == p[0])) Turn(p[0], p[1] == "open"); break; }
@@ -62,7 +62,7 @@ class Service : ServiceBase {
     static string Error(string s) { return Talk.Json.Serialize(new Dictionary<string, object> { { "error", s } }); }
     void Give(string folder, bool on) {
         var all = Kept.List("folders").Where(f => !Shared.Same(f, folder)).ToList(); if (on) all.Add(Path.GetFullPath(folder).TrimEnd('\\')); Kept.List("folders", all); var sid = Account.Sid(Wall.Name); if (sid == null) return; Rights();
-        if (on) Kept.List("given", Kept.List("given").Concat(new[] { all.Last() })); Opening.Allow(folder, sid, on ? Opening.Use : 0); if (!on) Kept.List("given", Kept.List("given").Where(f => !Shared.Same(f, folder)));
+        if (on) Kept.List("given", Kept.List("given").Concat(new[] { all.Last() })); Opening.Allow(folder, sid, on ? Opening.Use : 0, null, null, new SecurityIdentifier(userSid)); if (!on) Kept.List("given", Kept.List("given").Where(f => !Shared.Same(f, folder)));
     }
     static void Rights() { Win.Privilege("SeBackupPrivilege", "SeRestorePrivilege", "SeSecurityPrivilege", "SeTakeOwnershipPrivilege"); }
 
