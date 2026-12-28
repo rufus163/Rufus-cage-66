@@ -105,7 +105,7 @@ A native app cannot be kept from everything. Claude can still see
 - your screen, unless you keep it from Claude with the switch,
 - the keys you press in some apps from the Store and in the search of the Start menu. In ordinary programs, such as browsers, it cannot.
 
-Files that Claude changes stay changed. If it changes a program or script of yours and you start that yourself, it runs as you, outside of the wall.
+Files that Claude changes stay changed. If it changes a program or script of yours, or settings that a program of yours starts with, and you start that yourself, it runs as you, outside of the wall.
 
 ## What Anthropic's servers receive
 
@@ -124,7 +124,7 @@ Not found in there: real addresses, the router, Wi-Fi, location, serial numbers,
 
 Setting up, checking and starting may take a while. Once Claude is open, it should feel like Claude without the guard:
 
-- **Files and folders**: any of your normal files, in any folder and on any drive, chosen in Claude itself. You give no folder by hand. The dialogs for that come as fast as without the guard.
+- **Files and folders**: any of your normal files, in any folder and on any drive, chosen in Claude itself. You give no folder by hand. That includes the settings of your programs, such as `.gitconfig`, `.bashrc` or those of VS Code; only the folder of programs that start with Windows it cannot change, and in place of your `.ssh` folder it has a copy. The dialogs for that come as fast as without the guard.
 - **What you set in your own Claude** is taken over before Claude opens: `CLAUDE.md`, skills, commands, agents, plugins, settings, MCP servers and the extensions of the Claude app. What you change in here later stays, and your own files are never touched. Keys that an extension keeps for you are locked to your own Windows account, so such an extension asks for its key once more.
 - **Git, SSH and GitHub** use your own sign-ins and keys, all through your VPN. Settings that lead to your VPN app's port, as one makes them for Git or npm, do no harm.
 - **Opening a folder, or "show in folder"**, happens in your own Explorer. Pictures, texts, PDF and Office files, sound and films open in your own programs, which go online by themselves as always. Web pages, scripts and everything that could contain a program open behind the wall or not at all.

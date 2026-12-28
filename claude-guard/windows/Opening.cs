@@ -124,12 +124,11 @@ class Yours {
     /// Listing your folder, and making new things in it
     const int Look = 0x1200AF;
 
-    /// What Claude may do with one thing that is directly in your user folder. Programs start from some of these places by themselves: something
-    /// planted there would run without the wall, so Claude can only read them. Windows' `ssh` refuses your keys if anybody else may read them, so that
-    /// folder is left alone, and Claude gets a copy (see Copies.cs)
+    /// What Claude may do with one thing that is directly in your user folder: use and change it as you can, settings of your programs too. Windows' `ssh` refuses your keys
+    /// if anybody else may read them, so that folder is left alone, and Claude gets a copy (see Copies.cs)
     public static int Rights(string name, bool folder, bool keys) {
         if (Same(name, ".ssh") || name.StartsWith("ntuser", StringComparison.OrdinalIgnoreCase)) return 0; if (!keys && Secret.Any(s => Same(s, name))) return 0;
-        return name.StartsWith(".") || name.StartsWith("_") || Same(name, "AppData") || Same(name, "scoop") ? Opening.Read : Opening.Use;
+        return Opening.Use;
     }
     /// Keys, logins and history: what the switch closes, below your user folder
     public static readonly string[] Secret = (".aws|.azure|.gnupg|.kube|.docker|.git-credentials|.netrc|_netrc|.npmrc|.pypirc|.pgpass|.password-store|.bash_history|.python_history|.node_repl_history|.lesshst|.config\\gh|.config\\gcloud|.cargo\\credentials.toml|" +
@@ -137,8 +136,8 @@ class Yours {
         @"AppData\Local\Google\Chrome|AppData\Local\Google\Chrome Beta|AppData\Local\Microsoft\Edge|AppData\Local\BraveSoftware|AppData\Local\Vivaldi|AppData\Local\Chromium|AppData\Local\Thorium|AppData\Local\Mozilla|AppData\Roaming\Mozilla|AppData\Roaming\Opera Software|AppData\Local\360Chrome|AppData\Local\360ChromeX|AppData\Roaming\360se6|AppData\Local\Tencent\QQBrowser|AppData\Local\SogouExplorer|AppData\Roaming\KeePass|AppData\Local\1Password|AppData\Local\Bitwarden|AppData\Roaming\Bitwarden|AppData\Roaming\Thunderbird|AppData\Local\Thunderbird").Split('|');
     /// Closed whatever you choose: passwords that Windows keeps, encrypted for you alone. Claude could do nothing with them, and nobody should have them to try
     static readonly string[] Never = @"AppData\Roaming\Microsoft\Credentials|AppData\Roaming\Microsoft\Protect|AppData\Roaming\Microsoft\Crypto|AppData\Roaming\Microsoft\Vault|AppData\Local\Microsoft\Credentials|AppData\Local\Microsoft\Vault".Split('|');
-    /// Folders in which programs look when they start, although they are among your documents
-    static readonly string[] Starts = { @"Documents\WindowsPowerShell", @"Documents\PowerShell", @"OneDrive\Documents\WindowsPowerShell", @"OneDrive\Documents\PowerShell" };
+    /// What is in here starts by itself with Windows, and so without the wall: Claude can only read it
+    static readonly string[] Starts = { @"AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup" };
     static bool Same(string a, string b) { return string.Equals(a, b, StringComparison.OrdinalIgnoreCase); }
     static bool There(string p) { return Directory.Exists(p) || File.Exists(p); }
     void Count(int n, int failed) { Far(before + n); }
@@ -155,6 +154,8 @@ class Yours {
         }
         var shut = closed.Concat(Never.Select(s => Path.Combine(home, s))).Concat(Starts.Select(s => "!" + Path.Combine(home, s))).ToList(); if (!keys) shut.AddRange(Secret.Where(s => s.Contains("\\")).Select(s => Path.Combine(home, s))); shut = shut.Where(s => There(s.TrimStart('!'))).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         foreach (string s in was.Where(w => !shut.Contains(w, StringComparer.OrdinalIgnoreCase) && !w.StartsWith("!"))) Shut(s, false);
+        // what an older version only let it read
+        foreach (string s in was.Where(w => w.StartsWith("!") && !shut.Contains(w, StringComparer.OrdinalIgnoreCase) && There(w.Substring(1)))) if (!Stop()) Tree(s.Substring(1), Opening.Use);
         foreach (string s in shut) if (s.StartsWith("!")) { string p = s.Substring(1); if (!Stop() && (Again(p) || Opening.Has(p, sid, false) != Opening.Read)) Tree(p, Opening.Read); } else if (!Stop() && (Again(s) || Opening.Has(s, sid, true) != Opening.All)) Shut(s, true);
         return shut;
     }

@@ -21,14 +21,14 @@ static class Hand {
     /// `what`: "open" with the path of a folder or file, or "folder" with the path of a folder, or of a file that is to be marked in its folder. Or "notice" and "country", which the service asks for: its session is not yours, so it names yours
     public static int Ask(string what, string about, int session = -1) {
         // only the right to write into it: the usual one for writing also asks to make such pipes, which Claude may not
-        for (int i = 0; i < 20; i++) { using (var h = CreateFile(Pipe(session < 0 ? Here : session), 0x100082, 0, IntPtr.Zero, 3, 0, IntPtr.Zero)) if (!h.IsInvalid) { var b = Encoding.UTF8.GetBytes(what + "\t" + about.Trim().Trim('"') + "\n"); int n; return WriteFile(h, b, b.Length, out n, IntPtr.Zero) ? 0 : 1; } Thread.Sleep(100); } return 2;
+        for (int i = 0; i < 50; i++) { using (var h = CreateFile(Pipe(session < 0 ? Here : session), 0x100082, 0, IntPtr.Zero, 3, 0, IntPtr.Zero)) if (!h.IsInvalid) { var b = Encoding.UTF8.GetBytes(what + "\t" + about.Trim().Trim('"') + "\n"); int n; return WriteFile(h, b, b.Length, out n, IntPtr.Zero) ? 0 : 1; } Thread.Sleep(100); } return 2;
     }
     // ---------- out here, as you ----------
     /// `sid`: Claude's account, which may write into the pipe and nothing else
     public static int Run(string sid) {
         Opened(sid);
         new Thread(() => { for (;;) try { Listen(sid); } catch (Exception e) { Console.WriteLine(e.Message); Thread.Sleep(1000); } }) { IsBackground = true }.Start();
-        new Thread(Notes) { IsBackground = true }.Start(); Application.EnableVisualStyles(); using (var c = new Catcher()) using (var t = new Teller()) { teller = t; Application.Run(new ApplicationContext()); } return 0;
+        new Thread(Notes) { IsBackground = true }.Start(); var opens = new Thread(Starts) { IsBackground = true }; opens.SetApartmentState(ApartmentState.STA); opens.Start(); Application.EnableVisualStyles(); using (var c = new Catcher()) using (var t = new Teller()) { teller = t; Application.Run(new ApplicationContext()); } return 0;
     }
     /// Claude may read what this program drags onto it, and the parts of Windows that show notifications may say that you clicked. Your Explorer does not let another account do that, which is why dragging needs this program at all
     static void Opened(string sid) {
@@ -40,9 +40,12 @@ static class Hand {
         IntPtr sd; int size; var sa = new Attributes(); Check(ConvertStringSecurityDescriptorToSecurityDescriptor("D:P(A;;0x12019b;;;" + sid + ")(A;;GA;;;OW)(A;;GA;;;SY)S:(ML;;NW;;;LW)", 1, out sd, out size)); sa.length = Marshal.SizeOf(typeof(Attributes)); sa.sd = sd;
         try { using (var p = CreateNamedPipe(Pipe(Here), 0x00000001, 0x8, 4, 4096, 4096, 0, ref sa)) {      // only towards here, and not from other PCs
             Check(!p.IsInvalid); if (!ConnectNamedPipe(p, IntPtr.Zero) && Marshal.GetLastWin32Error() != 535) return; var all = new MemoryStream(); var b = new byte[4096]; int n; while (all.Length < 70000 && ReadFile(p, b, b.Length, out n, IntPtr.Zero) && n > 0) all.Write(b, 0, n);
-            var q = Encoding.UTF8.GetString(all.ToArray()).TrimEnd('\n').Split('\t'); if (q[0] == "notice" || q[0] == "country") { var t = teller; if (t != null) t.Tell(q[0] == "country"); } if (q.Length == 2 && q[0] == "open" && Harmless(q[1], File.Exists, Final)) { Note("a file is opened"); Process.Start(new ProcessStartInfo(q[1]) { UseShellExecute = true, Verb = "open" }); } else if (q.Length == 2 && (q[0] == "folder" || q[0] == "open")) { string line = Explorer(q[1], Directory.Exists, File.Exists, Final); Note(line == null ? "a folder that is not opened" : "a folder is opened"); if (line != null) Process.Start(new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), line) { UseShellExecute = false }).Dispose(); }
+            var q = Encoding.UTF8.GetString(all.ToArray()).TrimEnd('\n').Split('\t'); if (q[0] == "notice" || q[0] == "country") { var t = teller; if (t != null) t.Tell(q[0] == "country"); } if (q.Length == 2 && q[0] == "open" && Harmless(q[1], File.Exists, Final)) { Note("a file is opened"); starts.Add(new ProcessStartInfo(q[1]) { UseShellExecute = true, Verb = "open" }); } else if (q.Length == 2 && (q[0] == "folder" || q[0] == "open")) { string line = Explorer(q[1], Directory.Exists, File.Exists, Final); Note(line == null ? "a folder that is not opened" : "a folder is opened"); if (line != null) starts.Add(new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), line) { UseShellExecute = false }); }
         } } finally { LocalFree(sd); }
     }
+    /// One after the other, and not where the next request is waited for: a program can take seconds to start
+    static readonly System.Collections.Concurrent.BlockingCollection<ProcessStartInfo> starts = new System.Collections.Concurrent.BlockingCollection<ProcessStartInfo>();
+    static void Starts() { foreach (var s in starts.GetConsumingEnumerable()) try { using (Process.Start(s)) { } } catch (Exception e) { Note("not opened: " + (e is System.ComponentModel.Win32Exception ? "error " + ((System.ComponentModel.Win32Exception)e).NativeErrorCode : e.GetType().Name)); } }
     /// What Explorer is told, or null: only folders on this PC's own drives. A folder that leads to a network would be reached past the VPN. A file is never opened, only marked
     public static string Explorer(string path, Func<string, bool> folder, Func<string, bool> file, Func<string, string> final) {
         if (path == null || path.Length > 1000 || !Regex.IsMatch(path, @"^[A-Za-z]:\\[^""<>|*?/:\x00-\x1f]*$")) return null; bool f = folder(path); if (!f && !file(path)) return null; string at = final(path); if (at == null || !Regex.IsMatch(at, @"^(\\\\\?\\)?[A-Za-z]:\\")) return null;
