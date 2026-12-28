@@ -27,7 +27,7 @@ static class Links {
     static void One(IntPtr w) {
         string link = null; for (int i = 0; i < 10 && link == null; i++) { Thread.Sleep(100); link = LinkIn.One(AutomationElement.FromHandle(w).FindAll(TreeScope.Descendants, Condition.TrueCondition).Cast<AutomationElement>().Select(e => e.Current.Name)); }
         string browser = Browser(); if (link == null || browser == null) return;
-        Process.Start(new ProcessStartInfo(browser, (Path.GetFileName(browser).ToLowerInvariant() == "firefox.exe" ? "" : "--no-first-run ") + "\"" + link + "\"") { UseShellExecute = false }).Dispose(); PostMessage(w, 0x10, IntPtr.Zero, IntPtr.Zero); Console.WriteLine("a link opened");
+        Process.Start(new ProcessStartInfo(browser, (Path.GetFileName(browser).ToLowerInvariant() == "firefox.exe" ? "" : "--no-first-run " + Wall.Flags + " ") + "\"" + link + "\"") { UseShellExecute = false }).Dispose(); PostMessage(w, 0x10, IntPtr.Zero, IntPtr.Zero); Console.WriteLine("a link opened");
     }
     delegate bool Each(IntPtr w, IntPtr x);
     [DllImport("user32.dll")] static extern bool EnumWindows(Each f, IntPtr x);

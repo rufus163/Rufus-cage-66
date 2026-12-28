@@ -58,7 +58,7 @@ A native app cannot be kept from everything. Claude can still see
 - **Cowork**, which needs a virtual machine and a service of its own.
 - The name `localhost` in programs that Claude starts. `127.0.0.1` works.
 - Network folders, and folders on drives without permissions (FAT, exFAT).
-- Your browser: links and the sign-in open in an Edge of Claude's own account, behind the same wall.
+- Your browser: links and the sign-in open in an Edge of Claude's own account, behind the same wall. There, one part of Edge's own protection is switched off (the extra container around each page), because pages stay blank with it in any second account. The rest of Edge's protection stays on, and your own Edge is not changed.
 - The keyboard shortcut that opens Claude from anywhere. Windows does not give one to a program of another account.
 - Programs that insist on the "real" path of a file get no answer from Windows. Claude does not remember the place of its window because of that.
 
