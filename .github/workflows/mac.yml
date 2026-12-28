@@ -104,7 +104,9 @@ jobs:
           export PATH="$HOME/.local/bin:$PATH"; bash /tmp/confirm; time claude --version; bash onlyvpn.sh terminal; cp ~/.zshrc /tmp/zshrc; cat ~/.zshrc
           for i in 1 2; do s=$(date +%s); zsh -ic 'claude --version' 2>/tmp/err | tee /tmp/v; echo "after $(($(date +%s) - s)) seconds"; done; cat /tmp/err; [ "$(wc -l < /tmp/v)" -eq 1 ] || { echo "FAIL  more than its own words"; exit 1; }
           zsh -ic 'claude --version; echo "in a Terminal: $(ps -o command= -p $$ | cut -c1-30)"' > /dev/null; script -q /dev/null zsh -ic 'claude --version' | tr -d '\r'
-          bash onlyvpn.sh terminal off; grep -c onlyvpn ~/.zshrc && exit 1 || echo "removed again"
+          echo "--- a new shell of a program behind the wall finds the helpers for links and SSH first"; bash onlyvpn.sh run /bin/zsh -lic 'echo "helpers: $(command -v open) $(command -v ssh)"' 2>/dev/null | grep '^helpers' | tee /tmp/h; grep -c '^# onlyvpn' ~/.ssh/config
+          grep -q 'onlyvpn/open .*onlyvpn/ssh' /tmp/h || { echo "FAIL  the helpers do not come first"; exit 1; }
+          bash onlyvpn.sh terminal off; grep -c onlyvpn ~/.zshrc && exit 1; grep -c onlyvpn ~/.ssh/config && exit 1 || echo "removed again"
       - name: The same without the wall, for comparison
         if: success() || failure()
         run: export PATH="$HOME/.local/bin:$PATH" HTTPS_PROXY= ; LAUNCH=claude bash claude-guard/test/features.sh
