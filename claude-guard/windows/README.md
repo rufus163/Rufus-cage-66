@@ -133,7 +133,7 @@ Setting up, checking and starting may take a while. Once Claude is open, it shou
 - **Light and dark** follow Windows at once.
 - **Voice, screenshots, keyboard shortcut, keeping the PC awake, local servers** work without a switch.
 
-Once, you sign in to Claude in here, as Claude has a Windows account of its own. Windows asks for administrator rights when you set up, update or remove Claude Guard, and not when you open it. While Claude is open, Claude Guard only shows its window if there is something to do: an address of your VPN that you have not confirmed, or another Claude without protection. And it reminds you if your VPN is suddenly in another country.
+Once, you sign in to Claude in here, as Claude has a Windows account of its own. Windows asks for administrator rights when you set up, update or remove Claude Guard, and not when you open it. While Claude is open, Claude Guard only shows its window if there is something to do: an address of your VPN that you have not confirmed, or another Claude without protection. If your VPN is suddenly in another country, a notification reminds you.
 
 Slower than without the guard: each new connection waits for a look at your VPN's address, about a fiftieth of a second.
 

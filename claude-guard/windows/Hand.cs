@@ -16,7 +16,7 @@ using Microsoft.Win32.SafeHandles;
 static class Hand {
     static string Pipe(int session) { return @"\\.\pipe\Claude Guard hand " + session; } static int Here { get { using (var p = Process.GetCurrentProcess()) return p.SessionId; } }
     // ---------- behind the wall ----------
-    /// `what`: "open" with the path of a folder or file, or "folder" with the path of a folder, or of a file that is to be marked in its folder. Or "notice", which the service asks for: its session is not yours, so it names yours
+    /// `what`: "open" with the path of a folder or file, or "folder" with the path of a folder, or of a file that is to be marked in its folder. Or "notice" and "country", which the service asks for: its session is not yours, so it names yours
     public static int Ask(string what, string about, int session = -1) {
         // only the right to write into it: the usual one for writing also asks to make such pipes, which Claude may not
         for (int i = 0; i < 20; i++) { using (var h = CreateFile(Pipe(session < 0 ? Here : session), 0x100082, 0, IntPtr.Zero, 3, 0, IntPtr.Zero)) if (!h.IsInvalid) { var b = Encoding.UTF8.GetBytes(what + "\t" + about.Trim().Trim('"') + "\n"); int n; return WriteFile(h, b, b.Length, out n, IntPtr.Zero) ? 0 : 1; } Thread.Sleep(100); } return 2;
@@ -31,7 +31,7 @@ static class Hand {
         IntPtr sd; int size; var sa = new Attributes(); Check(ConvertStringSecurityDescriptorToSecurityDescriptor("D:P(A;;0x12019b;;;" + sid + ")(A;;GA;;;OW)(A;;GA;;;SY)S:(ML;;NW;;;LW)", 1, out sd, out size)); sa.length = Marshal.SizeOf(typeof(Attributes)); sa.sd = sd;
         try { using (var p = CreateNamedPipe(Pipe(Here), 0x00000001, 0x8, 4, 4096, 4096, 0, ref sa)) {      // only towards here, and not from other PCs
             Check(!p.IsInvalid); if (!ConnectNamedPipe(p, IntPtr.Zero) && Marshal.GetLastWin32Error() != 535) return; var all = new MemoryStream(); var b = new byte[4096]; int n; while (all.Length < 70000 && ReadFile(p, b, b.Length, out n, IntPtr.Zero) && n > 0) all.Write(b, 0, n);
-            var q = Encoding.UTF8.GetString(all.ToArray()).TrimEnd('\n').Split('\t'); if (q[0] == "notice") { var t = teller; if (t != null) t.Tell(); } if (q.Length == 2 && q[0] == "open" && Harmless(q[1], File.Exists, Final)) { Note("a file is opened"); Process.Start(new ProcessStartInfo(q[1]) { UseShellExecute = true, Verb = "open" }); } else if (q.Length == 2 && (q[0] == "folder" || q[0] == "open")) { string line = Explorer(q[1], Directory.Exists, File.Exists, Final); Note(line == null ? "a folder that is not opened" : "a folder is opened"); if (line != null) Process.Start(new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), line) { UseShellExecute = false }).Dispose(); }
+            var q = Encoding.UTF8.GetString(all.ToArray()).TrimEnd('\n').Split('\t'); if (q[0] == "notice" || q[0] == "country") { var t = teller; if (t != null) t.Tell(q[0] == "country"); } if (q.Length == 2 && q[0] == "open" && Harmless(q[1], File.Exists, Final)) { Note("a file is opened"); Process.Start(new ProcessStartInfo(q[1]) { UseShellExecute = true, Verb = "open" }); } else if (q.Length == 2 && (q[0] == "folder" || q[0] == "open")) { string line = Explorer(q[1], Directory.Exists, File.Exists, Final); Note(line == null ? "a folder that is not opened" : "a folder is opened"); if (line != null) Process.Start(new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), line) { UseShellExecute = false }).Dispose(); }
         } } finally { LocalFree(sd); }
     }
     /// What Explorer is told, or null: only folders on this PC's own drives. A folder that leads to a network would be reached past the VPN. A file is never opened, only marked
@@ -55,10 +55,12 @@ static class Hand {
     static volatile Teller teller;
     /// Shows a notification for Claude (see Bell.cs). A click on it brings Claude to the front. With "Do not disturb" Windows only keeps it in its list, so it stays until you are back in Claude
     sealed class Teller : Control {
-        readonly NotifyIcon icon = new NotifyIcon { Text = "Claude Guard" }; readonly System.Windows.Forms.Timer back = new System.Windows.Forms.Timer { Interval = 2000 }; long last = -60000; static long Now { get { return Stopwatch.GetTimestamp() * 1000 / Stopwatch.Frequency; } }
-        public Teller() { CreateHandle(); try { icon.Icon = Icon.ExtractAssociatedIcon(Program.Exe); } catch (Exception) { icon.Icon = SystemIcons.Information; } icon.BalloonTipClicked += (s, e) => { Gone(); Front(); }; icon.MouseClick += (s, e) => { Gone(); Front(); }; back.Tick += (s, e) => { int id; GetWindowThreadProcessId(GetForegroundWindow(), out id); if (App(id) && Ours(id) == true) Gone(); }; }
+        readonly NotifyIcon icon = new NotifyIcon { Text = "Claude Guard" }; readonly System.Windows.Forms.Timer back = new System.Windows.Forms.Timer { Interval = 2000 }; long last = -60000; bool guard; static long Now { get { return Stopwatch.GetTimestamp() * 1000 / Stopwatch.Frequency; } }
+        public Teller() { CreateHandle(); try { icon.Icon = Icon.ExtractAssociatedIcon(Program.Exe); } catch (Exception) { icon.Icon = SystemIcons.Information; } icon.BalloonTipClicked += (s, e) => Clicked(); icon.MouseClick += (s, e) => Clicked(); back.Tick += (s, e) => { int id; GetWindowThreadProcessId(GetForegroundWindow(), out id); if (App(id) && Ours(id) == true) Gone(); }; }
+        void Clicked() { Gone(); if (guard) Process.Start(new ProcessStartInfo(Program.Exe) { UseShellExecute = false }).Dispose(); else Front(); }
         void Gone() { icon.Visible = false; back.Stop(); }
-        public void Tell() { BeginInvoke(new Action(() => { if (Now - last < 3000) return; last = Now; icon.Visible = true; back.Start(); icon.ShowBalloonTip(10000, "Claude", "Claude is done, or has a question for you.", ToolTipIcon.None); Note("a notification"); })); }
+        /// `country`: only a reminder, and a click on it opens Claude Guard
+        public void Tell(bool country) { BeginInvoke(new Action(() => { if (!country && Now - last < 3000) return; last = Now; guard = country; icon.Visible = true; if (!country) back.Start(); icon.ShowBalloonTip(10000, country ? "Claude Guard" : "Claude", country ? "Your VPN is now in another country. Claude goes on, as you confirmed this address." : "Claude is done, or has a question for you.", ToolTipIcon.None); Note(country ? "a reminder" : "a notification"); })); }
         protected override void Dispose(bool on) { icon.Dispose(); back.Dispose(); base.Dispose(on); }
         /// Claude's window, or null while it has none
         static IntPtr Window() {

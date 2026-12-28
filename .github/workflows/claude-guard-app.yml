@@ -7,9 +7,25 @@ on:
 concurrency: { group: 'claude-guard-app-${{ github.sha }}' }
 permissions: { contents: read }
 jobs:
-  use:
+  # which parts are tried, on which Windows: all, or with "[only drive]" in the message of a commit just that one, so that the others do not wait for a PC. Several such words may stand there
+  parts:
     if: "!contains(github.event.head_commit.message, '[why]') && !contains(github.event.head_commit.message, '[proof]') && !contains(github.event.head_commit.message, '[reach]') && !contains(github.event.head_commit.message, '[guard]') && !contains(github.event.head_commit.message, '[sends]') && !contains(github.event.head_commit.message, '[zone]')"
-    strategy: { fail-fast: false, matrix: { on: [ windows-2025 ], part: [ window, refuse, use, terminal, hands, drive, upgrade, signin, watch, home, features ], include: [ { on: windows-11-arm, part: features }, { on: windows-11-arm, part: home }, { on: windows-11-arm, part: watch }, { on: windows-11-arm, part: refuse }, { on: windows-11-arm, part: drive }, { on: windows-11-arm, part: use }, { on: windows-11-arm, part: terminal }, { on: windows-11-arm, part: hands }, { on: windows-11-arm, part: signin } ] } }
+    runs-on: ubuntu-latest
+    outputs: { list: '${{ steps.parts.outputs.list }}' }
+    steps:
+      - id: parts
+        env: { MESSAGE: '${{ github.event.head_commit.message }}' }
+        run: |
+          python3 - >> "$GITHUB_OUTPUT" <<'END'
+          import json, os, re
+          only = set(re.findall(r'\[only (\w+)\]', os.environ.get('MESSAGE', '')))
+          both = ['features', 'home', 'watch', 'refuse', 'drive', 'use', 'terminal', 'hands', 'signin']
+          every = [('windows-2025', p) for p in ['window', 'upgrade'] + both] + [('windows-11-arm', p) for p in both]
+          print('list=' + json.dumps([{'on': o, 'part': p} for o, p in every if not only or p in only]))
+          END
+  use:
+    needs: parts
+    strategy: { fail-fast: false, matrix: { include: '${{ fromJSON(needs.parts.outputs.list) }}' } }
     runs-on: ${{ matrix.on }}
     timeout-minutes: 25
     defaults: { run: { shell: powershell } }
@@ -24,8 +40,6 @@ jobs:
           cmd /c "claude-guard\windows\build.cmd C:\out"; if ($LASTEXITCODE) { exit 1 }
           & 'C:\out\Claude Guard.exe' --test | Out-Host; exit $LASTEXITCODE
       - name: 'Try it, ${{ matrix.part }}'
-        # "[only drive]" in the message of a commit: just that part
-        if: "!contains(github.event.head_commit.message, '[only ') || contains(github.event.head_commit.message, format('[only {0}]', matrix.part))"
         run: |
           if (Get-Command Set-DisplayResolution -ErrorAction SilentlyContinue) { Set-DisplayResolution -Width 1920 -Height 1080 -Force }
           .\claude-guard\windows\test.ps1 -Exe 'C:\out\Claude Guard.exe' -Out "$env:RUNNER_TEMP\out" -Part ${{ matrix.part }}
