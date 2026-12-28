@@ -67,6 +67,9 @@ jobs:
           echo "--- a program without the wall"; /tmp/probe try || true
           echo "--- the same program behind the wall"; bash onlyvpn.sh run /tmp/probe try
           sleep 2; echo "--- what macOS wrote down about it"; log show --last 20s --style compact --predicate 'eventMessage CONTAINS "deny" AND process == "kernel"' 2>/dev/null | grep -oE 'probe\([0-9]+\) deny.*' | sed -E 's/\([0-9]+\)//' | sort -u | cut -c1-140 | head -30
+      - name: What macOS itself keeps from apps
+        if: success() || failure()
+        run: bash claude-guard/test/private.sh
       - name: The Claude app behind the wall
         if: success() || failure()
         run: bash claude-guard/test/app.sh

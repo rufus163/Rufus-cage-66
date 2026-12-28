@@ -17,7 +17,8 @@
 #
 # What is hidden from Claude: your real addresses, router, Wi-Fi names, the hardware addresses of your network cards and
 # your location, and every connection but the one to your VPN app's port. All else on this Mac works as usual: your files,
-# Git, SSH, logins, servers on this Mac, extensions. Nothing is made up; Claude is told "not permitted".
+# Git, SSH, logins, servers on this Mac, extensions. What macOS itself keeps from apps, such as Messages, Mail and Photos, stays
+# closed, whatever Terminal may open. Nothing is made up; Claude is told "not permitted".
 #
 # How: the app runs in macOS's own sandbox, which refuses every connection except to this Mac itself, where your VPN app
 # has its port. If the VPN app is closed there is nobody at that port, so there is no network. If websites suddenly see
@@ -223,6 +224,29 @@ EOF
   printf '%s\n' "$TELLING" | while IFS= read -r p; do [ -z "$p" ] || printf '(deny file-read-data (literal "%s"))\n' "$(printf '%s' "$p" | sed 's/[\\"]/\\&/g')"; done
   echo '(deny file-read* file-write* (subpath (string-append (param "HOME") "/.config/onlyvpn")))      ; what you answered here
 '
+  # macOS keeps these from the Claude app when you open it yourself. Started from Terminal it would get them, if Terminal has
+  # Full Disk Access. Photos, Maps, Weather, Find My and your own contact card also show where you live
+  if [ $FREE = 1 ]; then
+    cat <<'EOF'
+
+; --- what macOS itself keeps from apps
+(deny file-read* file-write*
+  (subpath "/Library/Application Support/com.apple.TCC")
+  (regex #"\.photoslibrary(/|$)") (regex #"^/Users/[^/]+/Library/Caches/(CloudKit|FamilyCircle|GeoServices|com\.apple\.(findmy|Safari|homed|HomeKit|routined|Maps|geod)[^/]*)(/|$)")
+EOF
+    for p in Library/{Accounts,Assistant,Biome,Calendars,Containers,Cookies,DuetExpertCenter,"Group Containers",HomeKit,IdentityServices,IntelligencePlatform,Mail,Messages,Metadata/CoreSpotlight,PersonalizationPortrait,Photos,Reminders,Safari,Sharing,StatusKit,Suggestions,Weather} \
+      "Library/Application Support/"{AddressBook,CallHistoryDB,CallHistoryTransactions,com.apple.TCC,FaceTime,Knowledge,MobileSync}; do
+      echo "  (subpath (string-append (param \"HOME\") \"/$p\"))"
+    done
+    cat <<'EOF'
+)
+; Docker keeps its login and its own connections there, and Claude its own things
+(allow file-read* file-write* (regex #"^/Users/[^/]+/Library/(Group )?Containers/[^/]*(docker|anthropic|claude)[^/]*(/|$)"))
+(deny mach-lookup
+  (global-name-prefix "com.apple.contactsd") (global-name-prefix "com.apple.AddressBook.") (global-name-prefix "com.apple.CalendarAgent")
+  (global-name-prefix "com.apple.calaccessd") (global-name-prefix "com.apple.remindd") (global-name-prefix "com.apple.photos.") (global-name-prefix "com.apple.photolibraryd"))
+EOF
+  fi
   if [ $FREE = 0 ]; then
     cat <<'EOF'
 
