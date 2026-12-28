@@ -54,10 +54,12 @@ class Doors {
     // ---------- programs of Windows that start for whoever asks (COM): WMI, downloads, devices at home, and hundreds more ----------
     /// The setting as it was before, to put back just that
     public byte[] Was;
+    /// What is refused: 1 and 2 to start such a program, 8 to reach one that runs already, 4 and 16 the same from other PCs
+    public int Mask = 0x1F;
     void Helpers(bool on) {
         using (var k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Ole", true)) foreach (string v in new[] { "MachineLaunchRestriction" }) {
             var was = k.GetValue(v) as byte[]; if (was == null) { Say("no " + v); continue; } if (on && (Was == null || !Win.Same(was, Was, sid))) { Was = Win.Refuse(was, sid, 0) ?? was; }
-            var b = Win.Refuse(was, sid, on ? 0x1F : 0); if (!on && b != null && Was != null && Win.Same(b, Was, sid)) b = Was; if (b != null) k.SetValue(v, b, RegistryValueKind.Binary); Say((on ? "closed " : "opened ") + v + (b == null ? ", was so already" : ""));
+            var b = Win.Refuse(was, sid, on ? Mask : 0); if (!on && b != null && Was != null && Win.Same(b, Was, sid)) b = Was; if (b != null) k.SetValue(v, b, RegistryValueKind.Binary); Say((on ? "closed " : "opened ") + v + (b == null ? ", was so already" : ""));
         }
     }
 
