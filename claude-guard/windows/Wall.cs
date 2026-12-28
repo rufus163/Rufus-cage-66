@@ -62,9 +62,6 @@ class Wall : IDisposable {
     static void Gently(string home) { string f = Path.Combine(home, ".curlrc"); if (!File.Exists(f)) File.WriteAllText(f, "ssl-revoke-best-effort\n"); }
     /// The link by which the browser hands a sign-in back to Claude leads to the Claude in here
     public void Links(string exe) { using (var k = Registry.Users.CreateSubKey(Sid.Value + @"_Classes\claude")) { k.SetValue("", "URL:Claude"); k.SetValue("URL Protocol", ""); using (var c = k.CreateSubKey(@"shell\open\command")) c.SetValue("", "\"" + exe + "\" " + Flags + " \"%1\""); }
-        // links to websites: Windows is "undecided" about the browser of a new account, and may not ask in there. So for this account that word means a browser
-        string browser = new[] { "msedge.exe", "chrome.exe", "brave.exe", "firefox.exe" }.Select(b => Pc.Words(@"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\" + b, "")).FirstOrDefault(b => b != null && File.Exists(b.Trim('"'))); if (browser == null) return;
-        foreach (string c in new[] { "Undecided", "http", "https" }) using (var k = Registry.Users.CreateSubKey(Sid.Value + @"_Classes\" + c + @"\shell\open\command")) { k.SetValue("", "\"" + browser.Trim('"') + "\"" + (browser.IndexOf("firefox", StringComparison.OrdinalIgnoreCase) < 0 ? " --no-first-run" : "") + " \"%1\""); k.SetValue("DelegateExecute", ""); }
     }
     public const string Flags = "--proxy-server=http://127.0.0.1:7171 --force-webrtc-ip-handling-policy=disable_non_proxied_udp";
 
@@ -88,7 +85,7 @@ class Wall : IDisposable {
     /// A program of Windows removes it, so that nothing of Claude Guard has to wait. Should even that not work: it is empty, and gone when Windows restarts
     static void Gone(Action<string> say) {
         int old = Left(); Kept.Text("network", null); if (old == 0) return; string line = "-NoProfile -NonInteractive -Command \"Add-Type -Namespace W -Name N -MemberDefinition '[DllImport(\\\"iphlpapi.dll\\\")] public static extern int DeleteCompartment(int n);'; [void][W.N]::DeleteCompartment(" + old + ")\"";
-        try { using (var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"), line) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Environment.SystemDirectory })) say("network of its own: " + (p.WaitForExit(8000) ? "removed" : "Windows still removes it")); } catch (System.ComponentModel.Win32Exception e) { say("network of its own: " + e.Message); }
+        try { using (var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"), line) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Environment.SystemDirectory })) say("network of its own: " + (p.WaitForExit(3000) ? "removed" : "Windows still removes it")); } catch (System.ComponentModel.Win32Exception e) { say("network of its own: " + e.Message); }
     }
 
     public Action<string> Step = s => { };

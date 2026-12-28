@@ -10,7 +10,7 @@ if not exist "%~dp0..\..\claude-check\windows\Look.cs" echo Please unpack the wh
 set "CHECK=%~dp0..\..\claude-check\windows"
 if not exist "%TO%" mkdir "%TO%"
 "%NET%\csc.exe" /nologo /optimize+ /target:winexe /codepage:65001 /platform:x64 /out:"%TO%\Claude Guard.exe" /win32icon:"%~dp0icon.ico" /win32manifest:"%~dp0app.manifest" /resource:"%~dp0icon.ico",icon.ico /lib:"%NET%\WPF" ^
-  /r:PresentationFramework.dll /r:PresentationCore.dll /r:WindowsBase.dll /r:System.Xaml.dll /r:System.Management.dll /r:System.Web.Extensions.dll /r:Microsoft.CSharp.dll /r:System.ServiceProcess.dll /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:UIAutomationTypes.dll ^
+  /r:PresentationFramework.dll /r:PresentationCore.dll /r:WindowsBase.dll /r:System.Xaml.dll /r:System.Management.dll /r:System.Web.Extensions.dll /r:Microsoft.CSharp.dll /r:System.ServiceProcess.dll /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:UIAutomationTypes.dll /r:UIAutomationClient.dll ^
   "%~dp0*.cs" "%CHECK%\Answers.cs" "%CHECK%\Facts.cs" "%CHECK%\Judge.cs" "%CHECK%\Net.cs" "%CHECK%\Pc.cs" "%CHECK%\ClaudeHere.cs" "%CHECK%\Gather.cs" "%CHECK%\Look.cs" || goto failed
 echo Made "%TO%\Claude Guard.exe"
 if "%~1"=="" start "" "%TO%\Claude Guard.exe"
