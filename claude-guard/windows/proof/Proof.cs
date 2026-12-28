@@ -38,6 +38,7 @@ static class Proof {
         Win.Privilege("SeTcbPrivilege", "SeAssignPrimaryTokenPrivilege", "SeIncreaseQuotaPrivilege", "SeBackupPrivilege", "SeRestorePrivilege", "SeSecurityPrivilege", "SeTakeOwnershipPrivilege", "SeDebugPrivilege");
         if (a[0] == "clean") { Firewall.Open(false, Console.WriteLine); Account.Remove(Name); Console.WriteLine("clean"); return 0; }
         string option = a[0]; int set = int.Parse(a[1]); string line = a.Length > 2 ? a[2] : null; Console.WriteLine("== " + option);
+        if (option == "why") return Why();
         using (var place = Place(option)) {
             if (line != null) {      // a program with a window: starts it, and looks after a while
                 foreach (string k in new[] { "HTTP_PROXY", "HTTPS_PROXY" }) place.Variables[k] = "http://127.0.0.1:" + place.Port;
@@ -55,6 +56,22 @@ static class Proof {
             });
         }
         return 0;
+    }
+
+    /// Which of the measures stops programs from starting
+    static int Why() {
+        string password = Account.Make(Name, "Test of Claude Guard"); var sid = Account.Sid(Name); var t = Account.Enter(Name, password); IntPtr hive = Account.Load(t, Name); var v = Account.Variables(t); int session = Process.GetCurrentProcess().SessionId; Win.Session(t, session); Desktop.Names(session, sid, true); string home = v["USERPROFILE"];
+        foreach (string f in new[] { @"\Sessions", @"\Sessions\0", @"\Sessions\0\DosDevices", @"\Sessions\" + session, @"\Sessions\" + session + @"\Windows", @"\Sessions\" + session + @"\Windows\WindowStations", @"\Sessions\" + session + @"\BaseNamedObjects", @"\Windows", @"\Device", @"\GLOBAL??", @"\KnownDlls", @"\RPC Control", @"\BaseNamedObjects", @"\Sessions\BNOLINKS", @"\NLS", @"\Security", @"\" }) using (var h = Win.Object(f, true)) Console.WriteLine(f + " " + (h == null ? "not opened" : new RawSecurityDescriptor(Win.Security(h), 0).GetSddlForm(AccessControlSections.Access)));
+        foreach (string f in new[] { @"\Device\NamedPipe", @"\Device\Afd", @"\Device\ConDrv", @"\Device\KsecDD", @"\Device\CNG", @"\Device\Null", @"\Device\HarddiskVolume3", @"\Device\MountPointManager", @"\Device\DeviceApi" }) using (var h = Win.Object(f, false)) { var b = h == null ? null : Win.Security(h); Console.WriteLine(f + " " + (b == null ? "not opened" : new RawSecurityDescriptor(b, 0).GetSddlForm(AccessControlSections.Access))); }
+        foreach (string d in new[] { @"C:\", @"C:\Windows", @"C:\Windows\System32", @"C:\Users", home, @"C:\cg", @"C:\Windows\assembly", @"C:\Windows\Microsoft.NET" }) Console.WriteLine(d + " " + Directory.GetAccessControl(d).GetSecurityDescriptorSddlForm(AccessControlSections.Access));
+        Win.Mark(home, false, 8000); Win.Mark(@"USERS\" + sid.Value, true, 8000); Win.Mark(@"USERS\" + sid.Value + "_Classes", true, 8000); var doors = new Doors(sid, @"C:\cg");
+        foreach (bool shut in new[] { false, true }) { if (shut) { doors.Shut(true); Console.WriteLine("with closed doors:"); }
+            for (int how = 0; how < 16; how++) {
+                Desktop.Open(sid, (how & 8) != 0); SafeHandle use = Win.Fewer(t, (how & 1) != 0 ? Doors.Groups : new string[0]); if ((how & 2) != 0) use = Win.Kept(use); if ((how & 4) != 0) Win.Trust(use, 8000); string said = "";
+                foreach (string line in new[] { "cmd.exe /c exit 7", "\"" + Me + "\" where 127.0.0.1 \"" + home + "\\AppData\\Local\\Temp\\why\"" }) using (var job = Win.Job()) using (var p = Win.Start(use, line, @"C:\cg", v, new SafeHandle[] { job })) said += "  " + (p.Wait(20000) ? p.Code.ToString("x") : "did not end");
+                Console.WriteLine(((how & 1) != 0 ? "groups " : "") + ((how & 2) != 0 ? "folders " : "") + ((how & 4) != 0 ? "trust " : "") + ((how & 8) != 0 ? "desktop " : "") + ":" + said);
+            } }
+        doors.Shut(false); return 0;
     }
 
     sealed class Where : IDisposable { public SafeHandle Token; public SafeHandle[] Jobs; public Dictionary<string, string> Variables; public SecurityIdentifier Box; public int Port; public string Data = @"C:\cg\data"; public Action End = delegate { }; public void Dispose() { foreach (var j in Jobs) { Win.TerminateJobObject(j, 0); j.Dispose(); } Thread.Sleep(500); End(); if (Token != null) Token.Dispose(); } }
