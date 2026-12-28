@@ -116,14 +116,15 @@ enum Wall {
         guard !loaded else { return }
         on = Set(await Wall.ask("protected").said.split(separator: " ").map(String.init)).intersection(allProtections.map(\.id)); loaded = true
         if Wall.watch() != nil { claude = .running; step = .launch; follow() }      // Claude is still running from before
-        async let r = Wall.ask("ready"); await lookOutside(); ready = Set(await r.said.split(whereSeparator: \.isWhitespace).map(String.init))
+        async let looked: Void = lookOutside(); ready = Set(await Wall.ask("ready").said.split(whereSeparator: \.isWhitespace).map(String.init)); await looked
     }
     /// Asks anew whether a program outside the wall could show the real address. Until the answer is there, the last one counts
     func lookOutside() async {
         guard !looking else { return }; looking = true; defer { looking = false }
         let l = await Wall.ask("condition")
-        outside = !l.good ? [Reason(text: "it could not be found out whether a program outside the wall could show your real address", fix: "Look again in a moment", command: "")]
-            : l.said.split(separator: "\n").map { $0.components(separatedBy: "\t") }.filter { !$0[0].isEmpty }.map { Reason(text: $0[0], fix: $0[safe: 1] ?? "", command: $0[safe: 2] ?? "") }
+        guard l.good else { outside = [Reason(text: "it could not be found out whether a program outside the wall could show your real address", fix: "Look again in a moment", command: "")]; return }
+        let lines: [[String]] = l.said.components(separatedBy: "\n").map { $0.components(separatedBy: "\t") }
+        outside = lines.filter { !$0[0].isEmpty }.map { Reason(text: $0[0], fix: $0[safe: 1] ?? "", command: $0[safe: 2] ?? "") }
     }
     /// Switched on for now, as it cannot be off
     func locked(_ p: Protection) -> Bool { p.outside && outside?.isEmpty != true }
@@ -275,7 +276,7 @@ struct ChoosePage: View {
                 part("B. Only for your privacy", "What Claude could read or reach on this Mac.", allProtections.filter { $0.part == .privacy && !$0.outside })
                 Text("Four features that leave the wall").font(.headline).padding(.top, 10)
                 Text("Leave these on unless you need the feature. With one switched off, Claude can use programs that run outside the wall, where nothing is hidden. So they can only be off while nothing out there could show your real address.").font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
-                if g.loaded { Lock(g: g) }
+                if g.loaded { LockNote(g: g) }
                 rows(allProtections.filter(\.outside))
                 if g.loaded { SetUp(g: g).padding(.top, 8) }
             }.padding(20)
@@ -297,7 +298,7 @@ struct ChoosePage: View {
     }
 }
 /// Why the four switches for programs outside the wall cannot be switched off right now, and what would change that
-struct Lock: View {
+struct LockNote: View {
     @ObservedObject var g: Guard
     @State private var copied = ""
     var body: some View {
