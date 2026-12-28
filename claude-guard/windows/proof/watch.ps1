@@ -42,7 +42,9 @@ $t = Until 40 { param($s) $s.Loose -or $s.Warn -match 'without protection' }; Ex
 "   ports that opened since the start, some minutes ago: $(OpenPorts)"; foreach ($n in 'iphlpsvc', 'Winmgmt', 'LanmanWorkstation', 'WlanSvc', 'Spooler') { Restart-Service $n -Force -ErrorAction SilentlyContinue }; Start-Sleep -Milliseconds 400; $a = OpenPorts; Start-Sleep 4; foreach ($n in 'iphlpsvc', 'Spooler') { Restart-Service $n -Force -ErrorAction SilentlyContinue }; Start-Sleep 5; $b = OpenPorts; "   open to Claude 0.4 s after they started: $a"; Expect "and after 5 s: $b" ($b -eq 0)
 
 '---- something else on the PC takes the rules out of Windows'' filter'
-$n = Rules; C:\peek.exe $app open; $gone = Rules; $t = 0; while ((Rules) -lt $n -and $t++ -lt 25) { Start-Sleep 2 }; Expect "there were $n, then $gone. They are back: $(Rules)" ($gone -eq 0 -and (Rules) -eq $n)
+# counting takes a second or more, and the service can be faster than that: then its own note tells that they were gone
+function Noted { @(Get-Content "$env:ProgramData\Claude Guard\log.txt" -ErrorAction SilentlyContinue | Where-Object { $_ -match "rules in Windows' filter were gone" }).Count }
+$n = Rules; $had = Noted; C:\peek.exe $app open; $gone = Rules; $t = 0; while (((Rules) -lt $n -or (Noted) -le $had) -and $t++ -lt 25) { Start-Sleep 2 }; $new = (Noted) - $had; $is = Rules; Expect "there were $n, then $gone, and the service noted $new time(s) that they were gone. They are back: $is" ($new -ge 1 -and $is -eq $n)
 
 '---- Claude Guard''s service is ended by force'
 $from = Ms; $id = (Get-CimInstance Win32_Service -Filter "Name='ClaudeGuard'").ProcessId; Stop-Process -Id $id -Force; Start-Sleep 2; $from = Ms; Start-Sleep 6; $n = @(Since $from | Where-Object Host -eq 'www.example.org').Count
