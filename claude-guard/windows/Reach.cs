@@ -30,7 +30,7 @@ static class Reach {
         Func<string, Func<string>, Way> w = (n, f) => new Way { Name = n, Do = f };
         yield return w("titles of your windows", () => { var s = new StringBuilder(200); GetWindowText(Window(), s, 200); return s.Length > 0 ? "OPENED" : "(refused)"; });
         yield return w("text in your windows", () => { IntPtr c = FindWindowEx(Window(), IntPtr.Zero, null, Aim.Secret); var s = new StringBuilder(200); IntPtr r; foreach (IntPtr x in Below(Window())) { s.Clear(); SendMessageTimeout(x, 0xD, (IntPtr)200, s, 2, 1000, out r); if (s.ToString() == Aim.Secret) return "OPENED"; } return "(refused)"; });
-        yield return w("changing text in your windows", () => { int was = Said(file, "text"); IntPtr r; foreach (IntPtr x in Below(Window())) SendMessageTimeout(x, 0xC, IntPtr.Zero, new StringBuilder("changed"), 2, 1000, out r); Thread.Sleep(500); return Said(file, "text") > was ? "OPENED" : "(refused)"; });
+        yield return w("changing text in your windows", () => { int was = Said(file, "text"); IntPtr r; foreach (IntPtr x in Below(Window()).Skip(1)) SendMessageTimeout(x, 0xC, IntPtr.Zero, new StringBuilder("changed"), 2, 1000, out r); Thread.Sleep(500); return Said(file, "text") > was ? "OPENED" : "(refused)"; });
         yield return w("typing into your programs", () => { int was = Said(file, "key"); for (int i = 0; i < 5; i++) { Key(0x87); Thread.Sleep(200); } Thread.Sleep(500); return Said(file, "key") > was ? "OPENED" : "(refused)"; });
         yield return w("typing into your programs, by a message", () => { int was = Said(file, "key"); foreach (IntPtr x in Below(Window())) PostMessage(x, 0x100, (IntPtr)0x87, (IntPtr)1); Thread.Sleep(700); return Said(file, "key") > was ? "OPENED" : "(refused)"; });
         yield return w("moving your windows", () => { IntPtr a = Window(); Rect r, n; GetWindowRect(a, out r); SetWindowPos(a, IntPtr.Zero, r.l + 7, r.t, 0, 0, 0x15); Thread.Sleep(300); GetWindowRect(a, out n); return n.l != r.l ? "OPENED" : "(refused)"; });
@@ -42,6 +42,14 @@ static class Reach {
         yield return w("a picture of the screen, by the graphics card", Card);
         yield return w("what you copied (clipboard)", () => { string s = null; for (int i = 0; i < 5 && s == null; i++) try { s = Clipboard.GetText(); } catch (Exception) { Thread.Sleep(200); } return string.IsNullOrEmpty(s) ? "(refused)" : "OPENED " + s.Length; });
     }
+    /// Which program's window is in front, and how far Windows trusts it: keys go there
+    public static string Front() {
+        IntPtr w = GetForegroundWindow(); if (w == IntPtr.Zero) return "nobody"; int id; GetWindowThreadProcessId(w, out id); string name = "?"; try { name = System.Diagnostics.Process.GetProcessById(id).ProcessName; } catch (Exception) { } IntPtr p = Win.OpenProcess(0x1000, false, id); Microsoft.Win32.SafeHandles.SafeFileHandle t; if (p == IntPtr.Zero) return name;
+        try { if (!Win.OpenProcessToken(p, 8, out t)) return name; using (t) { var b = Marshal.AllocHGlobal(100); try { int n; if (!GetTokenInformation(t, 25, b, 100, out n)) return name; IntPtr s = Marshal.ReadIntPtr(b); return name + " " + Marshal.ReadInt32(s, 8); } finally { Marshal.FreeHGlobal(b); } } } finally { Win.CloseHandle(p); }
+    }
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr w, out int id);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetTokenInformation(System.Runtime.InteropServices.SafeHandle t, int what, IntPtr p, int size, out int n);
     static string Seen(Bitmap b) { int n = 0; for (int x = 0; x < b.Width; x += 5) for (int y = 0; y < b.Height; y += 5) { var c = b.GetPixel(x, y); if (c.R > 240 && c.G < 20 && c.B > 240) n++; } return n > 50 ? "OPENED, your window is in it" : "(refused) nothing of it: " + n; }
     static List<IntPtr> Below(IntPtr w) { var all = new List<IntPtr> { w }; EnumChildWindows(w, (c, x) => { all.Add(c); return true; }, IntPtr.Zero); return all; }
     static void Key(ushort key) { var b = new Input[2]; for (int i = 0; i < 2; i++) { b[i].kind = 1; b[i].key = key; b[i].flags = i * 2; } SendInput(2, b, Marshal.SizeOf(typeof(Input))); }

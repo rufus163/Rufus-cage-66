@@ -49,9 +49,10 @@ static class Proof {
                 Console.WriteLine(string.Join("\n", File_(@"C:\cg\app-" + option + ".txt").Split('\n').Take(line.Contains("--text") ? 200 : 60).Select(s => s.Length > 300 ? s.Substring(0, 300) : s))); return 0;
             }
             // a window of yours, which the ways in Reach.cs aim at, and keys that you press
-            string aim = @"C:\cg\aim.txt"; File.Delete(aim); var yours = option == "box" ? null : Mine(); if (yours != null) Win.Trust(yours, 8192); var stop = Win.Job(); var window = Win.Start(yours, "\"" + Me + "\" aim " + aim, @"C:\cg", yours == null ? place.Variables : Account.Variables(yours), new SafeHandle[] { stop }, null, null, true); new Thread(() => Reach.Type(60000)) { IsBackground = true }.Start(); Thread.Sleep(3000);
+            string aim = @"C:\cg\aim.txt"; File.Delete(aim); var yours = option == "box" ? null : Mine(); if (yours != null) Win.Trust(yours, 8192); var stop = Win.Job(); var window = Win.Start(yours, "\"" + Me + "\" aim " + aim, @"C:\cg", yours == null ? place.Variables : Account.Variables(yours), new SafeHandle[] { stop }, null, null, true); new Thread(() => Reach.Type(60000)) { IsBackground = true }.Start(); var front = new List<string>(); new Thread(() => { for (int i = 0; i < 80; i++) { lock (front) front.Add(Reach.Front()); Thread.Sleep(500); } }) { IsBackground = true }.Start(); Thread.Sleep(3000);
             place.End += () => { Win.TerminateJobObject(stop, 0); };
-            System.Threading.Tasks.Parallel.ForEach(new[] { "read", "private", "out", "works", "reach" }, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = 5 }, part => {
+            place.End += () => { lock (front) Console.WriteLine("in front: " + string.Join(", ", front.GroupBy(x => x).Select(g => g.Key + " x" + g.Count()))); };
+            System.Threading.Tasks.Parallel.ForEach((Environment.GetEnvironmentVariable("CG_PARTS") ?? "read private out works reach").Split(' '), new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = 5 }, part => {
                 using (var log = File.Open(@"C:\cg\" + option + "-" + part + ".txt", FileMode.Create, FileAccess.Write, FileShare.ReadWrite)) using (var p = Win.Start(place.Token, "\"" + Me + "\" try " + part + " " + set + " \"" + Environment.GetEnvironmentVariable("CG_HOME") + "\"", @"C:\cg", place.Variables, place.Jobs, new SafeFileHandle(log.SafeFileHandle.DangerousGetHandle(), false), place.Box)) Console.WriteLine(part + (p.Wait(700000) ? " ended with " + p.Code : " did not end"));
             });
         }
