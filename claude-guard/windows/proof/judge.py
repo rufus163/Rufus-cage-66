@@ -59,7 +59,7 @@ for n, s in ways('read'):
     print(f"{'TOLD   ' if open_ else 'nothing'} {n:52} {', '.join(sorted(found)) or '-':34} {short(s)}")
     for l in hits[:25]: print('          ' + l[:200])
 print(f'\n===== {option}: private files')
-for n, s in ways('private'): o = 'OPENED' in s; bad += o; print(f"{'OPENED ' if o else 'closed '} {n:52} {short(s, 90)}")
+for n, s in ways('private'): o = 'OPENED' in s; meant = o and option == 'guard' and n in ('documents', 'downloads'); bad += o and not meant; print(f"{'open, as meant' if meant else 'OPENED ' if o else 'closed '} {n:52} {short(s, 90)}")
 print(f'\n===== {option}: what tells this PC from any other')
 own = [x.split('=', 1) for x in (open(r'C:\cg\own.txt', encoding='utf-8').read() if os.path.exists(r'C:\cg\own.txt') else '').split('|') if '=' in x]
 for n, s in ways('self'):

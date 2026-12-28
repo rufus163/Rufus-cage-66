@@ -84,8 +84,10 @@ class Yours {
     }
     /// Keys, logins and history: what the switch closes, below your user folder
     public static readonly string[] Secret = (".aws|.azure|.gnupg|.kube|.docker|.git-credentials|.netrc|_netrc|.npmrc|.pypirc|.pgpass|.password-store|.bash_history|.python_history|.node_repl_history|.lesshst|.config\\gh|.config\\gcloud|.cargo\\credentials.toml|" +
-        @"AppData\Roaming\GitHub CLI|AppData\Roaming\gcloud|AppData\Roaming\gnupg|AppData\Roaming\Microsoft\Windows\PowerShell\PSReadLine|AppData\Roaming\Microsoft\Credentials|AppData\Roaming\Microsoft\Protect|AppData\Roaming\Microsoft\Crypto|AppData\Roaming\Microsoft\Vault|AppData\Local\Microsoft\Credentials|AppData\Local\Microsoft\Vault|AppData\Local\Microsoft\Windows\History|AppData\Local\Microsoft\Windows\WebCache|AppData\Local\Microsoft\Windows\INetCookies|" +
+        @"AppData\Roaming\GitHub CLI|AppData\Roaming\gcloud|AppData\Roaming\gnupg|AppData\Roaming\Microsoft\Windows\PowerShell\PSReadLine|AppData\Local\Microsoft\Windows\History|AppData\Local\Microsoft\Windows\WebCache|AppData\Local\Microsoft\Windows\INetCookies|" +
         @"AppData\Local\Google\Chrome|AppData\Local\Google\Chrome Beta|AppData\Local\Microsoft\Edge|AppData\Local\BraveSoftware|AppData\Local\Vivaldi|AppData\Local\Chromium|AppData\Local\Thorium|AppData\Local\Mozilla|AppData\Roaming\Mozilla|AppData\Roaming\Opera Software|AppData\Local\360Chrome|AppData\Local\360ChromeX|AppData\Roaming\360se6|AppData\Local\Tencent\QQBrowser|AppData\Local\SogouExplorer|AppData\Roaming\KeePass|AppData\Local\1Password|AppData\Local\Bitwarden|AppData\Roaming\Bitwarden|AppData\Roaming\Thunderbird|AppData\Local\Thunderbird").Split('|');
+    /// Closed whatever you choose: passwords that Windows keeps, encrypted for you alone. Claude could do nothing with them, and nobody should have them to try
+    static readonly string[] Never = @"AppData\Roaming\Microsoft\Credentials|AppData\Roaming\Microsoft\Protect|AppData\Roaming\Microsoft\Crypto|AppData\Roaming\Microsoft\Vault|AppData\Local\Microsoft\Credentials|AppData\Local\Microsoft\Vault".Split('|');
     /// Folders in which programs look when they start, although they are among your documents
     static readonly string[] Starts = { @"Documents\WindowsPowerShell", @"Documents\PowerShell", @"OneDrive\Documents\WindowsPowerShell", @"OneDrive\Documents\PowerShell" };
     static bool Same(string a, string b) { return string.Equals(a, b, StringComparison.OrdinalIgnoreCase); }
@@ -102,7 +104,7 @@ class Yours {
             string name = Path.GetFileName(p); FileAttributes a; try { a = File.GetAttributes(p); } catch (IOException) { continue; } catch (UnauthorizedAccessException) { continue; } if ((a & FileAttributes.ReparsePoint) != 0 && !name.StartsWith("OneDrive")) continue;
             int want = Rights(name, (a & FileAttributes.Directory) != 0, keys); if (!Stop() && (Again(p) || Opening.Has(p, sid, false) != want)) Tree(p, want);
         }
-        var shut = closed.Concat(Starts.Select(s => "!" + Path.Combine(home, s))).ToList(); if (!keys) shut.AddRange(Secret.Where(s => s.Contains("\\")).Select(s => Path.Combine(home, s))); shut = shut.Where(s => There(s.TrimStart('!'))).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var shut = closed.Concat(Never.Select(s => Path.Combine(home, s))).Concat(Starts.Select(s => "!" + Path.Combine(home, s))).ToList(); if (!keys) shut.AddRange(Secret.Where(s => s.Contains("\\")).Select(s => Path.Combine(home, s))); shut = shut.Where(s => There(s.TrimStart('!'))).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         foreach (string s in was.Where(w => !shut.Contains(w, StringComparer.OrdinalIgnoreCase) && !w.StartsWith("!"))) Shut(s, false);
         foreach (string s in shut) if (s.StartsWith("!")) { string p = s.Substring(1); if (!Stop() && (Again(p) || Opening.Has(p, sid, false) != Opening.Read)) Tree(p, Opening.Read); } else if (!Stop() && (Again(s) || Opening.Has(s, sid, true) != Opening.All)) Shut(s, true);
         return shut;
