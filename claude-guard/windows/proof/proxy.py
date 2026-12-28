@@ -21,7 +21,7 @@ def serve(c):
             lines = [l for l in head.split(b"\r\n")[1:] if not l.lower().startswith((b"proxy-", b"connection:"))]
             first = b"\r\n".join([verb + b" /" + path.encode() + b" HTTP/1.1", *lines, b"Connection: close", b"", b""]) + rest
         # a stand-in for Anthropic's server, on this PC (model.py)
-        print(host, port, file=log, flush=True); s = socket.create_connection(("127.0.0.1", 8899) if host == "stand-in.example" else (host, int(port)), 15)
+        print(host, port, file=log, flush=True); s = socket.create_connection(("127.0.0.1", 8899) if (host, int(port)) == ("example.org", 80) else (host, int(port)), 15)
         if verb == b"CONNECT": c.sendall(b"HTTP/1.1 200 OK\r\n\r\n")
         if first: s.sendall(first)
         threading.Thread(target=pipe, args=(c, s), daemon=True).start(); pipe(s, c)

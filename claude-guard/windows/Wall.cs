@@ -78,6 +78,9 @@ class Wall : IDisposable {
         if (Options.Localhost) { Variables.Remove("NODE_OPTIONS"); Variables.Remove("PYTHONPATH"); } else { Variables["NODE_OPTIONS"] = "--require \"" + Path.Combine(more, "localhost.js").Replace('\\', '/') + "\""; Variables["PYTHONPATH"] = more; }
         using (var k = Registry.Users.CreateSubKey(Sid.Value + @"\Software\Microsoft\Windows\CurrentVersion\Internet Settings")) { k.SetValue("ProxyEnable", 1); k.SetValue("ProxyServer", "127.0.0.1:" + Door); k.SetValue("ProxyOverride", "localhost;127.0.0.1;[::1]"); k.DeleteValue("AutoConfigURL", false); k.SetValue("AutoDetect", 0); }
         using (var k = Registry.Users.CreateSubKey(Sid.Value + @"\Software\Policies\Microsoft\Edge")) { k.SetValue("HideFirstRunExperience", 1); k.SetValue("StartupBoostEnabled", 0); k.SetValue("BackgroundModeEnabled", 0); k.SetValue("WebRtcLocalhostIpHandling", "disable_non_proxied_udp"); }
+        // the terminal: a letter that has the signs Claude Code uses, drawn in a way that borrows missing ones from other letters
+        using (var k = Registry.Users.CreateSubKey(Sid.Value + @"\Console")) if (k.GetValue("UseDx") == null) {
+            k.SetValue("UseDx", 1); if (File.Exists(Environment.ExpandEnvironmentVariables(@"%SystemRoot%\Fonts\CascadiaMono.ttf"))) k.SetValue("FaceName", "Cascadia Mono"); k.SetValue("FontFamily", 0x36); k.SetValue("FontSize", 18 << 16); k.SetValue("WindowSize", 34 << 16 | 120); k.SetValue("ScreenBufferSize", 9000 << 16 | 120); }
         // the extra container that these browsers put around each page does not work for a second account: pages stay blank. The rest of their own sandbox stays on
         foreach (string b in new[] { @"Microsoft\Edge", @"Google\Chrome", @"BraveSoftware\Brave" }) using (var k = Registry.Users.CreateSubKey(Sid.Value + @"\Software\Policies\" + b)) k.SetValue("RendererAppContainerEnabled", 0);
     }
