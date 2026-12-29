@@ -24,7 +24,7 @@ function Now {
 }
 function Same($was, $what) { $d = @(Compare-Object $was @(Now)); Ok $what (-not $d) ($d | ForEach-Object { "$($_.SideIndicator) $($_.InputObject.Substring(0, [Math]::Min(600, $_.InputObject.Length)))" }) }
 # the script as a person starts it: a double click, and an answer
-function Remove_($answer) { $t = [Diagnostics.Stopwatch]::StartNew(); Set-Content C:\answer.txt $answer; Set-Content C:\double-click.cmd "@call `"$file`" $(if ($answer -in '-y', '/?') { $answer }) < C:\answer.txt 2>&1`r`n@exit /b %ERRORLEVEL%"; $o = & C:\double-click.cmd | ForEach-Object { "$_" }; $script:rc = $LASTEXITCODE; $script:took = [int]$t.Elapsed.TotalSeconds; $o }
+function Remove_($answer) { $t = [Diagnostics.Stopwatch]::StartNew(); Set-Content C:\answer.txt $answer; Set-Content C:\double-click.cmd "@call `"$file`" $(if ($answer -in '-y', 'help') { $answer }) < C:\answer.txt 2>&1`r`n@exit /b %ERRORLEVEL%"; $o = & C:\double-click.cmd | ForEach-Object { "$_" }; $script:rc = $LASTEXITCODE; $script:took = [int]$t.Elapsed.TotalSeconds; $o }
 function GuardOn($file) {
     $p = Start-Process $file -ArgumentList '--setup' -Wait -PassThru; "   set up: $($p.ExitCode), version $((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Claude Guard').DisplayVersion)"
     $null = [Normal]::Run("`"$app`" --do=check", 'C:\', 200); for ($i = 0; $i -lt 200; $i++) { Start-Sleep 1; $t = [Normal]::Run("`"$app`" --do=state", 'C:\', 60); try { $s = $t | ConvertFrom-Json } catch { continue }; if ($s.Checked -and -not $s.Busy) { break } }
@@ -78,7 +78,7 @@ if ($Part -eq 'real') {
 $with = @(Now); Ok "Windows is another one now ($(@(Compare-Object $before $with).Count) differences), or the test proves nothing" (@(Compare-Object $before $with).Count -gt 8)
 
 '---- an ordinary program looks, and the answer is no'; Set-Content C:\answer.txt 'n'; $t = [Normal]::Run("cmd.exe /d /c `"`"$file`" < C:\answer.txt`"", 'C:\', 300); $t -split '\r?\n' | ForEach-Object { "      $_" }; if ($Part -ne 'bare') { Ok 'it lists what it found' ($t -match 'Claude Cage: ' -and $t -match 'Claude Guard: its service' -and $t -match 'Recycle Bin' -and ($Part -eq 'real' -or $t -match 'older versions of files of yours \(1\)')) }; Ok 'and nothing was changed' ($t -match 'Nothing was changed'); Same $with 'Windows is as it was'; Stay
-'---- the answer is empty'; $null = Remove_ ''; Ok 'that is a no as well' ($rc -eq 1 -and (Test-Path $cage)); $o = Remove_ '/?'; Ok 'a word that it does not know changes nothing' ($rc -ne 0 -and "$o" -notmatch 'This window removes'); Same $with 'Windows is as it was'
+'---- the answer is empty'; $null = Remove_ ''; Ok 'that is a no as well' ($rc -eq 1 -and (Test-Path $cage)); $o = Remove_ 'help'; Ok 'a word that it does not know changes nothing' ($rc -ne 0 -and "$o" -notmatch 'This window removes'); Same $with 'Windows is as it was'
 
 if ($Part -eq 'bare') { '---- the answer is yes, but no program is there that knows how to remove Claude Guard'; $o = Remove_ 'y'; $o | ForEach-Object { "      $_" }; Ok 'it says what it needs' ($rc -eq 1 -and "$o" -match 'Save the newest "Claude Guard.exe"'); Same $with 'and leaves Windows as it was'; Copy-Item $Exe "$place\Claude Guard.exe" }
 '---- the answer is yes'; $o = Remove_ 'y'; $o | ForEach-Object { "      $_" }; "   it took $took s, and ended with $rc"
