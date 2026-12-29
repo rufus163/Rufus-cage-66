@@ -7,6 +7,7 @@ swiftc -swift-version 5 claude-guard/test/seen.swift -o $C/Contents/MacOS/Claude
 mkdir -p "$C/Contents/Frameworks/Electron Framework.framework"      # Claude Guard tells by this what kind of app it is
 sudo systemsetup -settimezone Europe/Berlin > /dev/null 2>&1; defaults write -g AppleLocale de_DE; defaults write -g AppleLanguages -array en-GB de-DE; killall cfprefsd 2>/dev/null; sleep 1      # an ordinary Mac somewhere else
 sudo python3 claude-guard/test/tunnel.py > /tmp/tun 2>&1 & sleep 2
+sudo route -n add -host 203.0.113.9 -interface "$(head -1 /tmp/tun)" > /dev/null; e="$(route -n get default | awk '/interface:/{print $2}')"; sudo networksetup -createpppoeservice "$e" "My VPN" me secret 2>&1 | head -2      # the stand-in for a VPN, and a saved one
 sudo mkdir -p /Library/Managed\ Preferences; go() { echo "/tmp/seen.$1" > /tmp/seen.to; bash /tmp/confirm; bash "${2:-$W}" claude > /tmp/log.$1 2>&1; [ -s /tmp/seen.$1 ] || { echo "nothing from $1:"; tail -20 /tmp/log.$1; }; }
 echo /tmp/seen.normal > /tmp/seen.to; env -u ONLYVPN_GUARD $C/Contents/MacOS/Claude; go guard; [ -s /tmp/seen.guard ] || exit 1
 bash "$W" protect vpn address freeze zone region location chrome apps docker serial; go serial
@@ -18,6 +19,7 @@ s=s.replace(a,'''  cat <<'EOF'
 (deny iokit-get-properties (iokit-property "Encrypted") (iokit-property "Device Characteristics") (iokit-property "Product Name") (iokit-property "Model Number") (iokit-property "Volume UUID") (iokit-property "UUID"))
 (deny mach-lookup (global-name-prefix "com.apple.diskmanagementd") (global-name-prefix "com.apple.ManagedClient") (global-name-prefix "com.apple.mdmclient") (global-name-prefix "com.apple.devicecheckd") (global-name-prefix "com.apple.ctkd") (global-name-prefix "com.apple.CryptoTokenKit"))
 (deny file-read* (subpath "/Library/Managed Preferences") (subpath "/private/var/db/ConfigurationProfiles"))
+(deny file-read* (literal "/private/etc/localtime"))
 (deny iokit-open (iokit-user-client-class "AppleSEPUserClient") (iokit-user-client-class "AppleKeyStoreUserClient"))
 EOF
 '''+a); open('/tmp/more.sh','w').write(s)

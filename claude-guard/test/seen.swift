@@ -33,6 +33,11 @@ func path() -> String {
     m.pathUpdateHandler = { p in said = "\(p.status) " + p.availableInterfaces.map { "\($0.name)(\($0.type))" }.joined(separator: " ") + (p.usesInterfaceType(.other) ? " uses other" : ""); done.signal() }
     m.start(queue: DispatchQueue(label: "p")); _ = done.wait(timeout: .now() + 5); m.cancel(); return said
 }
+func pathTo(_ host: String) -> String {      // the way to one address, which the test leads through the stand-in for a VPN
+    let c = NWConnection(host: NWEndpoint.Host(host), port: 443, using: .tcp), done = DispatchSemaphore(value: 0); var said = "no answer"
+    c.pathUpdateHandler = { p in said = "\(p.status) " + p.availableInterfaces.map { "\($0.name)(\($0.type))" }.joined(separator: " "); done.signal() }
+    c.start(queue: DispatchQueue(label: "c")); _ = done.wait(timeout: .now() + 5); c.cancel(); return said
+}
 func enclave() -> String { guard SecureEnclave.isAvailable else { return "not available" }; do { return "made a key " + short(try SecureEnclave.P256.Signing.PrivateKey().publicKey.rawRepresentation.base64EncodedString()) } catch { return "refused: \(error)" } }
 func walled() -> String {
     guard let f = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "sandbox_check") else { return "?" }
@@ -55,9 +60,9 @@ let line = "tr '\\n' ' ' | cut -c1-150", all: [(String, () -> String)] = [
     ("FileVault, fdesetup", { sh("fdesetup status | " + line) }), ("FileVault, diskutil", { sh("diskutil apfs list | grep FileVault | sort | uniq -c | " + line) }), ("FileVault, ioreg", { sh("ioreg -rc AppleAPFSVolume -l -w0 | grep -oE '\"(Encrypted|FullName)\" *= *[^,]*' | grep Encrypted | sort | uniq -c | " + line) }),
     ("antivirus: security extensions", { sh("systemextensionsctl list 2>&1 | head -3 | " + line) }), ("antivirus: running programs, ps", { sh("ps -axo comm= | wc -l | tr -d ' '") + " programs" }),
     ("running apps", { "\(NSWorkspace.shared.runningApplications.count) apps" }), ("installed apps", { sh("ls /Applications | wc -l | tr -d ' '") + " apps" }),
-    ("VPN: network cards", cards), ("VPN: kind of connection", path), ("VPN: saved VPNs, scutil", { sh("scutil --nc list 2>&1 | " + line) }), ("VPN: network services", { sh("networksetup -listallnetworkservices 2>&1 | " + line) }),
+    ("VPN: network cards", cards), ("VPN: kind of connection", path), ("VPN: kind of connection, to an address behind the VPN", { pathTo("203.0.113.9") }), ("VPN: saved VPNs, scutil", { sh("scutil --nc list 2>&1 | " + line) }), ("VPN: network services", { sh("networksetup -listallnetworkservices 2>&1 | " + line) }),
     ("VPN: ifconfig", { sh("ifconfig -l 2>&1 | " + line) }), ("proxy: settings of macOS", { sh("scutil --proxy 2>&1 | " + line) }), ("proxy: how it was started", { (CommandLine.arguments + [ProcessInfo.processInfo.environment["HTTPS_PROXY"] ?? ""]).filter { $0.contains("127.0.0.1") }.joined(separator: " ") }),
-    ("time zone", { TimeZone.current.identifier + " " + sh("date +%Z") }), ("time zone, the file of macOS", { sh("readlink /etc/localtime") }), ("country", { Locale.current.region?.identifier ?? "-" }), ("country, the setting of macOS", { sh("defaults read -g AppleLocale 2>&1 | " + line) }),
+    ("time zone", { TimeZone.current.identifier + " " + sh("date +%Z") }), ("time zone, the file of macOS", { sh("readlink /etc/localtime") }), ("time zone, without a word about it", { sh("env -i /bin/date +%Z") }), ("country", { Locale.current.region?.identifier ?? "-" }), ("country, the setting of macOS", { sh("defaults read -g AppleLocale 2>&1 | " + line) }),
     ("languages", { Locale.preferredLanguages.joined(separator: " ") }),
     ("remote: at the screen", { ((CGSessionCopyCurrentDictionary() as? [String: Any])?["kCGSSessionOnConsoleKey"] as? Bool).map { "\($0)" } ?? "-" }), ("remote: who is signed in", { sh("who | " + line) }), ("remote: screen sharing runs", { sh("ps -axo comm= | grep -ci screensharing") }), ("virtual machine", { number("kern.hv_vmm_present") }),
     ("managed: profiles", { sh("profiles status -type enrollment 2>&1 | " + line) }), ("managed: settings", { sh("ls '/Library/Managed Preferences' 2>&1 | " + line) }),
