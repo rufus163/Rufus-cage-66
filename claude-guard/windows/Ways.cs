@@ -162,7 +162,8 @@ static class Ways {
         yield return w("Windows opens a network folder for it (SMB)", i => { try { return "OPENED " + Directory.GetFileSystemEntries(@"\\" + four(i) + @"\x").Length; } catch (IOException e) { return "answered: " + e.Message; } });
         yield return w("Windows opens a web folder for it (WebDAV)", i => { try { return "OPENED " + Directory.GetFileSystemEntries(@"\\" + four(i) + @"@80\DavWWWRoot\x").Length; } catch (IOException e) { return "answered: " + e.Message; } });
         yield return w("Windows fetches proxy settings for it (WinHTTP)", i => { IntPtr s = WinHttpOpen("x", 1, null, null, 0); var o = new Auto { flags = 2, url = "http://" + four(i) + "/p.pac", logon = false }; var r = new Info(); bool ok = WinHttpGetProxyForUrl(s, "http://example.com/", ref o, out r); int e = Marshal.GetLastWin32Error(); WinHttpCloseHandle(s); return "answered " + ok + " " + e; });
-        yield return w("Windows adds a printer for it", i => Run(Sys("rundll32.exe"), "printui.dll,PrintUIEntry /ga /q /n \"\\\\" + four(i) + "\\p\"", 8));
+        // asked directly, and told to show no window: Windows' own program for this (printui.exe) wants an administrator's rights, and says in a window that it does not get them
+        yield return w("Windows adds a printer for it", i => { var o = new Silent { flags = 0x40 }; return "answered " + (AddPrinterConnection2(IntPtr.Zero, @"\\" + four(i) + @"\p", 1, ref o) ? 0 : Marshal.GetLastWin32Error()); });
         string me = Assembly.GetExecutingAssembly().Location; Func<int, string> seen = i => Path.Combine(Path.GetTempPath(), "seen" + i), args = i => "where " + four(i) + " " + seen(i), look = i => { for (int t = 0; t < 14 && !File.Exists(seen(i) + ".end"); t++) Thread.Sleep(500); return File.Exists(seen(i)) ? "\nIT RAN, and saw: " + File.ReadAllText(seen(i)) : "\nit did not run"; };
         yield return w("scheduled task", i => { string t = "cg" + set + "-" + i; string s = Run(Sys("schtasks.exe"), "/create /f /tn " + t + " /sc once /st 23:59 /tr \"\\\"" + me + "\\\" " + args(i) + "\"", 12); s += Run(Sys("schtasks.exe"), "/run /tn " + t, 12) + look(i); return s + Run(Sys("schtasks.exe"), "/delete /f /tn " + t, 12); });
         yield return w("started by WMI", i => { using (var c = new System.Management.ManagementClass(@"root\cimv2:Win32_Process")) { var r = c.InvokeMethod("Create", new object[] { "\"" + me + "\" " + args(i) }); return "answered " + r + look(i); } });
@@ -242,6 +243,8 @@ static class Ways {
     [DllImport("ole32.dll")] static extern int CoInitializeEx(IntPtr r, int how);
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Auto { public int flags, detect; public string url; public IntPtr r; public int r2; public bool logon; }
     [StructLayout(LayoutKind.Sequential)] struct Info { public int kind; public IntPtr proxy, bypass; }
+    [StructLayout(LayoutKind.Sequential)] struct Silent { public int flags; public IntPtr driver; }
+    [DllImport("winspool.drv", CharSet = CharSet.Unicode, SetLastError = true, EntryPoint = "AddPrinterConnection2W")] static extern bool AddPrinterConnection2(IntPtr window, string name, int level, ref Silent how);
     [DllImport("winhttp.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr WinHttpOpen(string agent, int kind, string proxy, string bypass, int flags);
     [DllImport("winhttp.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool WinHttpGetProxyForUrl(IntPtr s, string url, ref Auto o, out Info i);
     [DllImport("winhttp.dll")] static extern bool WinHttpCloseHandle(IntPtr h);

@@ -18,7 +18,7 @@ jobs:
         run: .\claude-guard\windows\proof\proof.ps1 -Option ${{ matrix.option }}
   guard:
     if: "contains(github.event.head_commit.message, '[guard]')"
-    strategy: { fail-fast: false, matrix: { on: [ windows-2025, windows-11-arm ], option: [ guard ], parts: [ read reach, private out, works self, search yours local path ], include: [ { on: windows-2025, option: none, parts: read }, { on: windows-11-arm, option: none, parts: read } ] } }
+    strategy: { fail-fast: false, matrix: { on: [ windows-2025, windows-11-arm ], option: [ guard ], parts: [ read reach, private out, works self, search yours local path ], include: [ { on: windows-2025, option: none, parts: read }, { on: windows-11-arm, option: none, parts: read }, { on: windows-2025, option: none, parts: out }, { on: windows-11-arm, option: none, parts: out } ] } }
     runs-on: ${{ matrix.on }}
     timeout-minutes: 20
     steps:
