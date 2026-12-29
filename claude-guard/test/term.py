@@ -9,7 +9,8 @@ def say(good, what):
     global bad; print(('ok    ' if good else 'FAIL  ') + what, flush=True); bad |= not good; return good
 def sh(c): return subprocess.run(['/bin/bash', '-c', c], capture_output=True, text=True).stdout.strip()
 def codes(): return [l.split() for l in sh(f'"{G}" --running').splitlines() if ' code ' in l]
-def engines(): return sh("pgrep -fl 'onlyvpn.sh code|use Socket qw.:all.; use IO::Select' | grep -v pgrep")
+def who(c): return [(x, sh(f'ps -o pid=,ppid=,lstart=,command= -p {x[0]} | cut -c1-200')) for x in c if x[1] != 'behind']
+def engines(): return sh("pgrep -fl 'onlyvpn.sh code|use Socket qw.:all.; use IO::Select' | grep onlyvpn | cut -c1-120")
 def told(): return sh(f'"{G}" --told')
 def frozen(): return bool(sh("ps -axo state=,comm= | grep -E '^T.*(claude|/versions/)'"))
 def until(f, s, step=0.05):
@@ -24,7 +25,7 @@ class Tun:
 try: d = json.load(open(H + '/.claude.json'))
 except OSError: d = {}
 d.update(hasCompletedOnboarding=True, theme='dark', customApiKeyResponses={'approved': ['made-up'], 'rejected': []}); d.setdefault('projects', {})['/private' + P] = d['projects'][P] = {'hasTrustDialogAccepted': True}; json.dump(d, open(H + '/.claude.json', 'w'))
-open('/tmp/term/steps', 'w').write('[]'); api = subprocess.Popen(['python3', here + '/api.py', '8124', '/tmp/term/steps', '/tmp/term/log', '/tmp/term/asked'])
+open('/tmp/term/steps', 'w').write('[]'); api = subprocess.Popen(['python3', here + '/api.py', '8124', '/tmp/term/steps', '/tmp/term/log', '/tmp/term/asked'], stderr=open('/tmp/term/api.err', 'w'))
 env = {k: v for k, v in os.environ.items() if k in ('HOME', 'USER', 'LOGNAME', 'TMPDIR', 'SSH_AUTH_SOCK', '__CF_USER_TEXT_ENCODING')}
 env.update(PATH='/usr/bin:/bin:/usr/sbin:/sbin', SHELL='/bin/zsh', TERM='xterm-256color', TERM_PROGRAM='Apple_Terminal', LANG='en_US.UTF-8', ANTHROPIC_API_KEY='made-up', ANTHROPIC_BASE_URL='http://127.0.0.1:8124', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC='1')
 def window():
@@ -37,7 +38,7 @@ ONCE = 'All steps done'
 
 tun = Tun(); w = window()
 print('--- opening it, talking to it'); good, took, t = open_claude(w); say(good, f'typed claude opens Claude Code, after {took} seconds') or print(t[-600:])
-c = codes(); say(bool(c) and all(x[1] == 'behind' for x in c), f'{len(c)} programs of it, all behind the wall') or print(c)
+c = codes(); say(bool(c) and all(x[1] == 'behind' for x in c), f'{len(c)} programs of it, all behind the wall') or print(who(c))
 k = w.mark(); w.type('hello there\r'); say(w.see(ONCE, 30, k), 'it answers')
 print('--- a second one in another window'); w2 = window(); good, took, t = open_claude(w2); say(good, f'opens too, after {took} seconds') or print(t[-600:]); time.sleep(12); say(not frozen(), 'and none of the two is frozen because of the other')
 print('--- the VPN goes away'); sh(f'"{G}" --told > /dev/null'); tun.off(); t = until(frozen, 10); say(t is not None, f'frozen after {t} seconds'); time.sleep(5); n = told(); print(n); say('Claude Code is paused | Your VPN is not connected.' in n, 'Claude Guard says that it is paused, and why')
@@ -50,12 +51,12 @@ w2.close(); t = until(lambda: not codes() and not engines(), 20, 0.5); say(t is 
 print('--- in a script or with a pipe'); t, c = run(w, 'echo "what is in the pipe" | claude -p "say it" 2>/dev/null > /tmp/term/out'); o = open('/tmp/term/out').read(); say(c == 0 and o.strip().rstrip('.') == ONCE, 'a pipe goes in, and only its own words come out') or print(c, repr(o), t[-400:])
 say('what is in the pipe' in open('/tmp/term/asked').read(), 'and it was given what came through the pipe')
 t, c = run(w, 'claude --no-such-option'); say(c not in (0, None) and 'no-such-option' in t, f'a wrong option gives its own error and code ({c})') or print(t[-400:])
-print('--- update'); t, c = run(w, f'{old} install 2.1.352', 180); print(t[-300:]); t, c = run(w, 'claude --version'); say('2.1.352' in t, 'the older one runs') or print(t[-300:])
-t, c = run(w, 'claude update', 300); print(t[-400:]); say(c == 0 and 'uccessfully updated' in t, 'claude update, typed in the Terminal, works')
+print('--- update'); sh('rm -f ~/.local/bin/claude'); t, c = run(w, f'{old} install 2.1.352', 180); print(t[-300:]); t, c = run(w, 'claude --version'); say('2.1.352' in t, 'the older one runs') or print(t[-300:])
+t, c = run(w, 'claude update', 300); print(t[-400:]); say(c == 0 and re.search('pdated from 2.1.352', t), 'claude update, typed in the Terminal, works')
 t, c = run(w, 'claude --version'); m = re.findall(r'(2\.\d+\.\d+) \(Claude', t); say(bool(m) and m[-1] != '2.1.352', f'and the new one runs: {m}') or print(t[-300:]); f = os.path.realpath(H + '/.local/bin/claude'); print(f)
 say(subprocess.run(['codesign', '--verify', '--strict', '-R=anchor apple generic and certificate leaf[subject.OU] = "Q6L2SF6YDW"', f]).returncode == 0, "it is genuine, from Anthropic")
-good, took, t = open_claude(w); c = codes(); say(good and bool(c) and all(x[1] == 'behind' for x in c), f'the new one is behind the wall too, open after {took} seconds') or print(c, t[-400:]); w.type('/exit\r'); w.see('ready> $', 15)
-print('--- the same with the part for local servers set up'); sh(f"sudo /bin/sh -c \"HOME=/var/root /bin/bash '{W}' guard-setup $(id -un)\""); say('servers' in sh(f'ONLYVPN_GUARD="{G}" bash "{W}" ready'), 'it is set up'); good, took, t = open_claude(w); c = codes(); say(good and bool(c) and all(x[1] == 'behind' for x in c), f'typed claude opens, behind the wall, after {took} seconds') or print(c, t[-400:])
+good, took, t = open_claude(w); c = codes(); say(good and bool(c) and all(x[1] == 'behind' for x in c), f'the new one is behind the wall too, open after {took} seconds') or print(who(c), t[-400:]); w.type('/exit\r'); w.see('ready> $', 15)
+print('--- the same with the part for local servers set up'); sh(f"sudo /bin/sh -c \"HOME=/var/root /bin/bash '{W}' guard-setup $(id -un)\""); say('servers' in sh(f'ONLYVPN_GUARD="{G}" bash "{W}" ready'), 'it is set up'); good, took, t = open_claude(w); c = codes(); say(good and bool(c) and all(x[1] == 'behind' for x in c), f'typed claude opens, behind the wall, after {took} seconds') or print(who(c), t[-400:]); say(not sh("ps -axo comm= | grep -x '.*sudo' | head -1") or not sh("ps -axo command= | grep '[s]udo -n -E'"), 'and sudo does not stay above it')
 k = w.mark(); w.type('hello\r'); say(w.see(ONCE, 30, k), 'it answers'); k = w.mark(); w.type('\x1a'); say(w.see('ready> $', 10, k), 'Ctrl-Z gives the Terminal back') or print(w.said(k)[-300:]); k = w.mark(); w.type('fg\r'); time.sleep(2); w.type('and now\r'); say(w.see(ONCE, 40, k), 'fg brings it back') or print(w.said(k)[-600:])
 tun.off(); t = until(frozen, 10); say(t is not None, f'the VPN goes away: frozen after {t} seconds'); time.sleep(3); tun = Tun(); t = until(lambda: not frozen(), 30); k = w.mark(); w.type('back again\r'); say(t is not None and w.see(ONCE, 40, k), f'and goes on {t} seconds after it is back')
 k = w.mark(); w.type('\x03'); time.sleep(.4); w.type('\x03'); say(w.see('ready> $', 20, k), 'Ctrl-C twice ends it'); t = until(lambda: not codes() and not engines(), 20, 0.5); say(t is not None, 'nothing is left') or print(codes(), engines())

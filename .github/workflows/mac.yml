@@ -137,6 +137,20 @@ jobs:
       - name: The watch itself, and what it costs
         if: success() || failure()
         run: bash claude-guard/test/watch.sh
+  guard-tell:
+    if: startsWith(inputs.only, 'guard-tell')
+    strategy: { fail-fast: false, matrix: { os: "${{ fromJSON(inputs.only == 'guard-tell-26' && '[\"macos-26\"]' || '[\"xcode-27\", \"macos-26\"]') }}" } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - run: (HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet --cask claude > /tmp/claude.log 2>&1; xattr -dr com.apple.quarantine /Applications/Claude.app; touch /tmp/claude.done) &
+      - name: Build
+        run: |
+          xcrun swiftc claude-guard/test/click.swift -o /tmp/click & bash claude-check/build.sh /tmp/out guard; wait; ditto "/tmp/out/Claude Guard.app" "/Applications/Claude Guard.app"; sw_vers -productVersion
+          bash claude-guard/test/leaky.sh; for i in $(seq 150); do [ -e /tmp/claude.done ] && break; sleep 1; done; ls -d /Applications/Claude.app
+      - name: The icon and the notifications
+        run: bash claude-guard/test/tell.sh
   guard-more:
     if: startsWith(inputs.only, 'guard-more')
     strategy: { fail-fast: false, matrix: { os: "${{ fromJSON(inputs.only == 'guard-more-26' && '[\"macos-26\"]' || '[\"xcode-27\", \"macos-26\"]') }}" } }
@@ -149,8 +163,6 @@ jobs:
         run: |
           xcrun swiftc claude-guard/test/click.swift -o /tmp/click & bash claude-check/build.sh /tmp/out guard; wait; ditto "/tmp/out/Claude Guard.app" "/Applications/Claude Guard.app"; sw_vers -productVersion
           bash claude-guard/test/leaky.sh; for i in $(seq 150); do [ -e /tmp/claude.done ] && break; sleep 1; done; ls -d /Applications/Claude.app
-      - name: The icon and the notifications
-        run: bash claude-guard/test/tell.sh
       - name: claude, typed in a Terminal
         if: success() || failure()
         run: |

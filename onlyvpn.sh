@@ -415,13 +415,14 @@ servers_ready() {
   fi
   OPENED="$OPENED servers"; [ $FREE = 0 ] || info "Servers that Claude starts on this Mac can be reached from your network. To keep it out, in Terminal: bash onlyvpn.sh servers"
 }
+# With these settings sudo becomes the program and does not stay above it. Otherwise fg could not bring back Claude Code after Ctrl-Z
 guard_setup() {  # with the rights of the administrator: guard_setup USER
   local g; [ "$(id -u)" = 0 ] && id "$1" >/dev/null 2>&1 && case "$1" in *[!A-Za-z0-9._-]*) false ;; esac || die "This part needs the password of an administrator."
   g="$(dscl . -read /Groups/$GROUP PrimaryGroupID 2>/dev/null | awk '{print $2}')"
   if [ -z "$g" ]; then g=700; while dscl . -list /Groups PrimaryGroupID | awk '{print $2}' | grep -qx "$g"; do g=$((g + 1)); done; dscl . -create /Groups/$GROUP && dscl . -create /Groups/$GROUP RealName "Claude behind onlyvpn" && dscl . -create /Groups/$GROUP PrimaryGroupID "$g" || return 1; fi
   printf '# onlyvpn: whatever comes from outside for the group of Claude is turned away, and nothing of it leaves but to this Mac itself\nblock return in quick on ! lo0 proto tcp from any to any group %s\nblock drop in quick on ! lo0 proto udp from any to any group %s\nblock return out quick on ! lo0 proto { tcp udp } from any to any group %s\n' "$g" "$g" "$g" > "$RULE" && chmod 644 "$RULE" || return 1
   printf '%s\n' "# onlyvpn: $1 may start programs in the group of Claude, inside macOS's sandbox only, and look whether the firewall's rule is there" \
-    'Defaults!/usr/bin/sandbox-exec closefrom_override, !use_pty' "$1 ALL=($1:$GROUP) NOPASSWD:SETENV: /usr/bin/sandbox-exec" "$1 ALL=(root) NOPASSWD: /sbin/pfctl -a com.apple/onlyvpn -sr, /sbin/pfctl -a com.apple/onlyvpn -f $RULE, /sbin/pfctl -sr, /sbin/pfctl -s info, /sbin/pfctl -E" > "$RIGHTS.new"
+    'Defaults!/usr/bin/sandbox-exec closefrom_override, !use_pty, !pam_session, !pam_setcred' "$1 ALL=($1:$GROUP) NOPASSWD:SETENV: /usr/bin/sandbox-exec" "$1 ALL=(root) NOPASSWD: /sbin/pfctl -a com.apple/onlyvpn -sr, /sbin/pfctl -a com.apple/onlyvpn -f $RULE, /sbin/pfctl -sr, /sbin/pfctl -s info, /sbin/pfctl -E" > "$RIGHTS.new"
   chmod 440 "$RIGHTS.new"; visudo -cqf "$RIGHTS.new" && mv "$RIGHTS.new" "$RIGHTS" || { rm -f "$RIGHTS.new"; return 1; }
 }
 guard_off() { sudo /bin/sh -c "rm -f $RIGHTS $RULE; pfctl -a com.apple/onlyvpn -F rules; dscl . -delete /Groups/$GROUP" >/dev/null 2>&1; echo "Removed. Your network can reach the servers that Claude starts, as those of any other app."; }
@@ -829,7 +830,7 @@ case "$WHAT" in
   protect) protect "$@"; exit ;;
   protected) echo $PROTECT; exit ;;
   condition) outside_reasons; exit 0 ;;
-  ready) guarded && echo servers; terminal_mend; terminal_set && grep -q '^# onlyvpn: ' "$HOME/.ssh/config" 2>/dev/null && echo terminal; exit ;;
+  ready) guarded && sudo -n -l 2>/dev/null | grep -q '!pam_session' && echo servers; terminal_mend; terminal_set && grep -q '^# onlyvpn: ' "$HOME/.ssh/config" 2>/dev/null && echo terminal; exit ;;
   terminal) terminal "${1:-}"; exit ;;
   switches) switches; exit ;;
   allow) allow "${1:-}"; exit ;;

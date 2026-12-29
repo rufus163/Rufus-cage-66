@@ -30,6 +30,15 @@ func isBehind(_ pid: Int32, start: Int32? = nil) -> Bool {
     let name = "local.claudeguard.wall", global: Int32 = 2      // how macOS numbers names of this kind
     return refuses(pid, "mach-lookup", global, name + (start.map { "-\($0)" } ?? "")) == true && refuses(pid, "mach-lookup", global, name + ".open") == false
 }
+/// Is it still the same program, and not one that has ended? Many live only for a moment
+func isThere(_ p: Program) -> Bool {
+    var i = proc_bsdinfo(); let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+    return proc_pidinfo(p.pid, PROC_PIDTBSDINFO, 0, &i, size) == size && i.pbi_status != 5 && i.pbi_start_tvsec * 1_000_000 + i.pbi_start_tvusec == p.began
+}
+/// How many of them the wall holds, and which it does not. macOS says of one that has just ended that nothing holds it: those do not count
+func held(_ some: [Program], _ holds: (Int32) -> Bool = { isBehind($0) }) -> (behind: Int, outside: [Program]) {
+    let not = some.filter { !holds($0.pid) }; return (some.count - not.count, not.filter(isThere))
+}
 /// What puts Claude or Claude Code behind the wall, and may still be busy with that
 func isEngine(_ p: Program) -> Bool { guard p.name == "bash" else { return false }; let w = words(of: p.pid); return w.count > 2 && w[1].hasSuffix("onlyvpn.sh") && ["claude", "code", "run"].contains(w[2]) }
 func isApp(_ p: Program) -> Bool { p.path.contains("/Claude.app/Contents/") || p.path.contains("/Library/Application Support/Claude/") || p.path.contains("/Library/Caches/com.anthropic.") }

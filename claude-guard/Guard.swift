@@ -217,7 +217,7 @@ enum Wall {
     func endAll() async { guard !ending else { return }; ending = true; left = await Task.detached { end(.all) }.value; await count(); ending = false }
     func count() async {
         sessions = await Task.detached {
-            let all = programs(), app = Set(claudes(.app, in: all).map(\.pid)), code = all.filter { !app.contains($0.pid) && isCode($0) }, behind = code.filter { isBehind($0.pid) }.count; return (behind, code.count - behind) }.value
+            let all = programs(), app = Set(claudes(.app, in: all).map(\.pid)), h = held(all.filter { !app.contains($0.pid) && isCode($0) }); return (h.behind, h.outside.count) }.value
     }
     func startCode() {
         let ask = NSOpenPanel(); ask.canChooseDirectories = true; ask.canChooseFiles = false; ask.canCreateDirectories = true; ask.prompt = "Open Claude Code Here"; ask.message = "Which folder should Claude Code work in?"
@@ -287,7 +287,7 @@ enum Wall {
                 } else if !mine, watch == nil { over(0) }      // started by an earlier run of this app, and over now
                 if turn % (NSApplication.shared.isActive || parts.all == 0 ? 6 : 30) == 0, claude != .starting {
                     parts = await Task.detached {
-                        let all = run("/usr/bin/pgrep", "-f", "^/Applications/Claude\\.app/Contents/").split(whereSeparator: \.isNewline).compactMap { Int32($0) }; return (all.filter(isWalled).count, all.count) }.value
+                        let h = held(programs().filter { $0.path.hasPrefix("/Applications/Claude.app/Contents/") }, isWalled); return (h.behind, h.behind + h.outside.count) }.value
                 }
                 turn += 1; try? await Task.sleep(nanoseconds: 500_000_000)
             }
@@ -433,7 +433,7 @@ struct SetUp: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Set up once").font(.headline)
-            if g.mute { row("notifications", "You have switched off the notifications of Claude Guard, so it cannot tell you why Claude is frozen.", "Open Settings") { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=local.claudeguard")!) } }
+            if g.mute { row("notifications", "The notifications of Claude Guard are off. Allow them, so that it can tell you when Claude is frozen, and why.", "Open Settings") { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=local.claudeguard")!) } }
             row("terminal", "For your Terminal: type claude as usual, and Claude Code starts behind the wall by itself. Links and SSH of commands then work in Claude too. This adds a few lines to the settings of your Terminal and of SSH.", "Turn On") { g.setUp("terminal") }
             if g.ready.contains("terminal") { HStack { Label("claude in a Terminal starts behind the wall.", systemImage: "checkmark.circle").font(.callout).foregroundColor(.secondary); Spacer(); Button("Turn Off") { g.setUp("terminal", "off") } } }
             if let said = g.setUpSaid { Label(said, systemImage: "exclamationmark.triangle").font(.callout).foregroundColor(.orange).fixedSize(horizontal: false, vertical: true) }
@@ -661,7 +661,7 @@ func become(_ command: [String]) -> Never {
         if words.count > 2, words[1] == "--end" { let left = end(Int32(words[2]).map(Which.start) ?? .all); left.forEach { print($0) }; exit(left.isEmpty ? 0 : 1) }
         if words.count > 2, words[1] == "--asks", let p = Int32(words[2]) { print(["local.claudeguard.wall", "local.claudeguard.wall.open"].map { "\(refuses(p, "mach-lookup", 2, $0).map(String.init) ?? "?")" }.joined(separator: " "), isWalled(p)); exit(0) }
         if option("--machines") != nil { machines().forEach { print($0.pid) }; exit(0) }
-        if option("--running") != nil { let all = programs(); for p in claudes(.all, in: all) { print("\(p.pid) \(isBehind(p.pid) ? "behind" : "outside") \(isApp(p) ? "app" : isCode(p) ? "code" : "other") \(p.path)") }; exit(0) }
+        if option("--running") != nil { let all = programs(); for p in claudes(.all, in: all) { let h = held([p]); guard h.behind + h.outside.count > 0 else { continue }; print("\(p.pid) \(h.behind > 0 ? "behind" : "outside") \(isApp(p) ? "app" : isCode(p) ? "code" : "other") \(p.path)") }; exit(0) }
         if option("--test") != nil { exit(test() ? 0 : 1) }
         if option("--data") != nil {      // behind the wall
             NSApplication.shared.setActivationPolicy(.prohibited)      // no second icon in the Dock
