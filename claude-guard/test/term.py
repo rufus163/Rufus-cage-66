@@ -32,9 +32,9 @@ def window():
     w = Window(['/bin/zsh', '-il'], env, P); w.see('zzz', 2); w.type("PROMPT='ready> '\r"); w.see('ready> $', 10); return w
 def run(w, c, s=90):
     k = w.mark(); w.type(c + '; echo "code=$?="\r'); w.see(r'code=\d+=', s, k); t = w.said(k); m = re.findall(r'code=(\d+)=', t); return t, int(m[-1]) if m else None
+ONCE = 'All steps done'; OPEN = r'/effort|for shortcuts|/help|Welcome'      # what stands around the field to type in
 def open_claude(w):
-    k, t = w.mark(), time.time(); w.type('claude\r'); good = w.see(r'for shortcuts|for agents|/help|Welcome', 90, k); return good, round(time.time() - t, 1), w.said(k)
-ONCE = 'All steps done'
+    k, t = w.mark(), time.time(); w.type('claude\r'); good = w.see(OPEN, 90, k); return good, round(time.time() - t, 1), w.said(k)
 
 tun = Tun(); w = window()
 print('--- opening it, talking to it'); good, took, t = open_claude(w); say(good, f'typed claude opens Claude Code, after {took} seconds') or print(t[-600:])
@@ -67,7 +67,7 @@ print('PICTURE button ' + sh('screencapture -x /tmp/b.png; sips -Z 1300 -s forma
 print('--- something else takes over the word claude'); open(H + '/.zshrc', 'a').write('\nalias claude="$HOME/.local/bin/claude"\n'); sh(f'ONLYVPN_GUARD="{G}" bash "{W}" ready'); w3 = window(); t, c = run(w3, 'whence -w claude'); say('claude: function' in t, 'Claude Guard puts its lines last again when it opens') or print(t[-300:]); say(sh("grep -c '^# onlyvpn: claude' ~/.zshrc") == '1', 'and there is only one of them'); w3.close()
 print('--- claude after another command, and in a script'); w4 = window(); sh('mkdir -p /tmp/term/s; printf "#!/bin/bash\\nclaude\\n" > /tmp/term/s/mine; chmod +x /tmp/term/s/mine')
 for how in ('caffeinate -i claude', 'env A=1 nice claude', '/tmp/term/s/mine'):
-    k = w4.mark(); w4.type(how + '\r'); good = w4.see(r'for shortcuts|for agents|/help|Welcome', 90, k); c = codes(); say(good and bool(c) and all(x[1] == 'behind' for x in c), f'{how}: behind the wall') or print(who(c), w4.said(k)[-300:]); w4.type('\x03'); time.sleep(.4); w4.type('\x03'); w4.see('ready> $', 20, k + 200)
+    k = w4.mark(); w4.type(how + '\r'); good = w4.see(OPEN, 90, k); c = codes(); say(good and bool(c) and all(x[1] == 'behind' for x in c), f'{how}: behind the wall') or print(who(c), w4.said(k)[-300:]); w4.type('\x03'); time.sleep(.4); w4.type('\x03'); w4.see('ready> $', 20, k + 200)
     until(lambda: not codes(), 20, 0.5)
 w4.close()
 t = sh(f'ONLYVPN_GUARD="{G}" PATH="{H}/.config/onlyvpn/bin:/usr/bin:/bin" bash "{W}" run /usr/bin/env 2>/dev/null | sed -n "s/^PATH=//p"'); say(t and all(d.startswith('/') and '"' not in d for d in t.split(':')) and '/onlyvpn/bin' not in t, 'where programs are looked for behind the wall is as it should be') or print(t)
