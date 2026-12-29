@@ -8,7 +8,7 @@ concurrency: { group: 'claude-guard-${{ github.sha }}' }
 permissions: { contents: read }
 jobs:
   proof:
-    if: "!contains(github.event.head_commit.message, '[app]') && !contains(github.event.head_commit.message, '[why]') && !contains(github.event.head_commit.message, '[feel]') && !contains(github.event.head_commit.message, '[use]') && !contains(github.event.head_commit.message, '[reach]') && !contains(github.event.head_commit.message, '[guard]') && !contains(github.event.head_commit.message, '[sends]') && !contains(github.event.head_commit.message, '[zone]')"
+    if: "!contains(github.event.head_commit.message, '[app]') && !contains(github.event.head_commit.message, '[why]') && !contains(github.event.head_commit.message, '[feel]') && !contains(github.event.head_commit.message, '[use]') && !contains(github.event.head_commit.message, '[reach]') && !contains(github.event.head_commit.message, '[guard]') && !contains(github.event.head_commit.message, '[sends]') && !contains(github.event.head_commit.message, '[zone]') && !contains(github.event.head_commit.message, '[place]')"
     strategy: { fail-fast: false, matrix: { on: [ windows-2025 ], option: [ none, box, account, firewall, empty, guard, guardmic ], include: [ { on: windows-11-arm, option: guardmic }, { on: windows-11-arm, option: none }, { on: windows-11-arm, option: guard }, { on: windows-11-arm, option: firewall } ] } }
     runs-on: ${{ matrix.on }}
     timeout-minutes: 22
@@ -26,7 +26,7 @@ jobs:
       - shell: powershell
         run: $env:CG_PARTS = '${{ matrix.parts }}'; .\claude-guard\windows\proof\proof.ps1 -Option ${{ matrix.option }}
   app:
-    if: "!contains(github.event.head_commit.message, '[why]') && !contains(github.event.head_commit.message, '[feel]') && !contains(github.event.head_commit.message, '[use]') && !contains(github.event.head_commit.message, '[reach]') && !contains(github.event.head_commit.message, '[guard]') && !contains(github.event.head_commit.message, '[sends]') && !contains(github.event.head_commit.message, '[zone]')"
+    if: "!contains(github.event.head_commit.message, '[why]') && !contains(github.event.head_commit.message, '[feel]') && !contains(github.event.head_commit.message, '[use]') && !contains(github.event.head_commit.message, '[reach]') && !contains(github.event.head_commit.message, '[guard]') && !contains(github.event.head_commit.message, '[sends]') && !contains(github.event.head_commit.message, '[zone]') && !contains(github.event.head_commit.message, '[place]')"
     strategy: { fail-fast: false, matrix: { on: [ windows-2025 ], option: [ none, box, account, guard, guardjob ], include: [ { on: windows-11-arm, option: guard } ] } }
     runs-on: ${{ matrix.on }}
     timeout-minutes: 12
@@ -70,3 +70,12 @@ jobs:
       - uses: actions/checkout@v5
       - shell: powershell
         run: .\claude-guard\windows\proof\proof.ps1 -Option ${{ contains(github.event.head_commit.message, '[feel]') && 'feel' || 'why' }}
+  place:
+    if: "contains(github.event.head_commit.message, '[place]')"
+    strategy: { fail-fast: false, matrix: { on: [ windows-2025, windows-11-arm ] } }
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - shell: powershell
+        run: .\claude-guard\windows\proof\proof.ps1 -Option place
