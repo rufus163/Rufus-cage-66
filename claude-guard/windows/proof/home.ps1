@@ -4,7 +4,7 @@ function Say4($j) { foreach ($x in 'main', 'page', 'worker', 'helper') { $o = $j
 # the hours between the time that the app writes into its own logs and that of Greenwich. It has moved them before, so they are looked for; lines that end in Z are in Greenwich's time by themselves
 function Logs($home_) { Get-ChildItem "$home_\AppData\Roaming\Claude*", "$home_\AppData\Local\Claude*", "$home_\AppData\Local\AnthropicClaude*" -Recurse -Filter *.log -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch '^\d{6}\.log$' -and $_.LastWriteTime -gt (Get-Date).AddMinutes(-3) } }
 function Hours($home_) { $l = Logs $home_ | ForEach-Object { Get-Content $_.FullName -Encoding UTF8 -Tail 60 } | Where-Object { $_ -match '^\W{0,2}(\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d)(?![.,\d]*Z)' } | ForEach-Object { [datetime]$Matches[1] } | Sort-Object | Select-Object -Last 1; if ($l) { [Math]::Round(($l - [DateTime]::UtcNow).TotalHours) } else { ' no log' } }
-$in = 'C:\Users\ClaudeGuard'
+$in = "$claude"
 '---- the check'; $s = Tell state; $s.Rows | Where-Object Group -eq 'Where Claude Sees You' | ForEach-Object { "      $($_.Level) $($_.Title): $($_.Value)" }; Expect 'both are green' (@($s.Rows | Where-Object { $_.Group -eq 'Where Claude Sees You' -and $_.Level -eq 2 }).Count -eq 2)
 '---- the engine of the Claude app without the wall'; [Normal]::Run("cmd /c set ZONE_OUT=$h\free.json&& C:\electron\electron.exe C:\zone", 'C:\', 60) | Out-Null; $j = Seen "$h\free.json"; Say4 $j; Expect 'it sees Singapore, or the test proves nothing' ($j.main.zone -eq 'Asia/Singapore' -and $j.page.zone -eq 'Asia/Singapore' -and $j.app.country -eq 'SG' -and $j.app.preferred -match 'en-SG')
 foreach ($n in 1, 2) {

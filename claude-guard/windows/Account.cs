@@ -12,6 +12,8 @@ using Microsoft.Win32.SafeHandles;
 
 static class Account {
     public static SecurityIdentifier Sid(string name) { try { return (SecurityIdentifier)new NTAccount(Environment.MachineName, name).Translate(typeof(SecurityIdentifier)); } catch (IdentityNotMappedException) { return null; } }
+    /// The folder that Windows made for an account, or null
+    public static string Home(SecurityIdentifier sid) { if (sid == null) return null; using (var k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\" + sid.Value)) return k == null ? null : k.GetValue("ProfileImagePath") as string; }
     public static string Password() { var r = new byte[24]; using (var g = RandomNumberGenerator.Create()) g.GetBytes(r); return "aA1!" + Convert.ToBase64String(r); }
     /// Makes it. If it is there it keeps its password, unless that is `anew`: what programs of the account keep encrypted, such as a sign-in, would be lost with it
     public static void Make(string name, string about, string password, bool anew) {
@@ -25,7 +27,7 @@ static class Account {
     }
     public static void Remove(string name) {
         var sid = Sid(name); using (var k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList", true)) if (k != null) k.DeleteValue(name, false); if (sid == null) return;
-        Loose(name, sid); Rights(sid, false); string at = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\" + sid.Value; Func<string> home = () => { using (var k = Registry.LocalMachine.OpenSubKey(at)) return k == null ? null : k.GetValue("ProfileImagePath") as string; };
+        Loose(name, sid); Rights(sid, false); Func<string> home = () => Home(sid); if (home() != null) Store.Unjoin(home());
         // its folder first: as long as that is there the account is needed to find it again
         for (int i = 0; home() != null; i++) { if (DeleteProfile(sid.Value, null, null)) break; int why = Marshal.GetLastWin32Error(); if (why == 2) break; if (i == 15) throw new System.ComponentModel.Win32Exception(why);
             // a service that was ended by force could not close the account's settings any more

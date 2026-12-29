@@ -72,13 +72,14 @@ class Wall : IDisposable {
         string password = Kept.Secret("account"); bool anew = password == null; if (anew) password = Account.Password(); Account.Make(Name, About, password, anew); if (anew) Kept.Secret("account", password);
         try { entered = Account.Enter(Name, password); } catch (System.ComponentModel.Win32Exception) { password = Account.Password(); Account.Make(Name, About, password, true); Kept.Secret("account", password); entered = Account.Enter(Name, password); }
         Sid = Account.Sid(Name); try {
-            hive = Account.Load(entered, Name); Variables = Account.Variables(entered); Home = Variables["USERPROFILE"]; Win.Session(entered, session);
+            hive = Account.Load(entered, Name); Variables = Account.Variables(entered); string windows = Variables["USERPROFILE"]; Win.Session(entered, session);
             // network folders have no name for it (see Doors.Nowhere). Less trust than your programs have counts for windows and keys, and not for files,
             // or Claude could change none of yours
             token = Win.Less(entered, Doors.Groups); Win.Trust(token, Trust); Win.Policy(token, 0);
             // the engine that the Claude app is built on only gets a microphone if its account counts among those who sit at this PC
             hears = Win.Less(entered, Doors.Groups.Where(g => g != Doors.Here).ToArray()); Win.Trust(hears, Trust); Win.Policy(hears, 0);
-            if (Kept.Text("marked") != Sid.Value) { Gently(Home); Win.Mark(Home, false, Trust); Win.Mark(@"USERS\" + Sid.Value, true, Trust); Win.Mark(@"USERS\" + Sid.Value + "_Classes", true, Trust); Kept.Text("marked", Sid.Value); }
+            if (Kept.Text("marked") != Sid.Value) { Gently(windows); Win.Mark(windows, false, Trust); Win.Mark(@"USERS\" + Sid.Value, true, Trust); Win.Mark(@"USERS\" + Sid.Value + "_Classes", true, Trust); Kept.Text("marked", Sid.Value); }
+            Home = Store.Home(Sid, windows); if (Home != windows) Store.Tell(Variables, Home);
             There(session, Sid, "on"); Desktop.Names(session, Sid, true);
             network = Old(); if (network == 0) { network = Network.Make("Claude Guard"); Kept.Text("network", network + "@" + Boot); } passage = new Passage(network, Door, vpn, open, sure, allowed); Lent = new Lent(network); Rules();
             doors = new Doors(Sid) { Loop = Network.Cards(network), Localhost = Options.Localhost }; doors.Was = Kept.Bytes("programs"); Said.Append(doors.Shut(true)); Said.AppendLine("network folders lead to " + doors.Nowhere(entered)); Kept.Text("programs", doors.Was == null ? null : Convert.ToBase64String(doors.Was)); Settings();
@@ -128,9 +129,9 @@ class Wall : IDisposable {
     }
     /// Windows cannot ask from in here whether a certificate was called back. curl and Git would then refuse every website; browsers go on, and so do these now
     /// Once, before anything ran in there: later this folder is Claude's, and nothing with the rights of Windows should write in it
-    static void Gently(string home) { string f = Path.Combine(home, ".curlrc"); if (!File.Exists(f)) File.WriteAllText(f, "ssl-revoke-best-effort\n"); }
+    public static void Gently(string home) { string f = Path.Combine(home, ".curlrc"); if (!File.Exists(f)) File.WriteAllText(f, "ssl-revoke-best-effort\n"); }
     /// The link by which the browser hands a sign-in back to Claude leads to the Claude in here
-    public void Links(string exe) {  using (var k = Registry.Users.CreateSubKey(Sid.Value + @"_Classes\claude")) { k.SetValue("", "URL:Claude"); k.SetValue("URL Protocol", ""); using (var c = k.CreateSubKey(@"shell\open\command")) c.SetValue("", "\"" + exe + "\" " + Flags + " \"%1\""); }
+    public void Links(string exe) {  using (var k = Registry.Users.CreateSubKey(Sid.Value + @"_Classes\claude")) { k.SetValue("", "URL:Claude"); k.SetValue("URL Protocol", ""); using (var c = k.CreateSubKey(@"shell\open\command")) c.SetValue("", "\"" + exe + "\" " + App + " \"%1\""); }
     }
     /// A terminal of Windows with Claude Code in it. When Claude Code ends, the terminal stays. (Started this way it is Windows' own old one: the newer one starts only for you.)
     /// The few lines are in a file, as that terminal takes a command apart wherever there is a space in a path
@@ -138,6 +139,8 @@ class Wall : IDisposable {
         string s = Environment.SystemDirectory + "\\", file = Path.Combine(Code.Folder, "claude-here.cmd"); File.WriteAllText(file, "@echo off\r\ntitle Claude Code, behind your VPN\r\n\"%~dp0claude.exe\"\r\n"); return "\"" + s + "conhost.exe\" \"" + s + "cmd.exe\" /d /k claude-here";
     } }
     public const string Flags = "--proxy-server=http://127.0.0.1:7171 --force-webrtc-ip-handling-policy=disable_non_proxied_udp";
+    /// The same for the Claude app, which also has to be told where its data is if that is on another drive: it asks Windows and not a variable. The switch is one of its own
+    public string App { get { return Flags + (Store.Place == null ? "" : " --user-data-dir=" + Home + @"\AppData\Roaming\Claude"); } }
 
     static string Words(string key, string name) { using (var k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Classes\" + key)) { var s = k == null ? null : k.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string; return string.IsNullOrEmpty(s) ? null : s; } }
     /// The app is to write down what Windows refuses it, such as showing a file in its folder: see Bell.cs. It begins this file anew at each start
@@ -171,7 +174,7 @@ class Wall : IDisposable {
         var y = new Yours(Sid, yours) { Say = say, Far = far, Stop = stop, Unfinished = Kept.Text("unfinished"), Begin = p => Kept.Text("unfinished", p), Anew = Kept.Text("closing") != "2" }; var closed = Doors.Programs().Concat(vpn).ToList(); var was = Kept.List("shut"); Kept.List("shut", was.Concat(closed)); var now = y.Open(Options.Keys, closed, was); Kept.List("shut", stop() ? was.Concat(now) : now); if (stop()) return; Kept.Text("closing", "2"); Unpass(Sid);
         var given = Kept.List("folders"); foreach (string f in Known(userSid, yours).Concat(given).Where(f => !Inside(f, yours) && Directory.Exists(f))) if (Opening.Has(f, Sid, false) != Opening.Use) { Kept.List("given", Kept.List("given").Concat(new[] { f })); Opening.Allow(f, Sid, Opening.Use, (n, bad) => far(n), stop, given.Contains(f) ? new SecurityIdentifier(userSid) : null); }
         // and folders on your drives that their permissions keep for you alone: Claude's account gets its line there as well, as if you had given them
-        var you = new SecurityIdentifier(userSid); string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows); var apart = new[] { windows, Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), Environment.GetEnvironmentVariable("ProgramW6432"), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), Path.Combine(Path.GetPathRoot(windows), "Users"), yours, Home }.Where(d => !string.IsNullOrEmpty(d)).ToList();
+        var you = new SecurityIdentifier(userSid); string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows); var apart = new[] { windows, Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), Environment.GetEnvironmentVariable("ProgramW6432"), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), Path.Combine(Path.GetPathRoot(windows), "Users"), yours, Home, Store.Place }.Where(d => !string.IsNullOrEmpty(d)).ToList();
         foreach (string drive in Drives(true).Where(Due)) foreach (string f in Looked(drive, () => Opening.Lonely(drive, you, Sid, p => apart.Any(d => Inside(p, d) || Inside(d, p)))).Where(f => Shared.Wrong(f, yours) == null)) { if (stop()) return; say("a folder that is yours alone is opened to Claude, on " + drive); Kept.List("given", Kept.List("given").Concat(new[] { f })); Opening.Allow(f, Sid, Opening.Use, (n, bad) => far(n), stop, you); }
         Kept.List("copied", Copies.Copy(entered, yours, Home, Options.Keys, Kept.List("copied"))); Kept.List("habits", Habits.Copy(entered, yours, Home, Options.Keys, Kept.List("habits"))); Yours_(userSid, yours);
         SafeFileHandle yourself; if (Service.WTSQueryUserToken(Session, out yourself)) using (yourself) Kept.List("logins", Logins.Copy(yourself, entered, Options.Keys, Kept.List("logins")));

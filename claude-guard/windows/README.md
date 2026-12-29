@@ -8,6 +8,8 @@ It is not a virtual machine: the Claude window is the normal one, on your normal
 
 Double-click **`Claude Guard.exe`** (or `build.cmd`, which makes it from the source in this folder with the compiler that is part of Windows). The first time, press **Set up**. Windows asks for administrator rights once.
 
+If this PC has more than one drive, you choose there which one Claude is kept on. Drive D: is chosen already if it can be used: it has to be built in or always plugged in, formatted with NTFS or ReFS, and have 5 GB free. See [Where Claude is kept](#where-claude-is-kept).
+
 If Windows says that it does not know the publisher: the program is not signed. Choose **More info > Run anyway**. If Smart App Control is on, Windows does not start unsigned programs at all.
 
 Then it leads you through three pages:
@@ -186,6 +188,18 @@ Measured on two test PCs while Claude was open and nobody did anything, in perce
 | Windows Server 2025 | 0.8 % | 0.4 % |
 
 With the window of Claude Guard open as well it was up to 3.3 % before, and up to 1.9 % now. It rests in the background, and nothing runs once Claude and Claude Guard are closed. Where protection and energy pull apart, protection comes first: connections are always looked at, however long that takes.
+
+## Where Claude is kept
+
+The Claude app takes about 0.8 GB, for a moment twice as much while a new version is unpacked, and Claude Code about 0.3 GB for the terminal and as much again for the app. Add to that what the two keep: chats, sessions, extensions, and what npm, pip and other tools save for later.
+
+On another drive all of that is in one folder, `D:\ClaudeGuard`, or `ClaudeGuard2` if there is one already. Drive C: only keeps what Windows itself needs there: the small program and its log (a few MB), and the account's part of the registry with what Windows puts next to it. Programs find the folder through the variables that Windows has for it (`USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `TEMP`), the Claude app through its own switch `--user-data-dir`, and for some that ask Windows instead (Windows' `ssh`, Java, .NET, pip, uv, Edge) their folder on drive C: is a link to the other one. A program that asks Windows and is none of these still saves on drive C:.
+
+Only Windows and administrators can change the programs in there, and only Claude's account and administrators can read its data.
+
+An older version that has Claude on drive C: moves it when you update: everything is copied, then the new place counts, and only then the old one is deleted. Claude's sign-in, chats, settings and extensions stay. If something goes wrong halfway, Claude stays where it was. Later you can move it to another drive on the first page, while Claude is closed.
+
+If that drive is not there, because it is unplugged or locked, the check is red and Claude is not started, and nothing is made on drive C: instead.
 
 ## Remove it
 

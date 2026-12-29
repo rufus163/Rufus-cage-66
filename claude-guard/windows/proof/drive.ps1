@@ -1,6 +1,6 @@
 # Folders on other drives, as a person reaches them in the dialog that the Claude app shows for a folder. Part of test.ps1
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes; Add-Type -AssemblyName System.Windows.Forms; . "$here\proof\dialog.ps1"
-function Engine { @(Get-Content C:\Users\ClaudeGuard\engine.log -ErrorAction SilentlyContinue) }
+function Engine { @(Get-Content "$claude\engine.log" -ErrorAction SilentlyContinue) }
 $u = [Windows.Automation.AutomationElement]
 # the dialog, once the engine has asked for it. Nothing but the dialog comes back
 function Dialog($n, $log = { Engine }) {

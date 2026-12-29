@@ -25,8 +25,8 @@ function Now {
 function Same($was, $what) { $d = @(Compare-Object $was @(Now)); Ok $what (-not $d) ($d | ForEach-Object { "$($_.SideIndicator) $($_.InputObject.Substring(0, [Math]::Min(600, $_.InputObject.Length)))" }) }
 # the script as a person starts it: a double click, and an answer
 function Remove_($answer) { $t = [Diagnostics.Stopwatch]::StartNew(); Set-Content C:\answer.txt $answer; Set-Content C:\double-click.cmd "@call `"$file`" $(if ($answer -in '-y', 'help') { $answer }) < C:\answer.txt 2>&1`r`n@exit /b %ERRORLEVEL%"; $o = & C:\double-click.cmd | ForEach-Object { "$_" }; $script:rc = $LASTEXITCODE; $script:took = [int]$t.Elapsed.TotalSeconds; $o }
-function GuardOn($file) {
-    $p = Start-Process $file -ArgumentList '--setup' -Wait -PassThru; "   set up: $($p.ExitCode), version $((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Claude Guard').DisplayVersion)"
+function GuardOn($file, $drive) {
+    $p = Start-Process $file -ArgumentList $(if ($drive) { '--setup', "--place=$drive" } else { '--setup' }) -Wait -PassThru; "   set up: $($p.ExitCode), version $((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Claude Guard').DisplayVersion)"
     $null = [Normal]::Run("`"$app`" --do=check", 'C:\', 200); for ($i = 0; $i -lt 200; $i++) { Start-Sleep 1; $t = [Normal]::Run("`"$app`" --do=state", 'C:\', 60); try { $s = $t | ConvertFrom-Json } catch { continue }; if ($s.Checked -and -not $s.Busy) { break } }
     "   checked after $i s; account: $([bool](Get-LocalUser ClaudeGuard -ErrorAction SilentlyContinue)), service: $((Get-Service ClaudeGuard).Status)"; $null = [Normal]::Run("`"$app`"", 'C:\', 0); Start-Sleep 3
 }
@@ -84,7 +84,7 @@ $with = @(Now); Ok "Windows is another one now ($(@(Compare-Object $before $with
 if ($Part -eq 'bare') { '---- the answer is yes, but no program is there that knows how to remove Claude Guard'; $o = Remove_ 'y'; $o | ForEach-Object { "      $_" }; Ok 'it says what it needs' ($rc -eq 1 -and "$o" -match 'Save the newest "Claude Guard.exe"'); Same $with 'and leaves Windows as it was'; Copy-Item $Exe "$place\Claude Guard.exe" }
 '---- the answer is yes'; $o = Remove_ 'y'; $o | ForEach-Object { "      $_" }; "   it took $took s, and ended with $rc"
 Ok 'it says that everything is gone' ($rc -eq 0 -and "$o" -match 'Nothing of Claude Cage'); Same $before 'Windows is as it was before any of them'; Stay
-$kept = @(Get-ChildItem $place -Filter 'Claude Guard*.exe'); Ok 'the newest Claude Guard.exe is still there' ($kept.Count -eq 1 -and $kept[0].VersionInfo.FileVersion -match '^4\.1') (Get-ChildItem $place).Name
+$kept = @(Get-ChildItem $place -Filter 'Claude Guard*.exe'); Ok 'the newest Claude Guard.exe is still there' ($kept.Count -eq 1 -and $kept[0].VersionInfo.FileVersion -match '^5\.0') (Get-ChildItem $place).Name
 if (-not $arm) { Ok 'another Linux system still has its files' ((Quiet { wsl.exe -d Other --exec cat /root/three.txt }) -match 'mine') }
 $trash = @((New-Object -ComObject Shell.Application).NameSpace(10).Items() | ForEach-Object Name); "   in the Recycle Bin: $($trash -join ', ')"; Ok 'the shared folder is in the Recycle Bin' ($trash -contains 'cage')
 if ($Part -eq 'real') { Ok 'and the downloads are' ($trash -match '^ClaudeCage-main' -and $trash -match 'Claude Check' -and -not (Test-Path "$dl\ClaudeCage-main*") -and -not (Test-Path "$desk\Claude Check.exe")) }
@@ -94,9 +94,9 @@ else {
 }
 
 '---- once more'; $o = Remove_ 'y'; Ok 'there is nothing any more' ($rc -eq 0 -and "$o" -match 'There is nothing of them') $o
-'---- a clean start with the newest one'; $new = (Get-ChildItem $place -Filter 'Claude Guard*.exe')[0].FullName; GuardOn $new; Ok 'it is set up and works' ((Test-Path $app) -and (Get-Item $app).VersionInfo.FileVersion -match '^4\.1' -and (Get-LocalUser ClaudeGuard -ErrorAction SilentlyContinue))
+'---- a clean start with the newest one'; $new = (Get-ChildItem $place -Filter 'Claude Guard*.exe')[0].FullName; GuardOn $new 'D:'; New-Item -ItemType Directory -Force D:\ClaudeGuard\Account\my-app | Out-Null; Set-Content D:\ClaudeGuard\Account\my-app\late.js 'made on drive D:'; Ok 'with Claude on drive D:' (Test-Path D:\ClaudeGuard\Account\AppData\Roaming); Ok 'it is set up and works' ((Test-Path $app) -and (Get-Item $app).VersionInfo.FileVersion -match '^5\.0' -and (Get-LocalUser ClaudeGuard -ErrorAction SilentlyContinue))
 '---- and off again, with -y, after its service was ended in the middle'
 # as when Claude is open in it: links to Claude lead to Claude Guard, which has noted where they led before
 $l = 'HKCU:\Software\Classes\claude\shell\open\command'; $was = (Get-ItemProperty $l -ErrorAction SilentlyContinue).'(default)'; Set-ItemProperty 'HKLM:\SOFTWARE\Claude Guard' scheme "$([Security.Principal.WindowsIdentity]::GetCurrent().User.Value)`n$(if ($was) { "was $was" } else { 'none' })"; if (-not (Test-Path $l)) { New-Item -Force $l | Out-Null }; Set-Item $l "`"$app`" `"%1`""
-Stop-Process -Id (Get-CimInstance Win32_Service -Filter "Name='ClaudeGuard'").ProcessId -Force; Start-Sleep 2; $o = Remove_ '-y'; $o | Select-Object -Last 12 | ForEach-Object { "      $_" }; Ok 'gone' ($rc -eq 0) $o; Same $before 'Windows is as it was before any of them'; Stay
+Stop-Process -Id (Get-CimInstance Win32_Service -Filter "Name='ClaudeGuard'").ProcessId -Force; Start-Sleep 2; $o = Remove_ '-y'; $o | Select-Object -Last 12 | ForEach-Object { "      $_" }; Ok 'gone' ($rc -eq 0) $o; Ok 'also from drive D:' (-not (Test-Path D:\ClaudeGuard)); Ok 'what Claude had saved there is on the desktop' (@(Get-ChildItem "$desk\Saved from Claude Guard*\my-app\late.js" -ErrorAction SilentlyContinue).Count -eq 1); Same $before 'Windows is as it was before any of them'; Stay
 "$bad wrong"; exit $bad
