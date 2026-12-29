@@ -6,8 +6,8 @@ using System.Security.AccessControl;
 using System.Security.Principal;
 
 static class Desktop {
-    // What a program needs of the kernel's own folders to have a window at all. Your programs may pass through every folder, open to them or
-    // not. Claude's may not (see Less in Win.cs), so each folder on the way has to be opened by name
+    // What a program needs of the kernel's own folders to have a window at all. Claude's programs may pass through folders as yours do (see Less in
+    // Win.cs), but that does not count for programs with less than these rights, such as the ones that show a page. So each folder on the way is opened by name
     static readonly string[] Through = { @"\Sessions", @"\Sessions\0", @"\Sessions\0\DosDevices", @"\Sessions\N", @"\Sessions\N\Windows", @"\Sessions\N\Windows\WindowStations", @"\Windows", @"\Device", @"\GLOBAL??", @"\KnownDlls", @"\RPC Control", @"\BaseNamedObjects", @"\Sessions\N\AppContainerNamedObjects", @"\Sessions\BNOLINKS", @"\NLS" };
     /// Until Windows restarts. Also lets Claude's programs put names where those of one session find each other: without, the app thinks that it runs already
     public static void Names(int session, SecurityIdentifier sid, bool on) { foreach (string f in Through) Name(f.Replace(@"\N\", @"\" + session + @"\").Replace(@"Sessions\N", @"Sessions\" + session), sid, on ? 0x20003 : 0); Name(@"\Sessions\" + session + @"\BaseNamedObjects", sid, on ? 0x2000F : 0); }
