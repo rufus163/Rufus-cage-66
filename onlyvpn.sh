@@ -473,12 +473,14 @@ MAKER='anchor apple generic and certificate leaf[subject.OU] = "Q6L2SF6YDW"'    
 newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)" = "$1" ]; }
 version() { defaults read "$1/Contents/Info" CFBundleShortVersionString 2>/dev/null; }
 # macOS only lets an app change others if you allow that once, under App Management. Asked before anything is fetched. What you
-# allowed counted for the version of Claude Guard at that time: a newer one is asked about anew, and the old answer would be in the way
+# allowed counted for the version of Claude Guard at that time: a newer one is asked about anew, and the old answer would be in the
+# way. So that one is cleared, but only once for each version, as what you have answered since then has to stay
 may_change() {
-  local i t="$APP/.onlyvpn"
-  for i in 1 2; do if ( : > "$t" ) 2>/dev/null; then rm -f "$t"; return; fi; [ $i = 2 ] || tccutil reset SystemPolicyAppBundles local.claudeguard >/dev/null 2>&1; done
+  local i t="$APP/.onlyvpn" is; is="$(codesign -dvv "${ME%/Contents/Resources/*}" 2>&1 | sed -n 's/^CDHash=//p')"
+  for i in 1 2; do if ( : > "$t" ) 2>/dev/null; then rm -f "$t"; return; fi; [ $i = 1 ] && [ -n "$is" ] && [ "$(cat "$CONF/asked-for" 2>/dev/null)" != "$is" ] || break
+    echo "$is" > "$CONF/asked-for"; tccutil reset SystemPolicyAppBundles local.claudeguard >/dev/null 2>&1; done
   [ -O "$APP" ] || die "$APP does not belong to you, so Claude cannot be updated here. Drag Claude into the Applications folder yourself"
-  die "macOS has to allow this once: switch on Claude Guard in System Settings > Privacy & Security > App Management, then come back. Until then Claude stays as it is, and works"
+  die "macOS has to allow this once: switch on Claude Guard in System Settings > Privacy & Security > App Management, then come back. If it is on already, quit Claude Guard and open it again. Until then Claude stays as it is, and works"
 }
 # The old one is kept under a name that macOS does not take for an app. Otherwise a link for Claude, as after signing in, could open that one, without the wall
 lay_down() { [ ! -d "$CONF/previous/Claude.app" ] || mv "$CONF/previous/Claude.app" "$CONF/previous/Claude $(version "$CONF/previous/Claude.app")"; }      # from before it was kept that way

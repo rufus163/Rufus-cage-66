@@ -246,7 +246,8 @@ enum Wall {
         let lines = got.said.components(separatedBy: CharacterSet(charactersIn: "\r\n")).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && !$0.contains("%") && !$0.contains("#") }
         updateSaid = lines.last ?? "Anthropic did not answer."; needsLeave = updateSaid?.contains("App Management") == true; if !needsLeave { newer = nil }
     }
-    func askLeave() { allowing = true; NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AppBundles")!) }
+    func wentToSettings() { allowing = needsLeave }
+    func askLeave() { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AppBundles")!) }
     /// You come back to this app: perhaps you have just allowed something in System Settings
     func back() async {
         mute = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
@@ -576,6 +577,8 @@ struct LaunchPage: View {
 final class Life: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     // macOS asks once whether this app may send notifications: now, and not when there is something to tell
     @MainActor func applicationDidFinishLaunching(_ note: Notification) {
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { note in
+            if (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier == "com.apple.systempreferences" { Task { @MainActor in Guard.shared.wentToSettings() } } }
         let center = UNUserNotificationCenter.current(); center.delegate = self; Task { _ = try? await center.requestAuthorization(options: [.alert, .sound]); await Guard.shared.back() }
     }
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent note: UNNotification) async -> UNNotificationPresentationOptions { [.banner, .list] }      // also while this window is in front
