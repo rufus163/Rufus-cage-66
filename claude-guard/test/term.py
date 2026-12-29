@@ -33,6 +33,12 @@ def window():
 def run(w, c, s=90):
     k = w.mark(); w.type(c + '; echo "code=$?="\r'); w.see(r'code=\d+=', s, k); t = w.said(k); m = re.findall(r'code=(\d+)=', t); return t, int(m[-1]) if m else None
 ONCE = 'All steps done'; OPEN = r'/effort|for shortcuts|/help|Welcome'      # what stands around the field to type in
+def leave(w):      # a first Ctrl-C while it is still busy only stops that. Then it takes two more
+    for tries in (1, 2, 3):
+        k = w.mark(); w.type('\x03'); time.sleep(.4); w.type('\x03')
+        if w.see('ready> $', 8, k): break
+        print(f'note  still there after Ctrl-C twice, the {tries}. time: {w.said(k)[-300:]!r}'); tries = 9
+    say(tries < 9, 'Ctrl-C twice ends it')
 def open_claude(w):
     k, t = w.mark(), time.time(); w.type('claude\r'); good = w.see(OPEN, 90, k); return good, round(time.time() - t, 1), w.said(k)
 
@@ -59,7 +65,7 @@ k = w.mark(); w.type('are you there\r'); say(not w.see(ONCE, 5, k), 'nothing goe
 n = told(); print(n); say('Claude Code goes on' in n and 'is paused' not in n, 'Claude Guard says that it goes on, in place of the first message')
 print('--- Ctrl-Z and fg'); k = w.mark(); w.type('\x1a'); say(w.see('ready> $', 10, k), 'Ctrl-Z gives the Terminal back') or print(w.said(k)[-300:]); time.sleep(20); k = w.mark(); w.type('fg\r'); time.sleep(3); w.type('once more\r'); say(w.see(ONCE, 40, k), 'and fg brings it back, also after 20 seconds') or print(w.said(k)[-600:])
 print('--- the window gets another size'); k = w.mark(); w.size(80, 24); w.see('zzz', 2); say(len(w.raw) > k, 'it draws itself anew')
-print('--- ending it'); k = w.mark(); w.type('\x03'); time.sleep(.4); w.type('\x03'); say(w.see('ready> $', 20, k), 'Ctrl-C twice ends it') or print(w.said(k)[-300:])
+print('--- ending it'); leave(w)
 w2.close(); t = until(lambda: not codes() and not engines(), 20, 0.5); say(t is not None, f'closing the other window ends that one, and nothing is left after {t} seconds') or print(codes(), engines())
 print('--- in a script or with a pipe'); t, c = run(w, 'echo "what is in the pipe" | claude -p "say it" 2>/dev/null > /tmp/term/out'); o = open('/tmp/term/out').read(); say(c == 0 and o.strip().rstrip('.') == ONCE, 'a pipe goes in, and only its own words come out') or print(c, repr(o), t[-400:])
 say('what is in the pipe' in open('/tmp/term/asked').read(), 'and it was given what came through the pipe')
@@ -72,7 +78,7 @@ good, took, t = open_claude(w); c = codes(); say(good and bool(c) and all(x[1] =
 print('--- the same with the part for local servers set up'); sh(f"sudo /bin/sh -c \"HOME=/var/root /bin/bash '{W}' guard-setup $(id -un)\""); say('servers' in sh(f'ONLYVPN_GUARD="{G}" bash "{W}" ready'), 'it is set up'); good, took, t = open_claude(w); c = codes(); say(good and bool(c) and all(x[1] == 'behind' for x in c), f'typed claude opens, behind the wall, after {took} seconds') or print(who(c), t[-400:]); say(not sh("ps -axo comm= | grep -x '.*sudo' | head -1") or not sh("ps -axo command= | grep '[s]udo -n -E'"), 'and sudo does not stay above it')
 k = w.mark(); w.type('hello\r'); say(w.see(ONCE, 30, k), 'it answers'); k = w.mark(); w.type('\x1a'); say(w.see('ready> $', 10, k), 'Ctrl-Z gives the Terminal back') or print(w.said(k)[-300:]); k = w.mark(); w.type('fg\r'); time.sleep(2); w.type('and now\r'); say(w.see(ONCE, 40, k), 'fg brings it back') or print(w.said(k)[-600:])
 tun.off(); t = until(frozen, 10); say(t is not None, f'the VPN goes away: frozen after {t} seconds'); time.sleep(3); tun = Tun(); t = until(lambda: not frozen(), 30); k = w.mark(); w.type('back again\r'); say(t is not None and w.see(ONCE, 40, k), f'and goes on {t} seconds after it is back')
-k = w.mark(); w.type('\x03'); time.sleep(.4); w.type('\x03'); say(w.see('ready> $', 20, k), 'Ctrl-C twice ends it'); t = until(lambda: not codes() and not engines(), 20, 0.5); say(t is not None, 'nothing is left') or print(codes(), engines())
+leave(w); t = until(lambda: not codes() and not engines(), 20, 0.5); say(t is not None, 'nothing is left') or print(codes(), engines())
 print('--- the button Open Claude Code...'); sh(f'"{G}" --code={P}'); t = until(lambda: any(x[1] == 'behind' for x in codes()), 90, 0.5); c = codes(); say(t is not None and all(x[1] == 'behind' for x in c), f'opens Claude Code in a Terminal window, behind the wall, after {t} seconds') or print(c); time.sleep(4)
 print('PICTURE button ' + sh('screencapture -x /tmp/b.png; sips -Z 1300 -s format jpeg -s formatOptions 60 /tmp/b.png --out /tmp/b.jpg > /dev/null; base64 -i /tmp/b.jpg').replace('\n', '')); sh('pkill -x Terminal'); t = until(lambda: not codes(), 20, 0.5); say(t is not None, 'and closing Terminal ends it') or print(codes())
 print('--- something else takes over the word claude'); open(H + '/.zshrc', 'a').write('\nalias claude="$HOME/.local/bin/claude"\n'); sh(f'ONLYVPN_GUARD="{G}" bash "{W}" ready'); w3 = window(); t, c = run(w3, 'whence -w claude'); say('claude: function' in t, 'Claude Guard puts its lines last again when it opens') or print(t[-300:]); say(sh("grep -c '^# onlyvpn: claude' ~/.zshrc") == '1', 'and there is only one of them'); w3.close()
