@@ -21,7 +21,7 @@
 # What is hidden from Claude: your real addresses, router, Wi-Fi names, the hardware addresses of your network cards and
 # your location, and every connection but the one to your VPN app's port. All else on this Mac works as usual: your files,
 # Git, SSH, logins, servers on this Mac, extensions. For what macOS itself keeps from apps, such as Messages, Mail and Photos,
-# macOS asks you, as always. Claude is told "not permitted"; only time zone and region are always shown as those of your home.
+# macOS asks you, as always. Claude is told "not permitted"; only time zone, region and language are always shown as those of your home.
 #
 # How: the app runs in macOS's own sandbox, which refuses every connection except to this Mac itself, where your VPN app
 # has its port. If the VPN app is closed there is nobody at that port, so there is no network. If websites suddenly see
@@ -92,24 +92,25 @@ bad_ports() {  # bad_ports PORT...: those behind which a program of this Mac lea
 
 # ---------- what is protected ----------
 # Each of these can be off. vpn: every connection goes through the VPN app. address: this Mac's addresses and router cannot be
-# read. freeze: Claude stops when the VPN does. zone, region: Claude is always shown those of your home. location: also Wi-Fi
+# read. freeze: Claude stops when the VPN does. zone, region, language: Claude is always shown those of your home. location: also Wi-Fi
 # names. private: what macOS itself keeps from apps, such as Messages. keys: SSH keys, logins, browser data. serial: serial
-# number and hardware ID. The last four: see risk
-# What counts, in this order: 1. nothing that could contribute to a ban: vpn address freeze zone region location, and that the
+# number and hardware ID, also of the disk. The last four: see risk
+# What counts, in this order: 1. nothing that could contribute to a ban: vpn address freeze zone region language location, and that the
 # programs which chrome, apps and docker open cannot show your real address. 2. Claude's features. 3. other privacy, where it
 # costs none: private keys serial cowork are off until you want them. Only what Claude reads by itself matters, not what a command could find
-PROTECTIONS='vpn address freeze zone region location private keys serial cowork chrome apps docker'; SWITCHES='cowork chrome apps docker'; OUTSIDE='chrome apps docker'
+PROTECTIONS='vpn address freeze zone region language location private keys serial cowork chrome apps docker'; SWITCHES='cowork chrome apps docker'; OUTSIDE='chrome apps docker'
 protections() {  # sets PROTECT, those that are on
   if [ $FREE = 0 ]; then PROTECT='vpn address freeze location keys serial'
   elif [ -e "$CONF/protect" ]; then PROTECT="$(grep -xE "$(echo $PROTECTIONS | tr ' ' '|')" "$CONF/protect" | tr '\n' ' ')"
-    grep -qE '^# [23]$' "$CONF/protect" || PROTECT="$PROTECT zone region"      # chosen before there were these two
-    grep -qxF '# 3' "$CONF/protect" || PROTECT="$(echo " $PROTECT " | sed 's/ private / /; s/ cowork / /')"      # and before features came first
-  else local p; PROTECT='vpn address freeze zone region location'; for p in $OUTSIDE; do grep -qxF "$p" "$CONF/open" 2>/dev/null || PROTECT="$PROTECT $p"; done; fi      # "open" is from before there was "protect"
+    grep -qE '^# [234]$' "$CONF/protect" || PROTECT="$PROTECT zone region"      # chosen before there were these two
+    grep -qE '^# [34]$' "$CONF/protect" || PROTECT="$(echo " $PROTECT " | sed 's/ private / /; s/ cowork / /')"      # and before features came first
+    grep -qxF '# 4' "$CONF/protect" || PROTECT="$PROTECT language"      # and before there was this one
+  else local p; PROTECT='vpn address freeze zone region language location'; for p in $OUTSIDE; do grep -qxF "$p" "$CONF/open" 2>/dev/null || PROTECT="$PROTECT $p"; done; fi      # "open" is from before there was "protect"
 }
 kept() { case " $PROTECT " in *" $1 "*) ;; *) return 1 ;; esac; }
 protect() {  # protect NAME...: these and no others
   local p; for p in "$@"; do case " $PROTECTIONS " in *" $p "*) ;; *) die "Which one? $PROTECTIONS" ;; esac; done
-  { echo '# what onlyvpn protects'; echo '# 3'; printf '%s\n' "$@"; } > "$CONF/protect.new" && mv "$CONF/protect.new" "$CONF/protect" && rm -f "$CONF/open"
+  { echo '# what onlyvpn protects'; echo '# 4'; printf '%s\n' "$@"; } > "$CONF/protect.new" && mv "$CONF/protect.new" "$CONF/protect" && rm -f "$CONF/open"
 }
 is_open() { ! kept "$1"; }
 risk() {
@@ -186,7 +187,7 @@ browser_leaks() {  # says what a page in your browser would see of you, if that 
 what_is_open() {  # sets OPENED: what is not protected. The last four only while nothing outside the wall could show your address
   local p l want=''; OPENED=''; WHY=''; [ $FREE = 1 ] || return 0
   kept keys || OPENED='files'
-  for p in vpn address zone region location private cowork; do kept $p || OPENED="$OPENED $p"; done
+  for p in vpn address zone region language location private cowork; do kept $p || OPENED="$OPENED $p"; done
   for p in $OUTSIDE; do kept $p || want="$want $p"; done
   if [ -n "$want" ]; then WHY="$(outside_leaks)"; if [ -z "$WHY" ]; then OPENED="$OPENED$want"; else note "This stays closed for now:$want. $WHY"; fi; fi
   l="$(browser_leaks)"; if [ -z "$l" ]; then OPENED="$OPENED links"; else note "Links do not open in your browser, so signing in does not work. $l"; fi
@@ -195,19 +196,25 @@ on() { case " $OPENED " in *" $1 "*) ;; *) return 1 ;; esac; }
 forbid() { case " $SWITCHES " in *" ${1:-none} "*) ;; *) die "Which one? $SWITCHES" ;; esac; is_open "$1" || die "That is not on."; protect $PROTECT "$1"; echo "Off, from the next start."; }
 
 # ---------- home ----------
-# Claude is always shown the time zone and region of your home, also while you travel. Your languages stay as they are
-ZONE=America/Los_Angeles; REGION=US; PLACE=''; SHOWN=''
+# Claude is always shown the time zone, region and language of your home, also while you travel and whatever this Mac is set to
+ZONE=America/Los_Angeles; REGION=US; TONGUE=en; PLACE=''; SHOWN=''
 at_home() {  # sets PLACE, what every program is told, and SHOWN, what one with a window is told on top of it
-  local n v l have; PLACE=''; SHOWN=''
+  local n v l r have; PLACE=''; SHOWN=''
   ! kept zone || PLACE="TZ=$ZONE"
-  kept region || return 0
+  kept region || kept language || return 0
   have="$(locale -a 2>/dev/null)"
   for n in LANG LC_ALL LC_COLLATE LC_CTYPE LC_MESSAGES LC_MONETARY LC_NUMERIC LC_TIME; do
-    v="${!n:-}"; [[ "$v" =~ ^([a-z]+)_[A-Z] ]] || continue
-    v="${BASH_REMATCH[1]}_$REGION.UTF-8"; echo "$have" | grep -qxF "$v" || v="en_$REGION.UTF-8"; PLACE="$PLACE $n=$v"
+    v="${!n:-}"; [[ "$v" =~ ^([a-z][a-z][a-z]?)([_.-]|$) ]] || continue      # C, POSIX and UTF-8 name no language
+    v="${BASH_REMATCH[1]}_$REGION.UTF-8"; ! kept language && echo "$have" | grep -qxF "$v" || v="${TONGUE}_$REGION.UTF-8"; PLACE="$PLACE $n=$v"
   done
-  l="$(defaults read -g AppleLocale 2>/dev/null)"; l="${l%%[_@]*}"; SHOWN="-AppleLocale ${l:-en}_$REGION"
-  l="$(defaults read -g AppleLanguages 2>/dev/null | sed -nE "s/^[^A-Za-z]*([a-z]{2,3}(-[A-Z][a-z]{3})?).*/\"\1-$REGION\"/p" | awk '!had[$0]++' | paste -sd, -)"; [ -z "$l" ] || SHOWN="$SHOWN -AppleLanguages ($l)"
+  l="$(defaults read -g AppleLocale 2>/dev/null)"; r=''; case "$l" in *_*) r="_${l#*_}" ;; esac; l="${l%%[_@]*}"
+  ! kept region || r="_$REGION"; ! kept language || l="$TONGUE"; SHOWN="-AppleLocale ${l:-en}$r"
+  if kept language; then
+    SHOWN="$SHOWN -AppleLanguages (\"$TONGUE-$REGION\")"; PLACE="$PLACE __CF_USER_TEXT_ENCODING=$(printf '0x%X' "$(id -u)"):0x0:0x0"      # macOS names a language there too
+    [ -z "${LANGUAGE:-}" ] || PLACE="$PLACE LANGUAGE=${TONGUE}_$REGION"
+  else
+    l="$(defaults read -g AppleLanguages 2>/dev/null | sed -nE "s/^[^A-Za-z]*([a-z]{2,3}(-[A-Z][a-z]{3})?).*/\"\1-$REGION\"/p" | awk '!had[$0]++' | paste -sd, -)"; [ -z "$l" ] || SHOWN="$SHOWN -AppleLanguages ($l)"
+  fi
 }
 
 # ---------- the wall ----------
@@ -306,13 +313,14 @@ EOF
 (deny file-read* (literal "/Library/Preferences/SystemConfiguration/com.apple.airport.preferences.plist") (literal "/Library/Preferences/com.apple.wifi.known-networks.plist"))
 EOF
   # Claude may see the real serial number and hardware ID of this Mac, Codex and ChatGPT not
+  ! kept zone || echo '(deny file-read* (literal "/private/etc/localtime"))      ; names the time zone that this Mac is set to'
   [ $MACID = 1 ] || cat <<'EOF'
 
-; --- which Mac this is
+; --- which Mac this is. The serial number of the disk stands among its characteristics
 (deny iokit-get-properties
   (iokit-property "IOPlatformSerialNumber") (iokit-property "IOPlatformUUID") (iokit-property "serial-number")
   (iokit-property "mlb-serial-number") (iokit-property "Serial Number") (iokit-property "SerialNumber")
-  (iokit-property "USB Serial Number") (iokit-property "kUSBSerialNumberString"))
+  (iokit-property "USB Serial Number") (iokit-property "kUSBSerialNumberString") (iokit-property "Device Characteristics"))
 (when (defined? 'syscall-unix) (deny syscall-unix (syscall-number SYS_gethostuuid)))
 EOF
   on address || telltale | while IFS= read -r p; do echo "(deny iokit-get-properties (iokit-property \"$p\"))"; done

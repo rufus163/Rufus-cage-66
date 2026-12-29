@@ -8,7 +8,7 @@ let everyday: Set<String> = ["local", "lan", "home", "home.arpa", "localdomain",
 func hasVPN(_ f: Facts) -> Bool { !f.tunnels.isEmpty || f.proxy != nil || f.cards.contains { isTunnel($0.card) && kind($0.address) != .near } }
 
 /// Your home, as in onlyvpn.sh
-let homeZone = "America/Los_Angeles", homeRegion = "US"
+let homeZone = "America/Los_Angeles", homeRegion = "US", homeLanguage = "en-US"
 func findings(_ f: Facts) -> [Finding] {
     var all: [Finding] = []
     func add(_ category: Category, _ level: Level, _ title: String, _ value: String, _ why: String, fix: String? = nil, action: Action? = nil, short: String, tags: [String] = []) {
@@ -196,15 +196,15 @@ func findings(_ f: Facts) -> [Finding] {
     let owner = f.fullName.split(separator: " ").contains { $0.count > 2 && f.computer.localizedCaseInsensitiveContains($0) }
     add(.person, owner ? .hint : .fine, "Name of the Mac", f.computer, owner ? "Your own name is in it." : "Your own name is not in it.", fix: owner ? "System Settings > General > About > Name." : nil, short: owner ? "has your name in it" : "does not have your name in it")
     // Behind the wall Claude is always shown those of your home, unless you switched that off
-    func atHome(_ title: String, _ shown: String, _ home: String, _ door: String, _ otherwise: String) {
-        if !f.wall || shown.isEmpty { add(.place, .hint, title, shown, otherwise, short: shown) }
+    func atHome(_ title: String, _ shown: String, _ home: String, _ door: String, _ otherwise: String, tags: [String] = []) {
+        if !f.wall || shown.isEmpty { add(.place, .hint, title, shown, otherwise, short: shown, tags: tags) }
         else if f.opened.contains(door) { add(.place, .mine, title, shown, "The one that is set on this Mac. You switched off that Claude is shown the one of your home.", short: "\(shown), opened by me") }
         else if shown == home { add(.place, .fine, title, shown, "The one of your home, which Claude is always shown, wherever you are.", short: shown) }
         else { add(.place, .real, title, shown, "Claude should be shown \(home), the one of your home, but it is shown this one.", fix: "Do not start Claude this way until this is repaired.", short: "shows \(shown)") }
     }
     atHome("Time zone", f.zone, homeZone, "zone", "Follows where your Mac is, unless you set it by hand. Websites get it too.")
     atHome("Region", f.region, homeRegion, "region", "From System Settings > General > Language & Region.")
-    add(.place, .hint, "Languages", f.languages.joined(separator: ", "), "In your order of preference. Websites get them too.", short: f.languages.joined(separator: ", "), tags: f.languages)
+    atHome("Languages", f.languages.joined(separator: ", "), homeLanguage, "language", "In your order of preference. Websites get them too.", tags: f.languages)
     if !f.keyboards.isEmpty { add(.place, .hint, "Keyboards", f.keyboards.joined(separator: ", "), "Which languages you type in.", short: f.keyboards.joined(separator: ", "), tags: f.keyboards) }
     let ids = [f.serial, f.hardware].compactMap { $0 }
     if !ids.isEmpty { add(.mac, .hint, "Serial number and hardware ID", ids.joined(separator: "\n"), "They never change, so they recognise this Mac also with another account, another VPN or after a new installation. They do not say who or where you are.\(f.wall ? " The wall lets Claude see the real ones, as you chose." : "")", short: "readable") }
