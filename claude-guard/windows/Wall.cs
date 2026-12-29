@@ -250,6 +250,6 @@ class Wall : IDisposable {
         var sid = Account.Sid(Name); Firewall.Open(false, say); if (sid == null) return;
         First(sid, say); string yours = Kept.Text("home"); int files = 0; if (yours != null) Shut(sid, yours, say, n => files = n); say("your files closed again: " + files);
         var doors = new Doors(sid); doors.Was = Kept.Bytes("programs"); say(doors.Shut(false)); foreach (var s in System.Diagnostics.Process.GetProcesses().Select(p => p.SessionId).Distinct()) { try { Desktop.Names(s, sid, false); Desktop.Theme(s, sid, false); } catch (Exception e) { say(e.Message); } if (s != 0) try { There(s, sid, "off"); } catch (Exception e) { say(e.Message); } } 
-        say("your desktop closed"); Account.Remove(Name); say("account removed");
+        say("your desktop closed"); Account.Remove(Name, Store.Unjoin); say("account removed");
     }
 }
