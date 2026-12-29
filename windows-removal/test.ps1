@@ -21,7 +21,7 @@ function Now {
 }
 function Same($was, $what) { $d = @(Compare-Object $was @(Now)); Ok $what (-not $d) ($d | ForEach-Object { "$($_.SideIndicator) $($_.InputObject.Substring(0, [Math]::Min(600, $_.InputObject.Length)))" }) }
 # the script as a person starts it: a double click, and an answer
-function Remove_($answer, $file = "$dl\Remove Everything.cmd") { $t = [Diagnostics.Stopwatch]::StartNew(); Set-Content C:\answer.txt $answer; $o = cmd.exe /d /c "`"`"$file`" < C:\answer.txt 2>&1`"" | ForEach-Object { "$_" }; $script:rc = $LASTEXITCODE; $script:took = [int]$t.Elapsed.TotalSeconds; $o }
+function Remove_($answer) { $t = [Diagnostics.Stopwatch]::StartNew(); Set-Content C:\answer.txt $answer; Set-Content C:\double-click.cmd "@call `"$dl\Remove Everything.cmd`" $(if ($answer -eq '-y') { '-y' }) < C:\answer.txt 2>&1`r`n@exit /b %ERRORLEVEL%"; $o = & C:\double-click.cmd | ForEach-Object { "$_" }; $script:rc = $LASTEXITCODE; $script:took = [int]$t.Elapsed.TotalSeconds; $o }
 function GuardOn($file) {
     $p = Start-Process $file -ArgumentList '--setup' -Wait -PassThru; "   set up: $($p.ExitCode), version $((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Claude Guard').DisplayVersion)"
     $null = [Normal]::Run("`"$app`" --do=check", 'C:\', 200); for ($i = 0; $i -lt 200; $i++) { Start-Sleep 1; $t = [Normal]::Run("`"$app`" --do=state", 'C:\', 60); try { $s = $t | ConvertFrom-Json } catch { continue }; if ($s.Checked -and -not $s.Busy) { break } }
@@ -44,7 +44,7 @@ Quiet { git -C $repo fetch -q --depth 60 origin claude/brave-mendel-cqba72 }; $o
 if ($Part -eq 'real') {
     Quiet { git -C $repo fetch -q --depth 1 origin claude/friendly-volta-11f4xq }; Quiet { git -C $repo archive --format=zip --prefix=ClaudeCage-main/ -o "$dl\ClaudeCage-main.zip" FETCH_HEAD }; Expand-Archive "$dl\ClaudeCage-main.zip" $dl
     Start-Process python -ArgumentList "`"$dl\ClaudeCage-main\windows\test\proxy.py`" 1080 C:\cage-proxy.log" -WindowStyle Hidden; Start-Sleep 2; $t = [Diagnostics.Stopwatch]::StartNew(); $o = '' | cmd /c "`"$dl\ClaudeCage-main\windows\install.cmd`" -y --proxy 1080 2>&1"; "   Claude Cage: $LASTEXITCODE after $([int]$t.Elapsed.TotalSeconds) s"; $o | Select-Object -Last 5 | ForEach-Object { "      $_" }
-    $c = "$cage\app\claudecage.exe"; $o = '' | & $c -y native on 2>&1; "   native commands: $LASTEXITCODE $($o | Select-Object -Last 1)"; $o = '' | & $c login on 2>&1; "   at sign-in: $LASTEXITCODE"; $o = '' | & $c -y tune 2>&1; "   memory: $LASTEXITCODE $($o | Select-Object -Last 1)"; Set-Content C:\Users\Public\cage\shared.txt 'from the cage'
+    $c = "$cage\app\claudecage.exe"; $o = '' | & $c -y native on 2>&1; "   native commands: $LASTEXITCODE"; $o | ForEach-Object { "      $_" }; $o = '' | & $c login on 2>&1; "   at sign-in: $LASTEXITCODE"; $o = '' | & $c -y tune 2>&1; "   memory: $LASTEXITCODE $($o | Select-Object -Last 1)"; Set-Content C:\Users\Public\cage\shared.txt 'from the cage'
     Ok 'Claude Cage is there, with everything it can add' ((Test-Path "$cage\app\Claude Cage Native.exe") -and (Distros) -contains 'ClaudeCage' -and (Test-Path 'C:\Program Files\Claude Cage') -and (Test-Path 'HKLM:\SOFTWARE\Claude Cage\Sandboxes') -and (Test-Path "$h\.wslconfig"))
     # as in a browser: the new download gets another name than the old one that is still there
     Copy-Item 'C:\oldout\Claude Guard.exe' "$dl\Claude Guard.exe"; Copy-Item $Exe "$dl\Claude Guard (1).exe"; cmd /c "$repo\claude-check\windows\build.cmd C:\check" | Select-Object -Last 1; Copy-Item 'C:\check\Claude Check.exe' $desk; GuardOn "$dl\Claude Guard.exe"
@@ -74,5 +74,5 @@ if ($Part -eq 'real') { Ok 'and the downloads are' ($trash -match '^ClaudeCage-m
 
 '---- once more'; $o = Remove_ 'y'; Ok 'there is nothing any more' ($rc -eq 0 -and "$o" -match 'There is nothing of them') $o
 '---- a clean start with the newest one'; $new = (Get-ChildItem $dl -Filter 'Claude Guard*.exe')[0].FullName; GuardOn $new; Ok 'it is set up and works' ((Test-Path $app) -and (Get-Item $app).VersionInfo.FileVersion -match '^4\.1' -and (Get-LocalUser ClaudeGuard -ErrorAction SilentlyContinue))
-if ($Part -ne 'real') { '---- and off again, with -y'; $o = cmd.exe /d /c "`"`"$dl\Remove Everything.cmd`" -y 2>&1`""; $rc = $LASTEXITCODE; Ok 'gone' ($rc -eq 0) $o; Same $before 'Windows is as it was before any of them' }
+if ($Part -ne 'real') { '---- and off again, with -y'; $o = Remove_ '-y'; Ok 'gone' ($rc -eq 0) $o; Same $before 'Windows is as it was before any of them' }
 "$bad wrong"; exit $bad
