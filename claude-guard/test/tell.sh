@@ -28,18 +28,7 @@ echo "--- Claude Code alone, and the VPN gets another address: the window asks a
 C=~/.config/onlyvpn; mkdir -p /tmp/cc; printf '#include <unistd.h>\nint main() { for (;;) sleep(1); }\n' > /tmp/cc/c.c; clang -o /tmp/cc/claude /tmp/cc/c.c; bash /tmp/confirm; (PATH="/tmp/cc:$PATH" ONLYVPN_GUARD="$G" script -q /dev/null bash "$W" code > /tmp/cc/said 2>&1 &)
 for i in $(seq 60); do sleep 1; [ -n "$(cat $C/gate.*.state 2>/dev/null)" ] && break; done; cut -f1 $C/gate.*.state; cc() { ps -axo state=,command= | grep '[/]tmp/cc/claude' | grep -v sandbox-exec | cut -c1; }; open "$A"; sleep 5; cp $C/addresses /tmp/addresses; echo 192.0.2.1 > $C/addresses; kill -USR1 $(cat $C/gate.*.watch); sleep 7; shot codeasks
 "$G" --told | tee /tmp/told; grep -q 'Claude Code is paused | .*confirm it in Claude Guard' /tmp/told && [ "$(cc | sort -u)" = T ] && yes "Claude Code is frozen, and it says where to confirm the address" || no "not told, or not frozen: $(cc) $(tail -3 /tmp/cc/said)"
-press() { osascript -e 'tell application "System Events" to tell process "Claude Guard"
-  repeat with e in (entire contents of window 1)
-    try
-      if role of e is "AXButton" and (name of e is "'"$1"'" or description of e is "'"$1"'" or title of e is "'"$1"'") then
-        click e
-        return "pressed"
-      end if
-    end try
-  end repeat
-end tell
-return "no such button"'; }
-osascript -e 'tell application "Claude Guard" to activate'; sleep 3; press "Yes, That Is My VPN"; for i in $(seq 20); do sleep 0.5; [ "$(cc | sort -u)" = T ] || break; done; [ -n "$(cc)" ] && ! cc | grep -q T && yes "after the click on Yes, it goes on" || no "it does not go on: $(cc)"; shot codegoes; cp /tmp/addresses $C/addresses; pkill -f /tmp/cc/claude; sleep 3; ls $C | grep -E '^gate' && no "notes are left behind" || yes "and its notes are gone after it"
+osascript -e 'tell application "Claude Guard" to activate'; sleep 3; /tmp/click 0.233 0.318; for i in $(seq 20); do sleep 0.5; [ "$(cc | sort -u)" = T ] || break; done; [ -n "$(cc)" ] && ! cc | grep -q T && yes "after the click on Yes, it goes on" || no "it does not go on: $(cc)"; shot codegoes; cp /tmp/addresses $C/addresses; pkill -f /tmp/cc/claude; sleep 3; ls $C | grep -E '^gate' && no "notes are left behind" || yes "and its notes are gone after it"
 echo "--- the window is closed, and then Claude is quit in Claude"
 osascript -e 'tell application "Claude Guard" to activate'; sleep 1; bash /tmp/confirm; /tmp/click in "Claude Guard" -60 -28 > /dev/null; seen=''; for i in $(seq 90); do sleep 1; pgrep -f 'ClaudeGuard --data' > /dev/null && seen=1; [ "$seen" = 1 ] && ! pgrep -f 'onlyvpn.sh guardcheck' > /dev/null && break; done; sleep 2; /tmp/click in "Claude Guard" -70 -28 > /dev/null; sleep 4; for i in $(seq 200); do pgrep -f "onlyvpn.sh update" > /dev/null || break; sleep 1; done; sleep 2; bash /tmp/confirm; /tmp/click in "Claude Guard" -80 -28 > /dev/null
 for i in $(seq 90); do sleep 1; runs && break; done; sleep 12; osascript -e 'tell application "Claude Guard" to activate'; sleep 1; osascript -e 'tell application "System Events" to tell process "Claude Guard" to click (first button of window 1 whose subrole is "AXCloseButton")' > /dev/null 2>&1; sleep 2; runs && [ "$(w)" = 0 ] || no "Claude does not run, or the window is still there"; osascript -e 'quit app "Claude"'; for i in $(seq 30); do sleep 0.5; pgrep -f 'MacOS/ClaudeGuard$' > /dev/null || break; done
