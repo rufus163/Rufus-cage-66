@@ -105,6 +105,8 @@ static class Win {
     // ---------- jobs ----------
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern SafeFileHandle CreateJobObject(IntPtr security, string name);
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetInformationJobObject(SafeHandle job, int what, byte[] value, int size);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool AssignProcessToJobObject(SafeHandle job, IntPtr process);
+    public static void Into(SafeHandle job, System.Diagnostics.Process p) { Check(AssignProcessToJobObject(job, p.Handle) || p.HasExited, "job, a program in it"); }
     [DllImport("kernel32.dll")] public static extern bool TerminateJobObject(SafeHandle job, int code);
     /// Everything started in it stays in it and ends with it. `alone`: only the first program does. What that one starts is yours, and stays when it ends
     public static SafeFileHandle Job(bool alone = false) { var job = CreateJobObject(IntPtr.Zero, null); Check(!job.IsInvalid, "job"); var b = new byte[144]; BitConverter.GetBytes(alone ? 0x3000 : 0x2000).CopyTo(b, 16); Check(SetInformationJobObject(job, 9, b, 144), "job, its end"); return job; }

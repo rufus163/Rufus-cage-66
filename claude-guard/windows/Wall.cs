@@ -20,7 +20,8 @@ static class Kept {
     public static void List(string name, IEnumerable<string> all) { Text(name, string.Join("\n", all.Distinct())); }
     public static byte[] Bytes(string name) { string s = Text(name); try { return s == null ? null : Convert.FromBase64String(s); } catch (FormatException) { return null; } }
     /// Windows writes the registry to the disk when it sees fit. This waits until it has
-    public static void Flush() { using (var k = Registry.LocalMachine.OpenSubKey(Key, true)) if (k != null) k.Flush(); }
+    public static void Flush() { using (var k = Registry.LocalMachine.OpenSubKey(Key, true)) if (k != null) Win.Zero(RegFlushKey(k.Handle), "settings"); }
+    [DllImport("advapi32.dll")] static extern int RegFlushKey(SafeRegistryHandle key);
     /// Encrypted for Windows itself (the account that the service runs as)
     public static string Secret(string name) { string s = Text(name); if (s == null) return null; try { return Encoding.UTF8.GetString(Crypt(Convert.FromBase64String(s), false)); } catch (System.ComponentModel.Win32Exception) { return null; } catch (FormatException) { return null; } }
     public static void Secret(string name, string value) { Text(name, value == null ? null : Convert.ToBase64String(Crypt(Encoding.UTF8.GetBytes(value), true))); }
