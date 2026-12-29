@@ -198,9 +198,9 @@ On another drive all of that is in one folder, `D:\ClaudeGuard`, or `ClaudeGuard
 
 Only Windows and administrators can change the programs in there, and only Claude's account and administrators can read its data.
 
-An older version that has Claude on drive C: moves it when you update: everything is copied, then the new place counts, and only then the old one is deleted. Claude's sign-in, chats, settings and extensions stay. If something goes wrong halfway, Claude stays where it was. Later you can move it to another drive on the first page, while Claude is closed.
+An older version that has Claude on drive C: moves it when you update. First it looks whether there is room for all of it. Then everything is copied, compared file by file and written to the disk, then the new place counts, and only then the old one is deleted. Claude's sign-in, chats, settings and extensions stay. If something goes wrong halfway, Claude stays where it was. Later you can move it to another drive on the first page, while Claude is closed. Paths that stand in Claude's own lists are changed as well (plugins, projects, scheduled tasks), and links in there. A path that a program of yours keeps in a file of its own is not: a Python environment that Claude made there may have to be made again.
 
-If that drive is not there, because it is unplugged or locked, the check is red and Claude is not started, and nothing is made on drive C: instead.
+If that folder is not there, because the drive is unplugged or locked or another one has its letter, the check is red and Claude is not started, and nothing is made on drive C: instead.
 
 ## Remove it
 

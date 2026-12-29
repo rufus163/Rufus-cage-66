@@ -127,7 +127,7 @@ if ($machine) {
                     if (-not (Test-Path -LiteralPath $h)) { foreach ($k in $of) { Quiet { Remove-Item -LiteralPath $k.PSPath -Recurse -Force } } }
                 }
                 foreach ($d in Places) { foreach ($n in $parts) { Away "$d\$n" }; if (-not (Get-ChildItem -LiteralPath $d -Force -ErrorAction SilentlyContinue)) { Away $d } }
-                foreach ($d in $was) { if (-not (Test-Path "$($d.Substring(0, 2))\")) { $notes.Add("LEFT: drive $($d.Substring(0, 2)) is not there now. The folder $d on it was Claude's: delete it when the drive is back.") } }
+                foreach ($d in $was) { if (-not (Test-Path "$($d.Substring(0, 2))\")) { $notes.Add("LEFT: drive $($d.Substring(0, 2)) is not there now. Connect or unlock it and start this file once more: it copies your files out of $d to your desktop, and then deletes that folder.") } }
                 Away $guard; Away $guardData; Quiet { Remove-Item -LiteralPath $guardMenu -Force }; Quiet { Remove-Item $guardList -Recurse -Force }; Quiet { Remove-Item $guardLog -Recurse -Force }
                 # its rules in Windows' network filter can only be removed by its program. The note makes the next start of this file look for them again
                 if ($n = Rules) { if (-not (Test-Path $guardKey)) { Quiet { New-Item $guardKey -Force } }; $notes.Add("LEFT: $n rules of Claude Guard in Windows' network filter. They only concern the account that is gone. Save the newest Claude Guard.exe in the same folder as this file, and start this file again.") }
@@ -269,6 +269,7 @@ if ((Test-Path -LiteralPath $cage) -or (Distros) -contains 'ClaudeCage') {
         Say $(if (Test-Path -LiteralPath "$cage\app\goldcage.exe") { '  Want one back? Answer no, and get it in Claude Cage Native first, under My PC > What Claude Changed.' } else { "  Want one back? Answer no, and look in the folders called kept or old in $cage\profiles. The file log next to kept says which is which." }) }
     if ($held) { Say; Say "  What Claude made in your folders and Claude Cage held back ($($held.Count)), such as the .git folder of a project, is copied to your desktop first." }
 }
+$gone = @(Noted_ | Where-Object { -not (Test-Path "$($_.Substring(0, 2))\") }); if ($gone) { Say; Say "  Claude and what it keeps are in $($gone -join ', '), and that drive is not there now. Better answer no, and connect or unlock it first: only then can files of yours in there be copied to your desktop." }
 if ((Accounts) -or (Homes)) { Say; Say '  With Claude Guard go Claude''s sign-in there, and what Claude and its tools keep only in their own account, such as'; Say '  the history of Claude Code. Your files, if some are in there, are copied to your desktop first.' }
 if ($bin) { Say; Say 'This goes to the Recycle Bin, so you can still get it back:'; foreach ($x in $bin) { Say "  - $x$(if ($x -in $shared) { ', the folder that Claude Cage shared with your PC' } elseif ($x -in $guards) { ", version $(Short $x)" } elseif ($x -match '\\\.windows$') { ', where native commands of Claude Cage kept their settings' })" } }
 Say; Say 'This stays:'; Say '  - your own files, as they are now'; Say '  - the ordinary Claude app, your browsers and your VPN app'

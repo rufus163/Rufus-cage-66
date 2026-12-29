@@ -94,7 +94,7 @@ static class Habits {
             var j = new JavaScriptSerializer { MaxJsonLength = 64 << 20, RecursionLimit = 200 }; object x; var a = j.DeserializeObject(s) as Dictionary<string, object>; var servers = a != null && a.TryGetValue("mcpServers", out x) ? x as Dictionary<string, object> : null; if (servers == null) return null; bool any = false;
             foreach (var one in servers.Values.OfType<Dictionary<string, object>>().Where(o => o.ContainsKey("command"))) {
                 var env = one.TryGetValue("env", out x) ? x as Dictionary<string, object> : new Dictionary<string, object>(); if (env == null) continue; string was = j.Serialize(env); env = env.Where(v => !Ours(v.Key, v.Value as string)).ToDictionary(v => v.Key, v => v.Value);
-                if (all != null) foreach (var v in all.Where(v => Given.IsMatch(v.Key) && !env.Keys.Contains(v.Key, StringComparer.OrdinalIgnoreCase)).OrderBy(v => v.Key, StringComparer.Ordinal)) env[v.Key] = v.Value; if (j.Serialize(env) == was) continue; any = true; if (env.Count > 0) one["env"] = env; else one.Remove("env");
+                if (all != null) foreach (var v in all.Where(v => Given.IsMatch(v.Key) && !env.Keys.Contains(v.Key, StringComparer.OrdinalIgnoreCase)).OrderBy(v => v.Key, StringComparer.Ordinal)) env[v.Key] = v.Value; if (j.Serialize(env) == was && !(env.Count == 0 && one.ContainsKey("env"))) continue; any = true; if (env.Count > 0) one["env"] = env; else one.Remove("env");
             } return any ? Lines(j.Serialize(a)) : null;
         } catch (ArgumentException) { return null; } catch (InvalidOperationException) { return null; }
     }

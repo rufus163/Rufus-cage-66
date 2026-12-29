@@ -16,7 +16,7 @@ static class Claude {
     static string Place { get { return Path.Combine(Store.Programs, "Claude"); } }
     static Version Number(string s) { Version v; return Version.TryParse(s ?? "", out v) ? v : new Version(0, 0); }
     /// The newest one here, or null
-    public static string Version_ { get { try { return Directory.GetDirectories(Place).Select(Path.GetFileName).Where(d => Number(d) > new Version(0, 0) && File.Exists(Path.Combine(Place, d, @"app\claude.exe"))).OrderByDescending(Number).FirstOrDefault(); } catch (DirectoryNotFoundException) { return null; } } }
+    public static string Version_ { get { try { return Directory.GetDirectories(Place).Select(Path.GetFileName).Where(d => Number(d) > new Version(0, 0) && File.Exists(Path.Combine(Place, d, @"app\claude.exe"))).OrderByDescending(Number).FirstOrDefault(); } catch (IOException) { return null; } catch (UnauthorizedAccessException) { return null; } } }
     public static string Exe { get { string v = Version_; return v == null ? null : Path.Combine(Place, v, @"app\claude.exe"); } }
 
     internal static HttpWebRequest Ask(string url, int port) { ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12; var r = (HttpWebRequest)WebRequest.Create(url); r.Proxy = new WebProxy("127.0.0.1", port); r.UserAgent = "Mozilla/5.0"; r.Timeout = 30000; r.ReadWriteTimeout = 60000; return r; }
@@ -81,7 +81,7 @@ static class Code {
                 if (BitConverter.ToString(h.Hash).Replace("-", "").ToLowerInvariant() != sum) throw new InvalidDataException("The download of Claude Code is not what Anthropic published, so it was thrown away."); }
             far("Checking that it is Anthropic's own", 100); string by; if (!ClaudeHere.Whole(made, out by) || by != Claude.Anthropic) throw new InvalidDataException("The download of Claude Code is not signed by Anthropic, so it was thrown away.");
             // one that still runs can be put aside, but not replaced
-            foreach (string o in Directory.GetFiles(Folder, "old-*.exe")) try { File.Delete(o); } catch (IOException) { } catch (UnauthorizedAccessException) { } if (File.Exists(Exe)) File.Move(Exe, Path.Combine(Folder, "old-" + DateTime.UtcNow.Ticks + ".exe")); File.Move(made, Exe); File.WriteAllText(Number, version);
+            foreach (string o in Directory.GetFiles(Folder, "old-*.exe")) try { File.Delete(o); } catch (IOException) { } catch (UnauthorizedAccessException) { } if (File.Exists(Exe)) File.Move(Exe, Path.Combine(Folder, "old-" + DateTime.UtcNow.Ticks + ".exe")); File.Move(made, Exe); File.WriteAllText(Number, version); foreach (string o in Directory.GetFiles(Folder, "old-*.exe")) try { File.Delete(o); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         } finally { try { File.Delete(made); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
     }
 }

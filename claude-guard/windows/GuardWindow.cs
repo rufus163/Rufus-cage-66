@@ -47,10 +47,10 @@ class GuardWindow : Window {
     /// Which drive Claude is to be on, if there is more than one: the one that you chose before, or drive D:, so that the one with Windows stays free
     string place;
     void Kept_(string older) {
-        var others = Store.Others(); if (others.Count == 0) return; string before = Kept.Text("drive"); place = before != null && (before == Store.Own || Store.Wrong(before) == null) ? before : Store.Wrong("D:") == null ? "D:" : Store.Own;
+        var others = Store.Others(); if (others.Count == 0) return; string before = Kept.Text("move") ?? (Store.Place != null ? Store.Drive : Kept.Text("drive")); place = before != null && (before == Store.Drive || Store.Wrong(before) == null) ? before : Store.Wrong("D:") == null ? "D:" : Store.Own;      // one that it is on already stays, also if it cannot be read right now
         var all = Card("Where should Claude be kept?", "The Claude app, Claude Code and their data take 2 GB and more. On another drive they are in one folder, and drive " + Store.Own + " only gets the small part that Windows needs there." + (older != null && place != Store.Drive ? " What is on drive " + Store.Drive + " now is moved, with your sign-in, at the first check." : ""));
         foreach (string d in others.Concat(new[] { Store.Own })) {
-            string drive = d, no = d == Store.Own ? null : Store.Wrong(d), text = "Drive " + d + (d == Store.Own ? ", the one with Windows" : "") + (no == null ? ", " + Store.Size(Store.Free(d)) + " free" : ": cannot be used, " + no);
+            string drive = d, no = d == Store.Drive ? null : Store.Wrong(d), text = "Drive " + d + (d == Store.Own ? ", the one with Windows" : "") + (no == null ? ", " + Store.Size(Store.Free(d)) + " free" : ": cannot be used, " + no);
             var b = new RadioButton { Content = Look.Text(text, 14, no == null ? "Text" : "Dim"), IsChecked = d == place, IsEnabled = no == null, GroupName = "drive", VerticalContentAlignment = VerticalAlignment.Center }; AutomationProperties.SetName(b, text); b.Checked += (s, e) => place = drive; Divide(all); all.Children.Add(new Border { Padding = new Thickness(16, 9, 16, 9), Child = b });
         }
     }
@@ -125,7 +125,7 @@ class GuardWindow : Window {
         list.Children.Add(Space(Look.Text("Your files are not on this list: Claude can use them like any program of yours, on every drive. Only what a switch above hides, your VPN app's own files and what belongs to other people on this PC stay closed.", 13, "Dim"), 8, 0));
         if (Store.Others().Count > 0) {
             list.Children.Add(Space(Look.Text(Store.Place == null ? "The Claude app and its data are on drive " + Store.Own + ", the one with Windows." : "The Claude app and its data are on drive " + Store.Drive + ", in the folder " + Store.Place + ".", 13, "Dim"), 8, 0));
-            if (!s.Running && !s.Busy) foreach (string d in Store.Others().Concat(new[] { Store.Own }).Where(d => d != Store.Drive && (d == Store.Own || Store.Wrong(d) == null))) { string drive = d; var b = Look.Button("Move it to drive " + d + " (" + Store.Size(Store.Free(d)) + " free)", null, () => { Do("place", drive); Go(1); }, "Link"); b.HorizontalAlignment = HorizontalAlignment.Left; b.Margin = new Thickness(-6, 2, 0, 0); list.Children.Add(b); }
+            if (!s.Running && !s.Busy) foreach (string d in Store.Others().Concat(new[] { Store.Own }).Where(d => d != Store.Drive && Store.Wrong(d) == null)) { string drive = d; var b = Look.Button("Move it to drive " + d + " (" + Store.Size(Store.Free(d)) + " free)", null, () => { Do("place", drive); Go(1); }, "Link"); b.HorizontalAlignment = HorizontalAlignment.Left; b.Margin = new Thickness(-6, 2, 0, 0); list.Children.Add(b); }
         }
         Foot(new[] { Look.Button("Remove Claude Guard", null, Remove, "Link") }, Look.Button("Next", "\uE72A", () => Go(1), "Strong"));
     }

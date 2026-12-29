@@ -19,6 +19,8 @@ static class Kept {
     public static List<string> List(string name) { return (Text(name) ?? "").Split('\n').Where(x => x != "").ToList(); }
     public static void List(string name, IEnumerable<string> all) { Text(name, string.Join("\n", all.Distinct())); }
     public static byte[] Bytes(string name) { string s = Text(name); try { return s == null ? null : Convert.FromBase64String(s); } catch (FormatException) { return null; } }
+    /// Windows writes the registry to the disk when it sees fit. This waits until it has
+    public static void Flush() { using (var k = Registry.LocalMachine.OpenSubKey(Key, true)) if (k != null) k.Flush(); }
     /// Encrypted for Windows itself (the account that the service runs as)
     public static string Secret(string name) { string s = Text(name); if (s == null) return null; try { return Encoding.UTF8.GetString(Crypt(Convert.FromBase64String(s), false)); } catch (System.ComponentModel.Win32Exception) { return null; } catch (FormatException) { return null; } }
     public static void Secret(string name, string value) { Text(name, value == null ? null : Convert.ToBase64String(Crypt(Encoding.UTF8.GetBytes(value), true))); }
@@ -79,7 +81,7 @@ class Wall : IDisposable {
             // the engine that the Claude app is built on only gets a microphone if its account counts among those who sit at this PC
             hears = Win.Less(entered, Doors.Groups.Where(g => g != Doors.Here).ToArray()); Win.Trust(hears, Trust); Win.Policy(hears, 0);
             if (Kept.Text("marked") != Sid.Value) { Gently(windows); Win.Mark(windows, false, Trust); Win.Mark(@"USERS\" + Sid.Value, true, Trust); Win.Mark(@"USERS\" + Sid.Value + "_Classes", true, Trust); Kept.Text("marked", Sid.Value); }
-            Home = Store.Home(Sid, windows); if (Home != windows) Store.Tell(Variables, Home);
+            Home = Store.Home(Sid, windows); if (Home != windows) Store.Tell(Variables, Home); Store.Follow(Variables, Home, windows);
             There(session, Sid, "on"); Desktop.Names(session, Sid, true);
             network = Old(); if (network == 0) { network = Network.Make("Claude Guard"); Kept.Text("network", network + "@" + Boot); } passage = new Passage(network, Door, vpn, open, sure, allowed); Lent = new Lent(network); Rules();
             doors = new Doors(Sid) { Loop = Network.Cards(network), Localhost = Options.Localhost }; doors.Was = Kept.Bytes("programs"); Said.Append(doors.Shut(true)); Said.AppendLine("network folders lead to " + doors.Nowhere(entered)); Kept.Text("programs", doors.Was == null ? null : Convert.ToBase64String(doors.Was)); Settings();
@@ -131,7 +133,9 @@ class Wall : IDisposable {
     /// Once, before anything ran in there: later this folder is Claude's, and nothing with the rights of Windows should write in it
     public static void Gently(string home) { string f = Path.Combine(home, ".curlrc"); if (!File.Exists(f)) File.WriteAllText(f, "ssl-revoke-best-effort\n"); }
     /// The link by which the browser hands a sign-in back to Claude leads to the Claude in here
-    public void Links(string exe) {  using (var k = Registry.Users.CreateSubKey(Sid.Value + @"_Classes\claude")) { k.SetValue("", "URL:Claude"); k.SetValue("URL Protocol", ""); using (var c = k.CreateSubKey(@"shell\open\command")) c.SetValue("", "\"" + exe + "\" " + App + " \"%1\""); }
+    /// The app writes this anew at each start, without the switch that says where its data is. With the data on another drive that would open a second, empty Claude, so there only Claude Guard can change it
+    public void Links(string exe) { string at = Sid.Value + @"_Classes\claude"; Registry.Users.DeleteSubKeyTree(at, false); using (var k = Registry.Users.CreateSubKey(at)) { k.SetValue("", "URL:Claude"); k.SetValue("URL Protocol", ""); using (var c = k.CreateSubKey(@"shell\open\command")) c.SetValue("", "\"" + exe + "\" " + App + " \"%1\"");
+        if (Store.Place != null) { var a = new System.Security.AccessControl.RegistrySecurity(); a.SetSecurityDescriptorSddlForm("O:SYG:SYD:P(A;CI;KA;;;SY)(A;CI;KA;;;BA)(A;CI;KR;;;" + Sid.Value + ")"); k.SetAccessControl(a); } }
     }
     /// A terminal of Windows with Claude Code in it. When Claude Code ends, the terminal stays. (Started this way it is Windows' own old one: the newer one starts only for you.)
     /// The few lines are in a file, as that terminal takes a command apart wherever there is a space in a path
