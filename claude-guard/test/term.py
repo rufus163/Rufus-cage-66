@@ -37,6 +37,17 @@ def open_claude(w):
     k, t = w.mark(), time.time(); w.type('claude\r'); good = w.see(OPEN, 90, k); return good, round(time.time() - t, 1), w.said(k)
 
 tun = Tun(); w = window()
+if len(sys.argv) > 3:      # only this, so many times: the VPN away, an answer, and out. Every second time at once after the answer, and the second half with the part for local servers
+    for i in range(int(sys.argv[3])):
+        if i == int(sys.argv[3]) // 2: sh(f"sudo /bin/sh -c \"HOME=/var/root /bin/bash '{W}' guard-setup $(id -un)\"")
+        good, took, t = open_claude(w); tun.off(); f = until(frozen, 10); time.sleep(2); tun = Tun(); g = until(lambda: not frozen(), 30); k = w.mark(); w.type('back again\r'); a = w.see(ONCE, 40, k); time.sleep(i % 2 * 3); first = ''
+        for tries in range(1, 5):
+            k = w.mark(); w.type('\x03'); time.sleep(.4); w.type('\x03')
+            if w.see('ready> $', 6, k): break
+            first = first or w.said(k)[-300:]
+        else: tries = 0
+        e = until(lambda: not codes() and not engines(), 20, 0.2); say(good and f and g and a and tries == 1 and e is not None, f'round {i + 1}: open after {took}, frozen after {f}, goes on after {g}, out at try {tries}, nothing left after {e}') or print(repr(first), codes(), engines())
+    api.kill(); sys.exit(bad)
 print('--- opening it, talking to it'); good, took, t = open_claude(w); say(good, f'typed claude opens Claude Code, after {took} seconds') or print(t[-600:])
 c = codes(); say(bool(c) and all(x[1] == 'behind' for x in c), f'{len(c)} programs of it, all behind the wall') or print(who(c))
 k = w.mark(); w.type('hello there\r'); say(w.see(ONCE, 30, k), 'it answers')
