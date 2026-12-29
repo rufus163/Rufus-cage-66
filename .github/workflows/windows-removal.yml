@@ -1,0 +1,20 @@
+name: Removing everything from Windows
+# Installs the older apps for real, or breaks them, and tries "Remove Everything.cmd"
+on:
+  workflow_dispatch:
+  push:
+    paths: [ 'windows-removal/**', '.github/workflows/windows-removal.yml', '!**.md' ]
+concurrency: { group: 'windows-removal-${{ github.ref }}', cancel-in-progress: true }
+permissions: { contents: read }
+jobs:
+  remove:
+    strategy: { fail-fast: false, matrix: { include: [ { on: windows-2025, part: real }, { on: windows-2025, part: broken }, { on: windows-11-arm, part: broken }, { on: windows-2025, part: bare }, { on: windows-11-arm, part: bare } ] } }
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 45
+    defaults: { run: { shell: powershell } }
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build the newest Claude Guard
+        run: cmd /c "claude-guard\windows\build.cmd C:\out"; exit $LASTEXITCODE
+      - name: 'Remove everything, ${{ matrix.part }}'
+        run: .\windows-removal\test.ps1 -Part ${{ matrix.part }} -Exe 'C:\out\Claude Guard.exe'
