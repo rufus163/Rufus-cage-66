@@ -61,15 +61,16 @@ class Lent {
 
 /// Whether your own browser goes out through your VPN. Found out as you, as Windows keeps the way for browsers with your settings
 static class Road {
-    /// `port`: of your VPN app. `yours`: whether an address is one of your VPN's that you confirmed
-    public static bool Good(int port, Func<string, bool> yours) {
-        Uri by; try { by = Net.WindowsProxy("claude.ai"); } catch (Exception) { return false; } if (by != null && by.IsLoopback && by.Port == port) return true;
+    public static bool Good(int port, Func<string, bool> yours) { return Look(port, yours) == true; }
+    /// `port`: of your VPN app. `yours`: whether an address is one of your VPN's that you confirmed. Null: nobody answered, so it is not known
+    public static bool? Look(int port, Func<string, bool> yours) {
+        Uri by; try { by = Net.WindowsProxy("claude.ai"); } catch (Exception) { return null; } if (by != null && by.IsLoopback && by.Port == port) return true;
         // another way: big websites say which address they see, and never one of Claude's. Without a proxy, IPv6 could go another way than IPv4
         var sites = Gate.Big.Concat(by == null ? new[] { "api6.ipify.org" } : new string[0]); var got = sites.Select(s => Net.Within(9, () => { var a = s == "api6.ipify.org" ? Net.SeenBy(s, "/", null) : Net.SeenBy(s, by); return a == null ? null : a.Address; })).ToArray(); Task.WaitAll(got);
         return Judge(got.Take(Gate.Big.Length).Select(x => x.Result), got.Skip(Gate.Big.Length).Select(x => x.Result), yours);
     }
     /// Two of the big ones have to have answered, and every address that was seen has to be your VPN's. No answer over IPv6 is fine: then there is none
-    public static bool Judge(IEnumerable<string> big, IEnumerable<string> six, Func<string, bool> yours) { var a = big.Where(x => x != null).ToList(); return a.Count >= 2 && a.Concat(six.Where(x => x != null)).All(yours); }
+    public static bool? Judge(IEnumerable<string> big, IEnumerable<string> six, Func<string, bool> yours) { var a = big.Where(x => x != null).ToList(); if (!a.Concat(six.Where(x => x != null)).All(yours)) return false; return a.Count >= 2 ? true : (bool?)null; }
 }
 
 /// `claude://`, the kind of link by which a browser hands a sign-in back. While Claude is open in here, it leads in here
@@ -88,7 +89,11 @@ static class Scheme {
         if (now == Line) { if (had == "none") Registry.Users.DeleteSubKeyTree(at, false); else if (had == "bare") Registry.Users.DeleteSubKeyTree(at + @"\shell", false); else using (var c = Registry.Users.CreateSubKey(at + Command)) c.SetValue("", had.Substring(4)); } Kept.Text("scheme", null);
     }
     /// As you: whether Windows would really give such a link to Claude Guard, and not to another Claude on this PC
-    public static bool Ours() { var s = new StringBuilder(2000); int n = s.Capacity; return AssocQueryString(0x1000, 1, "claude", null, s, ref n) == 0 && s.ToString().IndexOf(Program.Exe, StringComparison.OrdinalIgnoreCase) >= 0; }
+    public static bool Ours() {
+        // which entry Windows takes: this one is called "claude" as the link is, one from the Store or one that you chose is not. The program in it is read directly, as Windows does not tell it for such an entry
+        var s = new StringBuilder(2000); int n = s.Capacity; if (AssocQueryString(0x1000, 20, "claude", null, s, ref n) != 0 || !s.ToString().Equals("claude", StringComparison.OrdinalIgnoreCase)) return false;
+        using (var c = Registry.ClassesRoot.OpenSubKey("claude" + Command)) return c != null && Line.Equals(c.GetValue("") as string, StringComparison.OrdinalIgnoreCase);
+    }
     public static bool Fine(string link) { return link != null && link.Length < 8000 && Regex.IsMatch(link, @"^claude:[!#-;=?-\[\]_a-z~]+$", RegexOptions.IgnoreCase); }
     /// As you: such a link was followed. Claude gets it and comes to the front. False: Claude is not open in here
     public static bool Back(string link) { if (!Fine(link) || Hand.Word(Talk.Say(new Dictionary<string, string> { { "do", "back" }, { "what", link } }), "go") != "yes") return false; Hand.Show(); return true; }
