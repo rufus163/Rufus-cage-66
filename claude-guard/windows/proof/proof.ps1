@@ -2,7 +2,7 @@
 param([string]$Option, [switch]$App, [switch]$Show)
 $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; $here = $PSScriptRoot; $numbers = @{ none = 1; box = 2; account = 3; firewall = 4; empty = 5; guard = 6; guardjob = 7; why = 8; guardlow = 9; guardhook = 10; guardmic = 11; feel = 12; guardeven = 13; guardpass = 14; guardless = 15; place = 16 }; $set = $numbers[$Option]
 New-Item -ItemType Directory -Force C:\cg | Out-Null; $src = Split-Path $here; $net = "$env:windir\Microsoft.NET\Framework64\v4.0.30319"
-& "$net\csc.exe" /nologo /optimize+ /codepage:65001 /platform:x64 /out:C:\cg\Proof.exe /lib:"$net\WPF" /r:System.Management.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll ('Account', 'Desktop', 'Doors', 'Firewall', 'Network', 'Opening', 'Passage', 'Reach', 'Self', 'Ways', 'Win' | ForEach-Object { "$src\$_.cs" }) "$here\Proof.cs" "$here\Hands.cs" "$here\Shares.cs"; if ($LASTEXITCODE) { exit 1 }
+& "$net\csc.exe" /nologo /optimize+ /codepage:65001 /platform:x64 /out:C:\cg\Proof.exe /lib:"$net\WPF" /r:System.Management.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll ('Account', 'Desktop', 'Doors', 'Firewall', 'Network', 'Opening', 'Passage', 'Reach', 'Self', 'Ways', 'Win' | ForEach-Object { "$src\$_.cs" }) "$here\Proof.cs" "$here\Hands.cs" "$here\Shares.cs" "$here\Libraries.cs"; if ($LASTEXITCODE) { exit 1 }
 icacls C:\cg /grant '*S-1-5-32-545:(OI)(CI)RX' /q | Out-Null
 Get-Process WWAHost, PickerHost -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force C:\cg\ran | Out-Null; Set-Content C:\cg\ran.cmd '@echo %USERNAME%>C:\cg\ran\%RANDOM%.txt'
 [Environment]::OSVersion.Version.ToString(); (Get-CimInstance Win32_OperatingSystem).Caption; "session $((Get-Process -Id $PID).SessionId), $env:PROCESSOR_ARCHITECTURE"
@@ -23,6 +23,7 @@ if ($Show) { $env:CG_SHOW = '14'; C:\cg\Proof.exe $Option $set "'C:\cg\Proof.exe
 if ($App) {
     # Claude Check, as it would see this PC from behind the same wall
     cmd /c "$src\..\..\claude-check\windows\build.cmd C:\cg" | Out-Host; "---- Claude Check, $Option"; C:\cg\Proof.exe $Option $set "'C:\cg\Claude Check.exe' --text --full"; Remove-Item "C:\cg\app-$Option.*" -ErrorAction SilentlyContinue
+    if ($Option -in 'none', 'guard') { "---- Windows' own libraries, $Option"; $env:CG_SHOW = '90'; C:\cg\Proof.exe $Option $set "'C:\cg\Proof.exe' dlls"; $env:CG_SHOW = $null; Remove-Item "C:\cg\app-$Option.*" -ErrorAction SilentlyContinue }
     Invoke-WebRequest "https://claude.ai/api/desktop/win32/$(if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' })/msix/latest/redirect" -OutFile C:\cg\Claude.msix -UseBasicParsing
     python -c "import zipfile,urllib.parse,os`nz=zipfile.ZipFile(r'C:\cg\Claude.msix')`nfor i in z.infolist():`n p=os.path.join(r'C:\cg\claude',urllib.parse.unquote(i.filename)); os.makedirs(os.path.dirname(p),exist_ok=True)`n if not i.is_dir(): open(p,'wb').write(z.read(i))"
     Get-ChildItem C:\cg\claude, C:\cg\claude\app | Format-Table Name, Length | Out-Host
