@@ -655,6 +655,7 @@ func become(_ command: [String]) -> Never {
         if words.count > 2, words[1] == "--own" { become(Array(words.dropFirst(2))) }
         if words.count > 4, words[1] == "--tell" { exit(tell(words[2], words[3], about: words[4])) }
         if option("--told") != nil { told(); exit(0) }
+        if let place = option("--code") { exit(Wall.terminal(in: URL(fileURLWithPath: place)) ? 0 : 1) }      // for tests: what "Open Claude Code..." does with a folder
         if words.count > 2, words[1] == "--responsible", let pid = Int32(words[2]) { print(responsible(for: pid)); exit(0) }
         if words.count > 2, words[1] == "--behind", let start = Int32(words[2]) { claudes(.start(start)).forEach { print($0.pid) }; exit(0) }
         if words.count > 2, words[1] == "--end" { let left = end(Int32(words[2]).map(Which.start) ?? .all); left.forEach { print($0) }; exit(left.isEmpty ? 0 : 1) }

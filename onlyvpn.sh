@@ -457,7 +457,7 @@ terminal() {  # terminal, or terminal off
   local f; f="$(shell_file)" || die "Only zsh and bash are known here. Start Claude Code with: bash $ME code"
   [ "${1:-}" = off ] || settled || die "Drag Claude Guard into your Applications folder and open it from there. Then turn this on"
   [ "${1:-}" != off ] || [ ! -e "$HOME/.ssh/config" ] || { awk '/^# onlyvpn: /{skip = 3} skip > 0 {skip--; next} {print}' "$HOME/.ssh/config" > "$CONF/ssh.new" && cat "$CONF/ssh.new" > "$HOME/.ssh/config"; rm -f "$CONF/ssh.new"; }
-  if terminal_set; then awk '/^# onlyvpn: claude/ {n = 12} n > 0 {n = /^# onlyvpn: end/ ? 0 : n - 1; next} {print}' "$f" > "$CONF/shell.new" && cat "$CONF/shell.new" > "$f"; rm -f "$CONF/shell.new"; fi
+  if terminal_set; then awk '/^# onlyvpn: claude/ {n = 12; next} n < 0 {n = 0; if (/^# onlyvpn: end/) next} n > 0 {n = /^}$/ ? -1 : n - 1; next} {print}' "$f" > "$CONF/shell.new" && cat "$CONF/shell.new" > "$f"; rm -f "$CONF/shell.new"; fi
   [ "${1:-}" != off ] || { echo "Removed. claude in a new Terminal window starts without the wall."; return; }
   [ ! -s "$f" ] || [ -z "$(tail -c 1 "$f")" ] || echo >> "$f"      # a last line without an end would swallow the first of these
   shell_lines >> "$f"
