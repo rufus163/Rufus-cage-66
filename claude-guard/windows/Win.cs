@@ -32,14 +32,14 @@ static class Win {
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool CreateRestrictedToken(SafeHandle token, int flags, int without, IntPtr sids, int privileges, IntPtr luids, int only, IntPtr restrict, out SafeFileHandle made);
     public static void Session(SafeHandle token, int session) { Check(SetTokenInformation(token, 12, ref session, 4), "session of the token"); }
     /// Without privileges, and no longer counted among these groups: what Windows allows to one of them is then not allowed here.
-    /// Every program normally has one more privilege: to pass through folders that are closed to it. That goes too, so one closed door closes all behind it
-    public static SafeFileHandle Less(SafeHandle token, params string[] groups) { using (var made = Fewer(token, groups)) return Kept(made); }
-    public static SafeFileHandle Fewer(SafeHandle token, params string[] groups) {
+    /// One privilege stays, which every program has: to pass through folders that are closed to it. Without it Windows tells no program the real path of a file,
+    /// and the Claude app then takes no file and no folder. So what is closed has to be closed itself, and not only the door before it (see Doors.Nowhere)
+    public static SafeFileHandle Less(SafeHandle token, params string[] groups) {
         var keep = new List<IntPtr>(); IntPtr list = Marshal.AllocHGlobal(16 * Math.Max(1, groups.Length)); keep.Add(list);
         for (int i = 0; i < groups.Length; i++) { IntPtr p = Pointer(new SecurityIdentifier(groups[i])); keep.Add(p); Marshal.WriteIntPtr(list, i * 16, p); Marshal.WriteInt64(list, i * 16 + 8, 0); }
         try { SafeFileHandle made; Check(CreateRestrictedToken(token, 1, groups.Length, list, 0, IntPtr.Zero, 0, IntPtr.Zero, out made), "smaller token"); return made; } finally { foreach (var k in keep) Marshal.FreeHGlobal(k); }
     }
-    /// The same, but it may no longer pass through closed folders
+    /// The same, but it may no longer pass through closed folders. (Only to compare: up to 4.1 Claude ran like that)
     public static SafeFileHandle Kept(SafeHandle token) { SafeFileHandle less; IntPtr pass = Marshal.AllocHGlobal(16); try { long luid; LookupPrivilegeValue(null, "SeChangeNotifyPrivilege", out luid); Marshal.WriteInt64(pass, luid); Marshal.WriteInt32(pass, 8, 0); Check(CreateRestrictedToken(token, 0, 0, IntPtr.Zero, 1, pass, 0, IntPtr.Zero, out less), "smaller token, folders"); return less; } finally { Marshal.FreeHGlobal(pass); } }
     public static IntPtr Pointer(SecurityIdentifier sid) { var b = new byte[sid.BinaryLength]; sid.GetBinaryForm(b, 0); IntPtr p = Marshal.AllocHGlobal(b.Length); Marshal.Copy(b, 0, p, b.Length); return p; }
     // ---------- how far Windows trusts a program ----------

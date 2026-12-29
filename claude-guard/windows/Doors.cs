@@ -72,6 +72,24 @@ class Doors {
     /// Opens one that version 1.0 closed, with a line that is only in that folder itself
     public static void Reopen(string d, SecurityIdentifier sid) { using (var h = Win.CreateFile(d, 0x60000, 7, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero)) { var was = h.IsInvalid ? null : Win.Security(h); var b = was == null ? null : Win.Refuse(was, sid, 0); if (b != null) Win.Security(h, b); } }
 
+    // ---------- network folders, by their names ----------
+    /// What \\server\folder leads to for Claude's programs
+    const string Dead = @"\Device\ClaudeGuardClosed";
+    /// Windows itself opens \\server\folder, for any program and past the VPN. Closing the device behind it is not enough, as every program may pass through what is closed to it.
+    /// But each sign-in can have names of its own for drives, and those come first. In that of Claude's account the name for all network folders ("UNC") leads nowhere.
+    /// It lasts as long as that sign-in, and only Windows itself can change it
+    public static void Nowhere(SafeHandle token) {
+        Win.Privilege("SeCreatePermanentPrivilege", "SeImpersonatePrivilege"); var about = new byte[56]; int n; Win.Check(GetTokenInformation(token, 10, about, 56, out n), "its sign-in");
+        if (Named(token) == Dead) return; string at = @"\Sessions\0\DosDevices\" + BitConverter.ToInt32(about, 12).ToString("x8") + "-" + BitConverter.ToInt32(about, 8).ToString("x8") + @"\UNC";
+        var sd = new RawSecurityDescriptor("O:SYG:SYD:(A;;0xF0001;;;SY)(A;;0x20001;;;WD)"); var b = new byte[sd.BinaryLength]; sd.GetBinaryForm(b, 0); IntPtr p = Marshal.AllocHGlobal(b.Length); Marshal.Copy(b, 0, p, b.Length);
+        try { using (var name = new NtName(at)) using (var to = new NtName(Dead)) { Marshal.WriteInt32(name.At, 24, 0x50); Marshal.WriteIntPtr(name.At, 32, p); SafeFileHandle h; Win.Nt(NtCreateSymbolicLinkObject(out h, 0xF0001, name.At, Marshal.ReadIntPtr(to.At, 16)), "closing network folders"); h.Dispose(); } } finally { Marshal.FreeHGlobal(p); }
+        if (Named(token) != Dead) throw new InvalidOperationException("Network folders could not be closed to Claude.");
+    }
+    /// What the name for network folders leads to, for programs of this sign-in
+    static string Named(SafeHandle token) { using (WindowsIdentity.Impersonate(token.DangerousGetHandle())) return Target("UNC"); }
+    [DllImport("ntdll.dll")] static extern int NtCreateSymbolicLinkObject(out SafeFileHandle h, int access, IntPtr attributes, IntPtr to);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetTokenInformation(SafeHandle token, int what, byte[] value, int size, out int need);
+
     // ---------- network folders, network cards and other drives, below what files and connections are ----------
     static readonly Regex Closed = new Regex(@"^(Mup|Dfs.*|PktMonDev|lxss|MQAC|HvService|VmSwitch|LLDPCTRL|Srv.*|LanmanRedirector|LanmanDatagramReceiver|WebDavRedirector|MRxDAV|RdpDr|TSClient|P9Rdr|Netb.*|NPF.*|Ndis|Ndisuio|NdisWan.*|NDMP\d+|Tcp6?|Udp6?|RawIp6?|Ip6?|Tdx|\{[0-9A-F-]{36}\}|HarddiskVolume\d+|HarddiskVolumeShadowCopy\d+|Volume.*|CdRom\d+|Floppy\d+|VeraCrypt.*|TrueCrypt.*|ImDisk.*|VBox.*|hgfs|vmhgfs.*|vsock)$", RegexOptions.IgnoreCase);
     // and whatever says that it has to do with networks, network folders or modems, except these two: programs talk to each other on this PC through them

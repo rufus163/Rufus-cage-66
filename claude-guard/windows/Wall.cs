@@ -73,8 +73,9 @@ class Wall : IDisposable {
         try { entered = Account.Enter(Name, password); } catch (System.ComponentModel.Win32Exception) { password = Account.Password(); Account.Make(Name, About, password, true); Kept.Secret("account", password); entered = Account.Enter(Name, password); }
         Sid = Account.Sid(Name); try {
             hive = Account.Load(entered, Name); Variables = Account.Variables(entered); Home = Variables["USERPROFILE"]; Win.Session(entered, session);
-            // it may not pass through what is closed to it: otherwise Windows opens network folders for it, past the VPN. Less trust than your programs have counts for windows
-            // and keys, and not for files, or Claude could change none of yours
+            // network folders have no name for it: Windows would open them past the VPN. Less trust than your programs have counts for windows and keys, and not for files,
+            // or Claude could change none of yours
+            Doors.Nowhere(entered);
             token = Win.Less(entered, Doors.Groups); Win.Trust(token, Trust); Win.Policy(token, 0);
             // the engine that the Claude app is built on only gets a microphone if its account counts among those who sit at this PC
             hears = Win.Less(entered, Doors.Groups.Where(g => g != Doors.Here).ToArray()); Win.Trust(hears, Trust); Win.Policy(hears, 0);
