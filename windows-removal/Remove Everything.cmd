@@ -15,7 +15,7 @@ if not defined REMOVE_NOPAUSE pause
 exit /b %RC%
 
 # === PowerShell
-param([switch]$y, [string]$machine)
+[CmdletBinding(PositionalBinding = $false)] param([switch]$y, [string]$machine)
 $ErrorActionPreference = 'Continue'; $ProgressPreference = 'SilentlyContinue'; Set-Location $env:SystemRoot
 $cage = "$env:LOCALAPPDATA\ClaudeCage"; $cageAll = "$env:ProgramFiles\Claude Cage"
 $guard = "$env:ProgramFiles\Claude Guard"; $guardData = "$env:ProgramData\Claude Guard"; $guardKey = 'HKLM:\SOFTWARE\Claude Guard'
@@ -84,6 +84,15 @@ if ($machine) {
                     if (-not $x.PSIsContainer) { $null = New-Item -ItemType Directory -Force $to; Copy-Item -LiteralPath $x.FullName "$to\$($x.Name)" -ErrorAction Stop }
                     elseif (Get-ChildItem -LiteralPath $x.FullName -Recurse -File -Force -Attributes !ReparsePoint -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne 'desktop.ini' -and $_.Extension -notin '.lnk', '.url' } | Select-Object -First 1) {
                         if (-not (Copied $x.FullName "$to\$($x.Name)")) { throw "The files in $($x.FullName) could not be copied to your desktop, so Claude Guard was left as it is." }
+                    }
+                }
+                # what was written for Claude Code in there, unless your own Claude Code has the very same
+                foreach ($n in 'CLAUDE.md', 'skills', 'commands', 'agents', 'output-styles', 'rules') {
+                    $d = "$h\.claude\$n"; if (-not (Test-Path -LiteralPath $d)) { continue }
+                    foreach ($f in $(if (Test-Path -LiteralPath $d -PathType Container) { Get-ChildItem -LiteralPath $d -Recurse -File -Force -Attributes !ReparsePoint -ErrorAction Stop } else { Get-Item -LiteralPath $d -Force })) {
+                        $rel = $f.FullName.Substring($h.Length); $own = "$($job.home)$rel"
+                        if ((Test-Path -LiteralPath $own) -and (Get-FileHash -LiteralPath $own).Hash -eq (Get-FileHash -LiteralPath $f.FullName).Hash) { continue }
+                        $null = New-Item -ItemType Directory -Force (Split-Path "$to$rel"); Copy-Item -LiteralPath $f.FullName "$to$rel" -ErrorAction Stop
                     }
                 }
                 if (Test-Path -LiteralPath $to) { $notes.Add("Files that were in the folder of Claude's own account are now in $to") }
@@ -168,16 +177,18 @@ function Held {
 function Memory {
     if (-not (Test-Path -LiteralPath $wsl)) { return }; $kb = [long]0; $null = [Remove.Native]::GetPhysicallyInstalledSystemMemory([ref]$kb); $gb = $kb -shr 20; $set = if ($gb -ge 16) { [Math]::Floor($gb * 3 / 4) } else { [Math]::Floor($gb / 2) + 1 }
     $now = [IO.File]::ReadAllLines($wsl); $at = [Array]::IndexOf($now, "memory=${set}GB"); if ($at -lt 0) { return }
-    if (-not (Test-Path -LiteralPath $wslWas)) { if (("$now" -replace '\s') -eq "[wsl2]memory=${set}GB") { '' }; return }
-    $was = @([IO.File]::ReadAllLines($wslWas) | Where-Object { $_ -match '^\s*memory\s*=' } | Select-Object -First 1); $new = @($now[0..$at] | Select-Object -SkipLast 1) + $was + @($now | Select-Object -Skip ($at + 1)); $new -join "`r`n"
+    if (-not (Test-Path -LiteralPath $wslWas)) { if (("$now" -replace '\s') -ne "[wsl2]memory=${set}GB") { return }; if (@(Distros) -ne 'ClaudeCage') { $s = "${wsl}: it allows Linux systems $set GB of memory. You or Claude Cage set that, and your other Linux system uses it"; if (-not $stays.Contains($s)) { $stays.Add($s) } } else { '' }; return }
+    $was = @([IO.File]::ReadAllLines($wslWas) | Where-Object { $_ -match '^\s*memory\s*=' -and $_ -ne "memory=${set}GB" } | Select-Object -First 1); $new = @($now[0..$at] | Select-Object -SkipLast 1) + $was + @($now | Select-Object -Skip ($at + 1)); if (("$new" -replace '\s') -eq '[wsl2]') { '' } else { $new -join "`r`n" }
 }
 
 # programs and downloads of this project in Downloads, on the desktop and in Documents. Known by what is in them, not only by their name
 $source = '(windows/app/Goldcage\.cs|claude-guard/windows/build\.cmd|claude-check/windows/build\.cmd|macos/desktop/root/usr/local/lib/cage/windows)$'
+$parts = '^(\.gitattributes|\.github|\.gitignore|LICENSE|README\.md|app|claude-check|claude-guard|compose[a-z.]*\.yaml|desktop|engine\.list|gateway|goldcage|install\.sh|macos|native|onlyvpn\.sh|windows|windows-removal|desktop\.ini)$'
 function OfThis($zip) {      # a ZIP counts only if there is nothing else in it: not a backup of yours in which a copy of this project is one of many things
     $all = @($zip.Entries | ForEach-Object { $_.FullName -replace '\\', '/' }); if (-not $all -or $all -match '(^|/)\.git/') { return $false }
     $files = @($all | Where-Object { $_ -notmatch '/$' }); if ($files -match '(^|/)Claude (Guard|Check)\.exe$' -and -not ($files -notmatch '(^|/)(Claude (Guard|Check)\.exe|README[^/]*|LICENSE[^/]*)$')) { return $true }
-    $top = @($all | ForEach-Object { ($_ -split '/')[0] } | Sort-Object -Unique); [bool]($all -match "^$source") -or ($top.Count -eq 1 -and [bool]($all -match "^[^/]+/$source"))
+    if (-not ($all -match "^$source") -and @($all | ForEach-Object { ($_ -split '/')[0] } | Sort-Object -Unique).Count -eq 1) { $all = @($all -replace '^[^/]+/' | Where-Object { $_ }) }
+    [bool]($all -match "^$source") -and -not (@($all | ForEach-Object { ($_ -split '/')[0] }) -notmatch $parts)
 }
 $guards = New-Object Collections.Generic.List[string]; $stays = New-Object Collections.Generic.List[string]
 function Fetched {
@@ -190,7 +201,12 @@ function Fetched {
                 if ($deep -gt 2 -or $x.Name -in 'node_modules', 'AppData', '.git' -or (($x.Attributes -band $link) -and $x.LinkType)) { continue }
                 if ('windows\app\Goldcage.cs', 'claude-guard\windows\build.cmd', 'claude-check\windows\build.cmd', 'macos\desktop\root\usr\local\lib\cage\windows' | Where-Object { Test-Path -LiteralPath "$($x.FullName)\$_" }) {
                     if (Test-Path -LiteralPath "$($x.FullName)\.git") { $stays.Add("$($x.FullName): a working copy (Git) of this project. Delete it yourself if you do not need it") }
-                    elseif ("$here\".StartsWith("$($x.FullName)\", 'OrdinalIgnoreCase')) { $stays.Add("$($x.FullName): the folder that this file is in. Delete it yourself afterwards") } else { $x.FullName }
+                    elseif ("$here\".StartsWith("$($x.FullName)\", 'OrdinalIgnoreCase')) { $stays.Add("$($x.FullName): the folder that this file is in. Delete it yourself afterwards") }
+                    elseif (Get-ChildItem -LiteralPath $x.FullName -Force | Where-Object Name -notmatch $parts) { $stays.Add("$($x.FullName): a copy of this project is in it, next to other things. Delete that part yourself") }
+                    else {
+                        # Explorer unpacks a ZIP into a folder of its name, in which the folder of the same name is
+                        $up = Split-Path $x.FullName; if ($deep -gt 0 -and (Split-Path $up -Leaf).StartsWith($x.Name, 'OrdinalIgnoreCase') -and -not (Get-ChildItem -LiteralPath $up -Force | Where-Object { $_.Name -notin $x.Name, 'desktop.ini' })) { $up } else { $x.FullName }
+                    }
                 } elseif ($deep -lt 2) { $todo.Enqueue(@($x.FullName, ($deep + 1))) }
             } elseif ($x.Extension -eq '.exe' -and $x.Name -match 'claude|guard|check') {
                 if ($x.VersionInfo.ProductName -eq 'Claude Guard') { if (-not $guards.Contains($x.FullName)) { $guards.Add($x.FullName) } } elseif ($x.VersionInfo.ProductName -eq 'Claude Check') { $x.FullName }
@@ -214,18 +230,18 @@ function FoundForYou {
 }
 function Sure($question) { if ($y) { return $true }; Write-Host "$question [y/N] " -NoNewline; "$([Console]::In.ReadLine())".Trim() -match '^(y|yes)$' }
 
-$forYou = @(FoundForYou); $forAll = @(FoundForAll); $shared = @(Shared); $chosen = @(Chosen); $fetched = @(Fetched | Sort-Object -Unique); $held = @(Held)
+$ok = $true; $forYou = @(FoundForYou); $forAll = @(FoundForAll); $shared = @(Shared); $chosen = @(Chosen); $fetched = @(Fetched | Sort-Object -Unique); $held = @(Held)
 # the newest Claude Guard.exe removes older ones, and is for installing afterwards. The others go
-$newest = @($guards | Where-Object { (Version_ $_) -ge [version]'4.1' } | Sort-Object { Version_ $_ }, { (Split-Path $_) -eq $here } | Select-Object -Last 1)
+$newest = @($guards | Where-Object { (Version_ $_) -ge [version]'4.1' } | Sort-Object { Version_ $_ }, { (Get-Item -LiteralPath $_).LastWriteTimeUtc }, { (Split-Path $_) -eq $here } | Select-Object -Last 1)
 $bin = $shared + @($chosen | ForEach-Object { "$_\.windows" } | Where-Object { Test-Path -LiteralPath "$_\home\AppData" }) + $fetched + @($guards | Where-Object { $_ -notin $newest })
-$hadCage = [bool]($forYou + $forAll -match '^Claude Cage'); $hadGuard = [bool]($forAll -match '^Claude Guard'); $places = 'in Downloads, on the desktop or in Documents'
+$hadCage = [bool]($forYou + $forAll -match '^Claude Cage'); $other = if ($newest) { 'other ' }; $places = 'in Downloads, on the desktop or in Documents'
 function Staying { foreach ($x in $stays) { Say "  - $x" } }
-if (-not $forYou -and -not $forAll -and -not $bin) { Say; Say "There is nothing of them on this PC: nothing is installed, and there is no download of them $places."; if ($stays) { Say 'Only this is there:'; Staying }; exit 0 }
+if (-not $forYou -and -not $forAll -and -not $bin) { Say; Say "There is nothing of them on this PC: nothing is installed, and there is no ${other}download of them $places."; if ($stays) { Say 'Only this is there:'; Staying }; if ($newest) { Say "To start fresh, open $($newest[0])" }; exit 0 }
 
-# which programs can remove Claude Guard: not one that is older than what is installed, as it would not know everything
+# which programs can remove Claude Guard: the installed one, and downloaded ones that are not older than that, as those would not know everything
 $removers = @(); if (Noted) {
     $has = try { [version](Get-ItemProperty $guardList -ErrorAction Stop).DisplayVersion } catch { [version]'0.0' }
-    $removers = @($guards) + "$guard\Claude Guard.exe" | Where-Object { (Test-Path -LiteralPath $_) -and (Version_ $_) -ge $has } | Sort-Object { Version_ $_ }, { $_ -in $newest } -Descending
+    $removers = @(@($guards) + "$guard\Claude Guard.exe" | Where-Object { (Test-Path -LiteralPath $_) -and ($_ -notin $guards -or (Version_ $_) -ge $has) } | Sort-Object { Version_ $_ }, { $_ -in $newest } -Descending)
     if (-not $removers) { Say; Say 'Parts of Claude Guard are on this PC, but not its program, and only that can take back what it changed in Windows.'; Say 'Save the newest "Claude Guard.exe" in the same folder as this file, then start this file again.'; Say 'Nothing was changed.'; exit 1 }
 }
 
@@ -237,7 +253,7 @@ if ((Test-Path -LiteralPath $cage) -or (Distros) -contains 'ClaudeCage') {
         Say $(if (Test-Path -LiteralPath "$cage\app\goldcage.exe") { '  Want one back? Answer no, and get it in Claude Cage Native first, under My PC > What Claude Changed.' } else { "  Want one back? Answer no, and look in the folders called kept or old in $cage\profiles. The file log next to kept says which is which." }) }
     if ($held) { Say; Say "  What Claude made in your folders and Claude Cage held back ($($held.Count)), such as the .git folder of a project, is copied to your desktop first." }
 }
-if ($hadGuard) { Say; Say '  With Claude Guard go Claude''s sign-in there, and what Claude and its tools keep only in their own account, such as'; Say '  the history of Claude Code. Your files, if some are in there, are copied to your desktop first.' }
+if ((Accounts) -or (Homes)) { Say; Say '  With Claude Guard go Claude''s sign-in there, and what Claude and its tools keep only in their own account, such as'; Say '  the history of Claude Code. Your files, if some are in there, are copied to your desktop first.' }
 if ($bin) { Say; Say 'This goes to the Recycle Bin, so you can still get it back:'; foreach ($x in $bin) { Say "  - $x$(if ($x -in $shared) { ', the folder that Claude Cage shared with your PC' } elseif ($x -in $guards) { ", version $(Short $x)" } elseif ($x -match '\\\.windows$') { ', where native commands of Claude Cage kept their settings' })" } }
 Say; Say 'This stays:'; Say '  - your own files, as they are now'; Say '  - the ordinary Claude app, your browsers and your VPN app'
 if ($newest) { Say "  - $($newest[0]), version $(Short $newest[0]), to install afterwards" }
@@ -256,7 +272,7 @@ Say; $notes = @(); $before = "$((Get-ItemProperty $guardKey -ErrorAction Silentl
 # first what needs your permission. Without it, nothing is removed at all
 if ($forAll) {
     Say 'Removing what belongs to the whole PC, in a window of its own...'; $said = "$env:TEMP\remove-$PID.txt"
-    $job = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes((@{ cage = $cage; exes = @($removers); desktop = $desktop; said = $said } | ConvertTo-Json -Compress)))
+    $job = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes((@{ cage = $cage; exes = @($removers); desktop = $desktop; home = $env:USERPROFILE; said = $said } | ConvertTo-Json -Compress)))
     try { $p = Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" -ArgumentList "/d /s /c `"`"$env:REMOVE_ME`" -machine $job`"" -Verb RunAs -PassThru -ErrorAction Stop; $p.WaitForExit() }
     catch { Say "Windows did not get your permission. ($($_.Exception.Message))"; Say 'Nothing was removed. Start this file again, and choose Yes when Windows asks.'; exit 1 }
     if (-not (Test-Path -LiteralPath $said)) { Say 'The window with administrator rights was closed before it was done. Start this file again.'; exit 1 }
@@ -264,16 +280,20 @@ if ($forAll) {
 }
 
 if ($hadCage) {
-    Say 'Stopping and deleting Claude Cage...'; End_ $cage; $ok = $true
+    Say 'Stopping and deleting Claude Cage...'; End_ $cage; $ok = $true; $held = @(Held)      # looked up again, as Claude may have gone on until now
     if ($held) {
         $to = Free "$desktop\Saved from Claude Cage"
-        foreach ($x in $held) { $at = "$to\$($x.To)"; $ok = $ok -and $(if (Test-Path -LiteralPath $x.From -PathType Container) { Copied $x.From $at } else { try { $null = New-Item -ItemType Directory -Force (Split-Path $at) -ErrorAction Stop; Copy-Item -LiteralPath $x.From $at -ErrorAction Stop; $true } catch { $false } }) }
-        if ($ok) { $notes += "Files that Claude made and Claude Cage held back, such as the .git folder of a project, are now in $to" } else { $notes += "LEFT: files that Claude made could not be copied from $cage to your desktop, so Claude Cage was left as it is." }
+        foreach ($x in $held) {
+            $at = Free "$to\$($x.To)"; if (Test-Path -LiteralPath $x.From -PathType Container) { $there = Copied $x.From $at } else { $there = try { $null = New-Item -ItemType Directory -Force (Split-Path $at) -ErrorAction Stop; Copy-Item -LiteralPath $x.From $at -ErrorAction Stop; $true } catch { $false } }
+            if (-not $there -and $ok) { $ok = $false; $notes += "LEFT: $($x.From) could not be copied to your desktop, so the folder and the Linux system of Claude Cage are still there. Copy it somewhere yourself and delete it there, then start this file again."; $bin = @($bin | Where-Object { $_ -notin $shared -and $_ -notlike '*\.windows' }) }
+        }
+        if ($ok) { $notes += "Files that Claude made and Claude Cage held back, such as the .git folder of a project, are now in $to" }
     }
 }
 if ($hadCage -and $ok) {
     if ((Distros) -contains 'ClaudeCage') {
-        Quiet { wsl.exe --terminate ClaudeCage }; Quiet { wsl.exe --unregister ClaudeCage }
+        # without WSL itself, wsl.exe would only offer to install it
+        if ((Test-Path "$env:ProgramFiles\WSL\wsl.exe") -or (Get-Service LxssManager -ErrorAction SilentlyContinue)) { Quiet { wsl.exe --terminate ClaudeCage }; Quiet { wsl.exe --unregister ClaudeCage } }
         # Windows still lists it, for example because WSL itself is gone: its files are in Claude Cage's folder, which goes
         Get-ChildItem $linux -ErrorAction SilentlyContinue | Where-Object { $_.GetValue('DistributionName') -eq 'ClaudeCage' -and "$($_.GetValue('BasePath'))" -replace '^\\\\\?\\' -like "$cage\*" } | ForEach-Object { $one = $_; Quiet { Remove-Item -LiteralPath $one.PSPath -Recurse -Force } }
     }
@@ -304,7 +324,7 @@ if (-not (Noted)) {
     }
 }
 if (Test-Path 'HKCU:\Software\Claude Check') { Quiet { Remove-Item 'HKCU:\Software\Claude Check' -Recurse -Force } }
-foreach ($f in Shortcuts) { if (-not ((Noted) -and (Test-Path -LiteralPath "$guard\Claude Guard.exe"))) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } }
+foreach ($f in Shortcuts) { if ($ok -ne $false -and -not ((Noted) -and (Test-Path -LiteralPath "$guard\Claude Guard.exe"))) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } }
 if ($bin) {
     Say 'Moving the rest to the Recycle Bin...'; Get-Process | Where-Object { $_.Path -and $_.Path -in $bin } | ForEach-Object { $one = $_; Quiet { $one | Stop-Process -Force; $one.WaitForExit(5000) } }
     foreach ($x in $bin) { if (Test-Path -LiteralPath $x) { Recycle $x } }
@@ -316,7 +336,7 @@ if ($left -or $reasons) {
     Say 'Not everything is gone yet:'; foreach ($x in $reasons + $left) { Say "  - $x" }
     Say 'Restart Windows (Restart, not Shut down), then start this file once more. If only a folder is left after that, delete it in Explorer.'; exit 1
 }
-Say "Done. Nothing of Claude Cage, Claude Cage Native, Claude Guard or Claude Check is installed any more, and there is no download of them $places."
+Say "Done. Nothing of Claude Cage, Claude Cage Native, Claude Guard or Claude Check is installed any more, and there is no ${other}download of them $places."
 if ($bin) { Say 'Look into the Recycle Bin before you empty it.' }; Say 'If one of them is pinned to the taskbar, right-click it there and unpin it.'; if ($newest) { Say "To start fresh, open $($newest[0])" }
 
 # WSL is Windows' own support for Linux. Claude Cage's setup installs it if it is missing, but other programs may use it by now

@@ -191,6 +191,8 @@ With the window of Claude Guard open as well it was up to 3.3 % before, and up t
 
 **Settings > Apps > Installed apps > Claude Guard > Uninstall**, or **Remove Claude Guard** in its window. That takes away the service, Claude's account with its sign-in and what Claude kept there, the downloaded Claude, all rules, and everything that was closed for that account, from this version and any older one. Folders you gave to Claude, and those that Claude Guard opened for it on your drives, stay, with the permissions they had before. A Claude app that you installed yourself is not touched.
 
+To get rid of everything from this project at once (Claude Cage, Claude Cage Native, Claude Guard, Claude Check and their downloads), save [`Remove Everything.cmd`](../../windows-removal/Remove%20Everything.cmd) next to the newest `Claude Guard.exe` and double-click it. It lists what it found and asks before it removes anything.
+
 ## For developers
 
 ```bat
