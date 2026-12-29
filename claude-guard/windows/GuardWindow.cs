@@ -125,7 +125,7 @@ class GuardWindow : Window {
         list.Children.Add(Space(Look.Text("Your files are not on this list: Claude can use them like any program of yours, on every drive. Only what a switch above hides, your VPN app's own files and what belongs to other people on this PC stay closed.", 13, "Dim"), 8, 0));
         if (Store.Others().Count > 0) {
             list.Children.Add(Space(Look.Text(Store.Place == null ? "The Claude app and its data are on drive " + Store.Own + ", the one with Windows." : "The Claude app and its data are on drive " + Store.Drive + ", in the folder " + Store.Place + ".", 13, "Dim"), 8, 0));
-            if (!s.Running && !s.Busy) foreach (string d in Store.Others().Concat(new[] { Store.Own }).Where(d => d != Store.Drive && Store.Wrong(d) == null)) { string drive = d; var b = Look.Button("Move it to drive " + d + " (" + Store.Size(Store.Free(d)) + " free)", null, () => { Do("place", drive); Go(1); }, "Link"); b.HorizontalAlignment = HorizontalAlignment.Left; b.Margin = new Thickness(-6, 2, 0, 0); list.Children.Add(b); }
+            if (!s.Running && !s.Busy && string.IsNullOrEmpty(s.Code)) foreach (string d in Store.Others().Concat(new[] { Store.Own }).Where(d => d != Store.Drive && Store.Wrong(d) == null)) { string drive = d; var b = Look.Button("Move it to drive " + d + " (" + Store.Size(Store.Free(d)) + " free)", null, () => { Do("place", drive); Go(1); }, "Link"); b.HorizontalAlignment = HorizontalAlignment.Left; b.Margin = new Thickness(-6, 2, 0, 0); list.Children.Add(b); }
         }
         Foot(new[] { Look.Button("Remove Claude Guard", null, Remove, "Link") }, Look.Button("Next", "\uE72A", () => Go(1), "Strong"));
     }

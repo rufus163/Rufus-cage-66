@@ -15,8 +15,10 @@ using System.Text.RegularExpressions;
 static class Store {
     /// No space in the name, as some programs cannot take one in the path of their home. And what is in it
     const string Name = "ClaudeGuard", House = "Account"; static readonly string[] Programs_ = { "Claude", "Claude Code" };
-    /// For some programs their home is not what a variable says but what Windows says, and that stays on its drive. Their folders there are links to the other drive. (Windows' ssh, Java, .NET, pip, uv, Edge)
-    static readonly string[] Joined = { ".ssh", ".m2", ".gradle", ".nuget", @"AppData\Local\NuGet", @"AppData\Local\pip", @"AppData\Local\uv", @"AppData\Roaming\uv", @"AppData\Local\Microsoft\Edge", @"AppData\Local\Microsoft\dotnet", @"AppData\Roaming\Microsoft\UserSecrets" };
+    /// For some programs their home is not what a variable says but what Windows says, and that stays on its drive. Their folders there are links to the other drive. (Windows' ssh, Java, .NET, pip, uv, GnuPG, Edge)
+    static readonly string[] Joined = { ".ssh", ".m2", ".gradle", ".nuget", @"AppData\Local\NuGet", @"AppData\Local\pip", @"AppData\Roaming\pip", @"AppData\Roaming\gnupg", @"AppData\Local\uv", @"AppData\Roaming\uv", @"AppData\Local\Microsoft\Edge", @"AppData\Local\Microsoft\dotnet", @"AppData\Roaming\Microsoft\UserSecrets" };
+    /// The same for other browsers, if one was used behind the wall
+    static readonly string[] Browsers = { @"AppData\Local\Google\Chrome", @"AppData\Local\BraveSoftware\Brave-Browser", @"AppData\Local\Mozilla", @"AppData\Roaming\Mozilla" };
     /// What Windows keeps in the account's folder for itself, and what it makes there for everybody
     static readonly string[] Windows_ = { "Microsoft", "Packages", "ConnectedDevicesPlatform", "Publishers", "Comms", "VirtualStore", "PeerDistRepub", "PlaceholderTileLogoFolder", "D3DSCache" }, Usual = { "3D Objects", "Contacts", "Desktop", "Documents", "Downloads", "Favorites", "Links", "Music", "OneDrive", "Pictures", "Saved Games", "Searches", "Videos" };
     /// What is in the account's folder on Windows' drive when Claude comes back to it waits in here meanwhile
@@ -50,7 +52,7 @@ static class Store {
     /// Where Claude's account has its files. `windows`: the folder that Windows made for it
     public static string Home(SecurityIdentifier sid, string windows) {
         if (Place == null) return windows; string home = Path.Combine(Place, House); Settle(home, sid);      // the folder itself is only made when things are moved there, never in passing
-        foreach (string j in Joined) {
+        foreach (string j in Joined.Concat(Browsers.Where(b => Directory.Exists(Path.Combine(home, b))))) {
             string at = Path.Combine(windows, j), to = Path.Combine(home, j); Directory.CreateDirectory(to); if (Directory.Exists(at)) { if (Link(at) || Directory.EnumerateFileSystemEntries(at).Any()) continue; Directory.Delete(at); }
             Directory.CreateDirectory(Path.GetDirectoryName(at)); Shell("mklink /j \"!A!\" \"!B!\"", at, to);
         } return home;
@@ -85,17 +87,18 @@ static class Store {
     public static string Move(Action<string> phase, Action<string> say) {
         string to = Kept.Text("move"), old = Place; if (to == null) return null; if (Same(to, Drive)) { Kept.Text("move", null); return null; } bool own = Same(to, Own); var clock = Stopwatch.StartNew();
         try {
-            Win.Privilege("SeBackupPrivilege", "SeRestorePrivilege", "SeSecurityPrivilege", "SeTakeOwnershipPrivilege", "SeCreateSymbolicLinkPrivilege"); if (Gone != null) throw new IOException("drive " + Gone + " is not there now"); string no = Wrong(to); if (no != null) throw new IOException(no);
-            // what is still there from an earlier move would mix with what comes now
-            if (!Undo()) throw new IOException("something of an earlier move is still in use"); Note(); foreach (string p in Kept.List("old").Where(p => Same(p.Substring(0, 2), to)).ToList()) { if (Ours(p) ? !Remove(p) : !Away(p)) throw new IOException(p + " from before is still in use"); Kept.List("old", Kept.List("old").Where(q => q != p)); }
+            Win.Privilege("SeBackupPrivilege", "SeRestorePrivilege", "SeSecurityPrivilege", "SeTakeOwnershipPrivilege", "SeCreateSymbolicLinkPrivilege"); if (Gone != null) throw new IOException("drive " + Gone + " is not there now");
+            // what is still there from an earlier move would mix with what comes now, and takes space
+            bool clean = Undo(); Note(); string left = null; foreach (string p in Kept.List("old").Where(p => Same(p.Substring(0, 2), to)).ToList()) if (Ours(p) ? Remove(p) : Away(p)) Kept.List("old", Kept.List("old").Where(q => q != p)); else left = p;
+            string no = Wrong(to); if (no != null) throw new IOException(no); if (!clean) throw new IOException("something of an earlier move is still in use"); if (left != null) throw new IOException(left + " from before is still in use");
             string windows = Windows, root = own ? null : Unused(to), from = old == null ? windows : Path.Combine(old, House), there = own ? windows : Path.Combine(root, House); bool data = from != null && Directory.Exists(from); if (data && there == null) throw new IOException("the folder that Windows made for Claude's account is not there");
             var not = data ? Without(from, own || old == null) : None; Func<string, bool> kept = j => j.Contains(@"\Microsoft\"); var steps = Programs_.Select(p => new[] { Path.Combine(old ?? Program.Folder, p), Path.Combine(root ?? Program.Folder, p) }).Concat(data && (own || old == null) ? Joined.Where(kept).Select(j => new[] { Path.Combine(from, j), Path.Combine(there, j) }) : new string[0][]).Where(s => Directory.Exists(s[0])).ToList();
             long need = steps.Sum(s => Bytes(s[0], None)) + (data ? Bytes(from, not) : 0); if (Free(to) < need + (1L << 30)) throw new IOException("it needs " + Size(need + (2L << 30) - 1) + ", and " + Size(Free(to)) + " are free");
-            if (windows != null) Unjoin(windows); if (own) SetAside(windows); Kept.Text("moving", own ? Own : root); Kept.Flush();
+            if (windows != null && old != null) Unjoin(windows); if (own) SetAside(windows); Kept.Text("moving", own ? Own : root); Kept.Flush();
             phase("Moving Claude to drive " + to + ", this once"); if (!own) Make(root, null); if (data && !own) Settle(there, Account.Sid(Wall.Name)); foreach (var s in steps) { Copy(s[0], s[1], None); Compare(s[0], s[1], None); }
             if (data) {
                 phase("Moving Claude's data to drive " + to + ", this once"); Copy(from, there, not); phase("Checking what was moved"); Compare(from, there, not); if (own) Merge(from, windows, say);
-                int links = Links(from, there, not, from, there, say); if (links > 0) say(links + " links in there lead to the new place"); Paths(there, from, old == null, say); Directory.CreateDirectory(Path.Combine(there, @"AppData\Local\Temp"));
+                int links = Links(from, there, not, from, there, say); string aside = own ? Path.Combine(windows, Aside) : null; if (aside != null && Directory.Exists(aside)) links += Links(aside, windows, None, windows, windows, say); if (links > 0) say(links + " links in there lead to the new place"); Paths(there, from, old == null, say); Directory.CreateDirectory(Path.Combine(there, @"AppData\Local\Temp"));
             }
             using (var h = Win.CreateFile(@"\\.\" + to, 0x40000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero)) if (h.IsInvalid || !FlushFileBuffers(h)) throw new IOException("Windows could not write it to the drive");
             if (from != null) Kept.List("homes", Kept.List("homes").Concat(new[] { from })); Kept.Text("from", old ?? Own); Kept.Flush();
@@ -107,19 +110,23 @@ static class Store {
         string half = Kept.Text("moving"), windows = Windows, aside = windows == null ? null : Path.Combine(windows, Aside);
         if (half != null) {
             // if it is what counts now, the move had come to its end, and only this note was left
-            if (Same(half, Own) ? Place != null : !Same(half, Place)) { bool all = true; if (!Same(half, Own)) all = Remove(half); else foreach (string p in Programs_.Select(p => Path.Combine(Program.Folder, p)).Concat(windows == null ? new string[0] : Strays(windows)).ToList()) all &= Away(p); if (!all) return false; }
+            if (Same(half, Own) ? Place != null : !Same(half, Place)) { bool all = true; if (!Same(half, Own)) { if (!Remove(half)) Kept.List("old", Kept.List("old").Concat(new[] { half })); } else foreach (string p in Programs_.Select(p => Path.Combine(Program.Folder, p)).Concat(windows == null ? new string[0] : Strays(windows)).ToList()) all &= Away(p); if (!all) return false; }
             Kept.Text("moving", null); Kept.Flush();
         }
         if (aside == null || !Directory.Exists(aside)) return true; if (Place == null) return Away(aside);
-        foreach (string p in Left(aside).ToList()) { string at = windows + p.Substring(aside.Length); Directory.CreateDirectory(Path.GetDirectoryName(at)); Directory.Move(p, at); } return Away(aside);
+        foreach (string p in Left(aside).ToList()) { string at = windows + p.Substring(aside.Length); Directory.CreateDirectory(Path.GetDirectoryName(at)); Shift(p, at); } return Away(aside);
     }
+    /// Whether the folder on Windows' drive is not as it was yet, after moving back there did not work. Claude must not be used then: what is written there now would be lost in putting it back
+    public static bool Halfway { get { string w = Windows, a = w == null ? null : Path.Combine(w, Aside); return Place != null && (Same(Kept.Text("moving"), Own) || a != null && Directory.Exists(a) && Left(a).Any()); } }
+    /// A scan for viruses or a backup can hold a file for a moment
+    static void Shift(string p, string at) { for (int i = 0; ; i++) try { Directory.Move(p, at); return; } catch (IOException) { if (i == 5) throw; System.Threading.Thread.Sleep(700); } }
     /// The folder that Windows made for the account, if there is one
     static string Windows { get { var sid = Account.Sid(Wall.Name); string p = sid == null ? null : Account.Home(sid); return p != null && Directory.Exists(p) ? p : null; } }
     static IEnumerable<string> Strays(string windows) { return Left(windows).Where(p => !p.EndsWith(@"\AppData\Local\Temp", StringComparison.OrdinalIgnoreCase)); }
     /// Some programs ask Windows for the account's folder, and could have written there while Claude was on another drive
     static void SetAside(string windows) {
         foreach (string p in Programs_.Select(p => Path.Combine(Program.Folder, p))) if (!Away(p)) throw new IOException(p + " from before is still in use");
-        if (windows == null) return; string aside = Path.Combine(windows, Aside); foreach (string p in Strays(windows).ToList()) { string at = aside + p.Substring(windows.Length); Directory.CreateDirectory(Path.GetDirectoryName(at)); Directory.Move(p, at); }
+        if (windows == null) return; string aside = Path.Combine(windows, Aside); foreach (string p in Strays(windows).ToList()) { string at = aside + p.Substring(windows.Length); Directory.CreateDirectory(Path.GetDirectoryName(at)); Shift(p, at); }
     }
     /// Of what was set aside, what is newer stays newer. And what programs have written below the folders that Windows keeps for itself comes along, which can fail without harm
     static void Merge(string from, string windows, Action<string> say) {
@@ -134,7 +141,7 @@ static class Store {
         // Windows' own program for it: with long paths, also what only its owner may read, and each file keeps its owner. Links it leaves to us (see Links). It ends when the service ends.
         // What it answers is below 8 if all went well
         if (!Directory.Exists(from)) return; Func<IEnumerable<string>, string, string> list = (all, what) => { string s = string.Join(" ", all.Select(n => "\"" + n + "\"")); return s == "" ? "" : what + s; }; string said; using (var job = Win.Job()) said = Ways.Run(Path.Combine(Environment.SystemDirectory, "robocopy.exe"), "\"" + from + "\" \"" + to + "\" /e /b /xj " + (newer ? "/xo" : "/is") + " /copy:DATO /dcopy:DAT /mt:16 /r:2 /w:1 /np /nfl /ndl /njh /njs" + list(not.Where(Directory.Exists), " /xd ") + list(not.Where(File.Exists), " /xf "), 7200, job);
-        var m = Regex.Match(said, @"^code (\d+)"); int code; said = Regex.Replace(said, @"\s+", " "); if (!m.Success || !int.TryParse(m.Groups[1].Value, out code) || code >= 8) throw new IOException("not everything could be copied. " + said.Substring(0, Math.Min(300, said.Length)));
+        var m = Regex.Match(said, @"^code (\d+)"); int code; said = Regex.Replace(said, @"\s+", " "); if (!m.Success || !int.TryParse(m.Groups[1].Value, out code) || code >= 8) { var why = Regex.Match(said, @"ERROR \d+ \(0x[0-9A-Fa-f]+\) (.+?)(?= Waiting \d+ seconds| \d{4}/\d\d/\d\d |$)"); string s = why.Success ? why.Groups[1].Value : said; throw new IOException("not everything could be copied. " + s.Substring(0, Math.Min(300, s.Length))); }
     }
     static readonly HashSet<string> None = new HashSet<string>();
     /// What is not taken along, each with its whole path: the account's part of the registry, what Windows keeps there for itself, and what the app makes anew
@@ -156,8 +163,8 @@ static class Store {
     static void Compare(string from, string to, HashSet<string> not) { string first = null; Walk(from, "", not, (p, size, a) => { if (size < 0 || first != null) return; var n = new FileInfo(@"\\?\" + Path.Combine(to, p)); if (!n.Exists || n.Length != size) first = p; }); if (first != null) throw new IOException("after copying, " + first + " is not the same as before"); }
     /// Links in there are made again: one that leads to something in the folder that moves leads to the new place. Windows' own ones, which stand for older names of folders, are there already
     static int Links(string root, string there, HashSet<string> not, string was, string now, Action<string> say) {
-        int n = 0; var mine = new HashSet<string>(Joined, StringComparer.OrdinalIgnoreCase); Walk(root, "", not, (p, size, a) => {
-            if (size != -2 || (a & FileAttributes.System) != 0 || mine.Contains(p)) return; string to = Path.Combine(there, p); if (Directory.Exists(@"\\?\" + to) || File.Exists(@"\\?\" + to)) return;
+        int n = 0; Walk(root, "", not, (p, size, a) => {
+            if (size != -2 || (a & FileAttributes.System) != 0) return; string to = Path.Combine(there, p); if (Directory.Exists(@"\\?\" + to) || File.Exists(@"\\?\" + to)) return;
             try { Reparse.Again(Path.Combine(root, p), to, (a & FileAttributes.Directory) != 0, t => Inside(t, was) ? now + t.Substring(was.Length) : t); n++; } catch (Exception e) { say("a link could not be made again: " + e.Message); }
         }); return n;
     }
@@ -186,13 +193,15 @@ static class Store {
         Kept.List("old", Kept.List("old").Concat(old)); Kept.Text("from", null);
     }
     /// What there is of Claude in the folder that Windows made for its account. What Windows keeps there for itself stays
+    /// too, and so do links that are Windows' own or ours. Any other link is meant itself: what it leads to is never touched
     static IEnumerable<string> Left(string windows) {
-        foreach (string p in Directory.GetFileSystemEntries(windows)) { string n = Path.GetFileName(p); if (Link(p) || Registry_(n) || Same(n, Aside) || Same(n, "AppData") || Same(n, "desktop.ini")) continue; if (!Usual.Contains(n, StringComparer.OrdinalIgnoreCase)) yield return p; else foreach (string q in Directory.GetFileSystemEntries(p)) if (!Link(q) && !Same(Path.GetFileName(q), "desktop.ini")) yield return q; }
-        foreach (string a in new[] { "Local", "LocalLow", "Roaming" }.Select(a => Path.Combine(windows, "AppData", a)).Where(Directory.Exists)) foreach (string p in Directory.GetDirectories(a)) if (!Link(p) && !Windows_.Contains(Path.GetFileName(p), StringComparer.OrdinalIgnoreCase)) yield return p;
+        Func<string, bool> stays = p => Same(Path.GetFileName(p), "desktop.ini") || Link(p) && ((File.GetAttributes(@"\\?\" + p) & FileAttributes.System) != 0 || Joined.Concat(Browsers).Any(j => Same(Path.Combine(windows, j), p)));
+        foreach (string p in Directory.GetFileSystemEntries(windows)) { string n = Path.GetFileName(p); if (Registry_(n) || Same(n, Aside) || Same(n, "AppData") || stays(p)) continue; if (Link(p) || !Directory.Exists(p) || !Usual.Contains(n, StringComparer.OrdinalIgnoreCase)) yield return p; else foreach (string q in Directory.GetFileSystemEntries(p)) if (!stays(q)) yield return q; }
+        foreach (string a in new[] { "Local", "LocalLow", "Roaming" }.Select(a => Path.Combine(windows, "AppData", a)).Where(Directory.Exists)) foreach (string p in Directory.GetFileSystemEntries(a)) if (!stays(p) && !Windows_.Contains(Path.GetFileName(p), StringComparer.OrdinalIgnoreCase)) yield return p;
         foreach (string j in Joined.Where(j => j.Contains(@"\Microsoft\")).Select(j => Path.Combine(windows, j))) if (Directory.Exists(j) && !Link(j)) yield return j;
     }
     /// The links to the other drive. Windows would not remove the account's folder with them in it
-    public static void Unjoin(string windows) { foreach (string at in Joined.Select(j => Path.Combine(windows, j))) if (Directory.Exists(at) && Link(at)) Directory.Delete(at); }
+    public static void Unjoin(string windows) { foreach (string at in Joined.Concat(Browsers).Select(j => Path.Combine(windows, j))) if (Directory.Exists(at) && Link(at)) Directory.Delete(at); }
     /// The folders that it is or was in on other drives, for the removal
     public static List<string> All() { return new[] { Place, Kept.Text("moving"), Kept.Text("from") }.Concat(Kept.List("old")).Where(p => p != null && Ours(p)).Distinct(StringComparer.OrdinalIgnoreCase).ToList(); }
     /// Takes one of these folders away. What somebody else has put into it stays. False: something of ours is still there
