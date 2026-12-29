@@ -650,17 +650,33 @@ struct GuardApp: App {
 }
 
 // ---------- other ways to be started ----------
+/// While the window of Claude Guard is in front, macOS asks it whether to show a message after all. It may also ask the short process that
+/// sends it, and takes no answer for a no: then nobody would see it
+final class Shows: NSObject, UNUserNotificationCenterDelegate {
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent note: UNNotification, withCompletionHandler answer: @escaping (UNNotificationPresentationOptions) -> Void) { answer([.banner, .list]) }
+}
 /// A notification, for the watch. It takes the place of the last one about the same. Returns 0, or 3 if you do not want them
 func tell(_ title: String, _ text: String, about: String) -> Int32 {
-    let center = UNUserNotificationCenter.current(), done = DispatchSemaphore(value: 0); var may = false, code: Int32 = 1
-    center.requestAuthorization(options: [.alert, .sound]) { yes, _ in may = yes; done.signal() }      // only asks you if it never did
-    guard done.wait(timeout: .now() + 20) == .success, may else { return 3 }
-    let note = UNMutableNotificationContent(); note.title = title; note.body = text; note.threadIdentifier = about
-    center.getDeliveredNotifications { old in
-        center.removeDeliveredNotifications(withIdentifiers: old.filter { $0.request.content.threadIdentifier == about }.map(\.request.identifier))
-        center.add(UNNotificationRequest(identifier: "\(about)-\(UUID().uuidString)", content: note, trigger: nil)) { wrong in code = wrong == nil ? 0 : 1; if let wrong { print(wrong) }; done.signal() }
+    let center = UNUserNotificationCenter.current(), shows = Shows(), beat = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { _ in }; center.delegate = shows; defer { withExtendedLifetime(shows) { beat.invalidate() } }
+    var may = false, listed = false, there = false, code: Int32 = 1
+    func ask(_ seconds: Double, _ what: (@escaping () -> Void) -> Void) -> Bool {      // waits for the answer, and meanwhile answers macOS itself
+        let done = DispatchSemaphore(value: 0), end = Date() + seconds; what { done.signal() }
+        while done.wait(timeout: .now()) != .success { if Date() > end { return false }; _ = RunLoop.main.run(mode: .default, before: Date() + 0.05) }; return true
     }
-    return done.wait(timeout: .now() + 10) == .success ? code : 1
+    guard ask(20, { ok in center.requestAuthorization(options: [.alert, .sound]) { yes, _ in may = yes; ok() } }), may else { return 3 }      // only asks you if it never did
+    let note = UNMutableNotificationContent(), id = "\(about)-\(UUID().uuidString)"; note.title = title; note.body = text; note.threadIdentifier = about
+    _ = ask(5) { ok in center.getNotificationSettings { s in listed = s.notificationCenterSetting == .enabled; ok() } }
+    _ = ask(5) { ok in center.getDeliveredNotifications { old in center.removeDeliveredNotifications(withIdentifiers: old.filter { $0.request.content.threadIdentifier == about }.map(\.request.identifier)); ok() } }
+    for turn in 1...3 {
+        if turn > 1 { print("not in the list of macOS, sent again") }
+        guard ask(10, { ok in center.add(UNNotificationRequest(identifier: id, content: note, trigger: nil)) { wrong in code = wrong == nil ? 0 : 1; if let wrong { print(wrong) }; ok() } }) else { return 1 }
+        for _ in 0..<10 {      // has it arrived? If you want no list, that cannot be seen
+            _ = ask(5) { ok in center.getDeliveredNotifications { all in there = all.contains { $0.request.identifier == id }; ok() } }
+            if there { return code }; _ = ask(0.2) { _ in }
+        }
+        if !listed { break }
+    }
+    return listed ? 1 : code
 }
 /// What macOS shows of ours in its list, for tests
 func told() {
