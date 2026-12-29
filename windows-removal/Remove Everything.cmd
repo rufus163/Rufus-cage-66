@@ -76,13 +76,17 @@ if ($machine) {
         End_ $cageAll; Away $cageAll; Quiet { Remove-Item 'HKLM:\SOFTWARE\Claude Cage' -Recurse -Force }
 
         if (@(FoundForAll) -match '^Claude Guard' -or (Rules)) {
+            # Claude in there ends first, so that nothing is written any more: its windows, then the service, which puts back what it changed while it ran
+            $service = { $s = Get-Service ClaudeGuard -ErrorAction SilentlyContinue; $s -and $s.Status -ne 'Stopped' }
+            Get-Process | Where-Object { $_.SessionId -ne 0 -and ($_.Name -like 'Claude Guard*' -or ($_.Path -and $_.Path.StartsWith("$guard\", 'OrdinalIgnoreCase'))) } | ForEach-Object { $one = $_; Quiet { $one | Stop-Process -Force } }
+            if (& $service) { Say 'Claude Guard: stopping it...'; Quiet { sc.exe stop ClaudeGuard }; for ($i = 0; $i -lt 60 -and (& $service); $i++) { Start-Sleep 1 }; if (& $service) { End_ $guard } }
             # files that ended up in the folder of Claude's own account, which goes: they are yours
             foreach ($h in Homes) {
                 $to = Free "$($job.desktop)\Saved from Claude Guard"
                 foreach ($x in Get-ChildItem -LiteralPath $h -Force -ErrorAction Stop) {
-                    if (($x.Attributes -band $link) -or $x.Name -match '^(\.|ntuser)' -or $x.Name -in 'desktop.ini', 'AppData', 'node_modules', '3D Objects', 'Contacts', 'Favorites', 'Links', 'Saved Games', 'Searches', 'OneDrive', 'IntelGraphicsProfiles', 'MicrosoftEdgeBackups') { continue }
+                    if (($x.Attributes -band $link) -or $x.Name -match '^(\.|ntuser)' -or $x.Name -in 'desktop.ini', 'AppData', 'node_modules', 'IntelGraphicsProfiles', 'MicrosoftEdgeBackups') { continue }
                     if (-not $x.PSIsContainer) { $null = New-Item -ItemType Directory -Force $to; Copy-Item -LiteralPath $x.FullName "$to\$($x.Name)" -ErrorAction Stop }
-                    elseif (Get-ChildItem -LiteralPath $x.FullName -Recurse -File -Force -Attributes !ReparsePoint -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne 'desktop.ini' -and $_.Extension -notin '.lnk', '.url' } | Select-Object -First 1) {
+                    elseif (Get-ChildItem -LiteralPath $x.FullName -Recurse -File -Force -Attributes !ReparsePoint -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne 'desktop.ini' -and $_.Extension -notin '.lnk', '.url', '.search-ms', '.searchconnector-ms' } | Select-Object -First 1) {
                         if (-not (Copied $x.FullName "$to\$($x.Name)")) { throw "The files in $($x.FullName) could not be copied to your desktop, so Claude Guard was left as it is." }
                     }
                 }
@@ -171,6 +175,10 @@ function Held {
     foreach ($f in Get-ChildItem -Path "$cage\profiles\*\pc\held", "$cage\removed-*\pc\held" -File -ErrorAction SilentlyContinue) { foreach ($line in [IO.File]::ReadAllLines($f.FullName)) {
         $w = $line -split "`t"; if ($w.Count -lt 3 -or $w[2] -ne '1') { continue }; $rel = [regex]::Replace($w[0], '%([0-9A-F]{2})', { param($m) [string][char][Convert]::ToInt32($m.Groups[1].Value, 16) }) -replace '/', '\'
         if (Test-Path -LiteralPath "$($f.DirectoryName)\side\$rel") { [pscustomobject]@{ From = "$($f.DirectoryName)\side\$rel"; To = $rel -replace ':' } }
+    } }
+    # and folders with one of these names at the top of your user folder: Windows has its own there, so Claude's were only kept in Claude Cage
+    foreach ($d in Get-Item -Path "$cage\profiles\*\pc\side", "$cage\removed-*\pc\side" -ErrorAction SilentlyContinue) { foreach ($n in 'Templates', 'Links', 'Contacts', 'Favorites', 'Searches', 'Recent', 'Tracing', 'Cookies', 'SendTo', 'NetHood', 'PrintHood', 'Start Menu', 'My Documents', 'Local Settings', 'Application Data', 'IntelGraphicsProfiles', 'MicrosoftEdgeBackups') {
+        $x = "$($d.FullName)\$n"; if ((Test-Path -LiteralPath $x -PathType Leaf) -or (Get-ChildItem -LiteralPath $x -Recurse -File -Force -ErrorAction SilentlyContinue | Where-Object Name -ne 'desktop.ini' | Select-Object -First 1)) { [pscustomobject]@{ From = $x; To = $n } }
     } }
 }
 # the memory that Linux systems may use, if Claude Cage has set it: what the file has to be again. '' if it has to go, nothing if it is not Claude Cage's
