@@ -20,7 +20,7 @@ jobs:
           import json, os, re
           only = set(re.findall(r'\[only (\w+)\]', os.environ.get('MESSAGE', '')))
           both = ['features', 'home', 'watch', 'refuse', 'drive', 'use', 'terminal', 'hands', 'signin', 'links', 'popups', 'real']
-          every = [('windows-2025', p) for p in ['window', 'upgrade', 'update'] + both] + [('windows-11-arm', p) for p in ['update'] + both]
+          every = [('windows-2025', p) for p in ['window', 'upgrade', 'update', 'move'] + both] + [('windows-11-arm', p) for p in ['update', 'move'] + both]
           print('list=' + json.dumps([{'on': o, 'part': p} for o, p in every if not only or p in only]))
           END
   use:

@@ -1,7 +1,7 @@
 // Claude Guard for Windows: opens the ordinary Claude app so that your VPN is its only way online, and so that it cannot read your
 // real address or your private files. This is where everything starts:
 //   "Claude Guard.exe"                 the window; sets itself up the first time
-//   ... --setup, --remove [--quiet]    putting it on this PC, and taking it off again (asks for administrator rights)
+//   ... --setup [--place=D:], --remove [--quiet]    putting it on this PC, with Claude on that drive, and taking it off again (asks for administrator rights)
 //   ... --service                      the part with the rights of Windows itself, started by Windows
 //   ... --links                        opens links for Claude, behind the wall
 //   ... --desktop, --clean             helpers of the service and of the removal, with the rights of Windows itself
@@ -21,11 +21,11 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 
-[assembly: AssemblyTitle("Claude Guard"), AssemblyProduct("Claude Guard"), AssemblyVersion("4.2.0.0"), AssemblyFileVersion("4.2.0.0"), AssemblyCopyright("Not made by Anthropic.")]
+[assembly: AssemblyTitle("Claude Guard"), AssemblyProduct("Claude Guard"), AssemblyVersion("5.0.0.0"), AssemblyFileVersion("5.0.0.0"), AssemblyCopyright("Not made by Anthropic.")]
 [assembly: TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 
 static class Program {
-    public const string Version = "4.2";
+    public const string Version = "5.0";
     public static readonly string Exe = Assembly.GetExecutingAssembly().Location, Folder = Path.GetDirectoryName(Exe), Data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Claude Guard");
     /// "x" of --name=x, and "" of --name
     public static string Option(string name) { return Environment.GetCommandLineArgs().Skip(1).Where(a => a == name || a.StartsWith(name + "=", StringComparison.Ordinal)).Select(a => a.Length > name.Length ? a.Substring(name.Length + 1) : "").FirstOrDefault(); }

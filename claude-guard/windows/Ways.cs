@@ -31,11 +31,11 @@ static class Ways {
     static string All(Table t, int row, params int[] families) { var s = new StringBuilder(); foreach (int f in families) { IntPtr p; int rc = t(f, out p); if (rc != 0) { s.AppendLine(Rc(rc)); continue; } int n = Marshal.ReadInt32(p); s.AppendLine(n + " rows"); s.AppendLine(Bytes(p, 8 + n * row)); FreeMibTable(p); } return s.ToString(); }
     delegate int Sized(IntPtr p, ref int size);
     static string Grown(Sized f) { int size = 1 << 16; for (int i = 0; ; i++) { IntPtr p = Marshal.AllocHGlobal(size); int was = size; try { int rc = f(p, ref size); if ((rc == 122 || rc == 111) && i < 5) { size = Math.Max(size, was * 2); continue; } return rc != 0 ? Rc(rc) : Bytes(p, Math.Min(size, was)); } finally { Marshal.FreeHGlobal(p); } } }
-    public static string Run(string exe, string line, int seconds = 25) {
+    public static string Run(string exe, string line, int seconds = 25, SafeHandle job = null) {
         var i = new ProcessStartInfo(exe, line) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true, CreateNoWindow = true };
         foreach (string v in new[] { "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY" }) i.EnvironmentVariables.Remove(v);
         using (var p = Process.Start(i)) {
-            p.StandardInput.Close(); var s = new StringBuilder(); p.OutputDataReceived += (o, e) => { if (e.Data != null) lock (s) s.AppendLine(e.Data); }; p.ErrorDataReceived += (o, e) => { if (e.Data != null) lock (s) s.AppendLine(e.Data); }; p.BeginOutputReadLine(); p.BeginErrorReadLine();
+            if (job != null) Win.Into(job, p); p.StandardInput.Close(); var s = new StringBuilder(); p.OutputDataReceived += (o, e) => { if (e.Data != null) lock (s) s.AppendLine(e.Data); }; p.ErrorDataReceived += (o, e) => { if (e.Data != null) lock (s) s.AppendLine(e.Data); }; p.BeginOutputReadLine(); p.BeginErrorReadLine();
             if (!p.WaitForExit(seconds * 1000)) { try { p.Kill(); } catch (Exception) { } lock (s) return s + "(stopped)"; } p.WaitForExit(); lock (s) return "code " + p.ExitCode + "\n" + s;
         }
     }

@@ -8,6 +8,8 @@ It is not a virtual machine: the Claude window is the normal one, on your normal
 
 Double-click **`Claude Guard.exe`** (or `build.cmd`, which makes it from the source in this folder with the compiler that is part of Windows). The first time, press **Set up**. Windows asks for administrator rights once.
 
+If this PC has more than one drive, you choose there which one Claude is kept on. Drive D: is chosen already if it can be used: it has to be built in or always plugged in, formatted with NTFS or ReFS, and have 5 GB free. See [Where Claude is kept](#where-claude-is-kept).
+
 If Windows says that it does not know the publisher: the program is not signed. Choose **More info > Run anyway**. If Smart App Control is on, Windows does not start unsigned programs at all.
 
 Then it leads you through three pages:
@@ -127,6 +129,7 @@ Setting up, checking and starting may take a while. Once Claude is open, it shou
 
 - **Files and folders**: any of your normal files, in any folder and on any drive, chosen in Claude itself. You give no folder by hand. That includes the settings of your programs, such as `.gitconfig`, `.bashrc` or those of VS Code; only the folder of programs that start with Windows it cannot change, and in place of your `.ssh` folder it has a copy. The dialogs for that come as fast as without the guard.
 - **What you set in your own Claude** is taken over before Claude opens: `CLAUDE.md`, skills, commands, agents, plugins, settings, MCP servers and the extensions of the Claude app. What you change in here later stays, and your own files are never touched. Keys that an extension keeps for you are locked to your own Windows account, so such an extension asks for its key once more.
+- **MCP servers of the Claude app** are started by the app with a few variables only, without those that lead through the VPN. Before Claude opens, Claude Guard writes them into Claude's copy of the app's settings (`claude_desktop_config.json`), next to what you set for each server. A server that you add while Claude is open gets them the next time Claude is started. Extensions bring their own settings, which are left as they are: one written for Node that goes online by itself, without looking at `HTTPS_PROXY`, does not get online in here.
 - **Git, SSH and GitHub** use your own sign-ins and keys, all through your VPN. Settings that lead to your VPN app's port, as one makes them for Git or npm, do no harm.
 - **Opening a folder, or "show in folder"**, happens in your own Explorer. Pictures, texts, PDF and Office files, sound and films open in your own programs, which go online by themselves as always. Web pages, scripts and everything that could contain a program open behind the wall or not at all.
 - **Links** open in your own browser, with your sign-ins and bookmarks, and websites see whatever address that browser has. So do pages of a local server that Claude runs (`http://localhost:3000`, for example), and sign-ins that come back to a program behind the wall: the port is lent to your browser as long as that server runs. Claude's own pages, such as signing in, only open there while your browser goes through your VPN too; the check says whether it does. If not, or if Windows would give the sign-in to another Claude app on this PC (an ordinary Claude that is installed as well, for example), that page opens in a browser behind the wall, and a notification says why. With the switch **Open links behind the wall** all of them open there.
@@ -186,6 +189,18 @@ Measured on two test PCs while Claude was open and nobody did anything, in perce
 | Windows Server 2025 | 0.8 % | 0.4 % |
 
 With the window of Claude Guard open as well it was up to 3.3 % before, and up to 1.9 % now. It rests in the background, and nothing runs once Claude and Claude Guard are closed. Where protection and energy pull apart, protection comes first: connections are always looked at, however long that takes.
+
+## Where Claude is kept
+
+The Claude app takes about 0.8 GB, for a moment twice as much while a new version is unpacked, and Claude Code about 0.3 GB for the terminal and as much again for the app. Add to that what the two keep: chats, sessions, extensions, and what npm, pip and other tools save for later.
+
+On another drive all of that is in one folder, `D:\ClaudeGuard`, or `ClaudeGuard2` if there is one already. Drive C: only keeps what Windows itself needs there: the small program and its log (a few MB), and the account's part of the registry with what Windows puts next to it. Programs find the folder through the variables that Windows has for it (`USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `TEMP`), the Claude app through its own switch `--user-data-dir`, and for some that ask Windows instead (Windows' `ssh`, Java, .NET, pip, uv, Edge) their folder on drive C: is a link to the other one. A program that asks Windows and is none of these still saves on drive C:.
+
+Only Windows and administrators can change the programs in there, and only Claude's account and administrators can read its data.
+
+An older version that has Claude on drive C: moves it when you update. First it looks whether there is room for all of it. Then everything is copied, compared file by file and written to the disk, then the new place counts, and only then the old one is deleted. If something goes wrong on the way, or the PC is switched off, Claude stays where it was, and what was copied until then is deleted again. Claude's sign-in, chats, settings and extensions stay. If something goes wrong halfway, Claude stays where it was. Later you can move it to another drive on the first page, while Claude is closed. Paths that stand in Claude's own lists are changed as well (plugins, projects, scheduled tasks), and links in there. A path that a program of yours keeps in a file of its own is not: a Python environment that Claude made there may have to be made again.
+
+If that folder is not there, because the drive is unplugged or locked or another one has its letter, the check is red and Claude is not started, and nothing is made on drive C: instead.
 
 ## Remove it
 

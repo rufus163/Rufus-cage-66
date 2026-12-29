@@ -1,4 +1,4 @@
-// The Claude app itself: Anthropic's own package, fetched from Anthropic through your VPN, checked and unpacked next to Claude Guard.
+// The Claude app itself: Anthropic's own package, fetched from Anthropic through your VPN, checked and unpacked next to Claude Guard, or on another drive (see Store.cs).
 // The one that you may have installed yourself is not touched. Runs in the service.
 using System;
 using System.Collections.Generic;
@@ -13,10 +13,10 @@ using System.Text.RegularExpressions;
 
 static class Claude {
     internal static string Kind { get { return Environment.GetEnvironmentVariable("PROCESSOR_ARCHITEW6432") == "ARM64" || Environment.GetEnvironmentVariable("PROCESSOR_ARCHITECTURE") == "ARM64" || System.Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER", EnvironmentVariableTarget.Machine) != null && Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER", EnvironmentVariableTarget.Machine).StartsWith("ARM") ? "arm64" : "x64"; } }
-    static string Place { get { return Path.Combine(Program.Folder, "Claude"); } }
+    static string Place { get { return Path.Combine(Store.Programs, "Claude"); } }
     static Version Number(string s) { Version v; return Version.TryParse(s ?? "", out v) ? v : new Version(0, 0); }
     /// The newest one here, or null
-    public static string Version_ { get { try { return Directory.GetDirectories(Place).Select(Path.GetFileName).Where(d => Number(d) > new Version(0, 0) && File.Exists(Path.Combine(Place, d, @"app\claude.exe"))).OrderByDescending(Number).FirstOrDefault(); } catch (DirectoryNotFoundException) { return null; } } }
+    public static string Version_ { get { try { return Directory.GetDirectories(Place).Select(Path.GetFileName).Where(d => Number(d) > new Version(0, 0) && File.Exists(Path.Combine(Place, d, @"app\claude.exe"))).OrderByDescending(Number).FirstOrDefault(); } catch (IOException) { return null; } catch (UnauthorizedAccessException) { return null; } } }
     public static string Exe { get { string v = Version_; return v == null ? null : Path.Combine(Place, v, @"app\claude.exe"); } }
 
     internal static HttpWebRequest Ask(string url, int port) { ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12; var r = (HttpWebRequest)WebRequest.Create(url); r.Proxy = new WebProxy("127.0.0.1", port); r.UserAgent = "Mozilla/5.0"; r.Timeout = 30000; r.ReadWriteTimeout = 60000; return r; }
@@ -67,7 +67,7 @@ static class Claude {
 
 /// Claude Code, for the terminal: Anthropic's own program, fetched from Anthropic through your VPN the first time that you open the terminal
 static class Code {
-    const string From = "https://downloads.claude.ai/claude-code-releases/"; public static string Folder { get { return Path.Combine(Program.Folder, "Claude Code"); } } public static string Exe { get { return Path.Combine(Folder, "claude.exe"); } } static string Number { get { return Path.Combine(Folder, "version.txt"); } }
+    const string From = "https://downloads.claude.ai/claude-code-releases/"; public static string Folder { get { return Path.Combine(Store.Programs, "Claude Code"); } } public static string Exe { get { return Path.Combine(Folder, "claude.exe"); } } static string Number { get { return Path.Combine(Folder, "version.txt"); } }
     public static string Version_ { get { try { return File.Exists(Exe) ? File.ReadAllText(Number).Trim() : null; } catch (IOException) { return null; } } }
     static string Text(string url, int port) { var r = Claude.Ask(url, port); r.AllowAutoRedirect = false; using (var a = r.GetResponse()) using (var s = new StreamReader(a.GetResponseStream())) return s.ReadToEnd(); }
     /// What the list of a version says about the program for this kind of PC: what it must be like, letter for letter
@@ -81,7 +81,7 @@ static class Code {
                 if (BitConverter.ToString(h.Hash).Replace("-", "").ToLowerInvariant() != sum) throw new InvalidDataException("The download of Claude Code is not what Anthropic published, so it was thrown away."); }
             far("Checking that it is Anthropic's own", 100); string by; if (!ClaudeHere.Whole(made, out by) || by != Claude.Anthropic) throw new InvalidDataException("The download of Claude Code is not signed by Anthropic, so it was thrown away.");
             // one that still runs can be put aside, but not replaced
-            foreach (string o in Directory.GetFiles(Folder, "old-*.exe")) try { File.Delete(o); } catch (IOException) { } catch (UnauthorizedAccessException) { } if (File.Exists(Exe)) File.Move(Exe, Path.Combine(Folder, "old-" + DateTime.UtcNow.Ticks + ".exe")); File.Move(made, Exe); File.WriteAllText(Number, version);
+            foreach (string o in Directory.GetFiles(Folder, "old-*.exe")) try { File.Delete(o); } catch (IOException) { } catch (UnauthorizedAccessException) { } if (File.Exists(Exe)) File.Move(Exe, Path.Combine(Folder, "old-" + DateTime.UtcNow.Ticks + ".exe")); File.Move(made, Exe); File.WriteAllText(Number, version); foreach (string o in Directory.GetFiles(Folder, "old-*.exe")) try { File.Delete(o); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         } finally { try { File.Delete(made); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
     }
 }

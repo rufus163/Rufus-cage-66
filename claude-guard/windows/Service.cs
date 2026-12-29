@@ -71,6 +71,8 @@ class Service : ServiceBase {
             case "closeother": foreach (var p in Others()) try { p.Kill(); } catch (Exception e) { Say("" + e); } Thread.Sleep(500); state.Loose = false; if (!state.Running) Check(null); break;
             case "switch": { var p = (about ?? "").Split(' '); if (p.Length == 2 && Options.All().Any(x => x.Id == p[0] && x.Lock == "")) Turn(p[0], p[1] == "open"); break; }
             case "country": Kept.Text("country", about); state.Warn = ""; lock (one) state.Rows = state.Rows.Where(r => r.Title != Found.Moved).ToList(); break;
+            // another drive for Claude and its data
+            case "place": if (state.Running) return Error("Close Claude first."); if (state.Busy) return Error("Claude Guard is still checking. Try it again in a moment."); try { Store.Want(about); } catch (InvalidOperationException e) { return Error(e.Message); } Check(null, true); break;
             case "update": if (!state.Running && !state.Busy) { state.Latest = "?"; Check(null); } break;
         }
         lock (one) { state.Switches = Options.All(); state.Opened = runs.Select(r => r.Kind).Where(k => k != "links" && k != "hand" && k != "browser").Distinct().ToList(); state.Home = Kept.Text("terminal") ?? home; state.Confirmed = Kept.List("confirmed"); state.Folders = Kept.List("folders"); state.New = gate.New.Select(n => n.Address + (n.Country == "" ? "" : "  (" + n.Country + ")")).ToList(); state.Pause = state.Running && gate.State != Why.Open ? Gate.Text(gate.State) : ""; state.Pausing = "" + gate.State; state.Port = port; state.Version = Claude.Version_ ?? ""; if (wall != null) { state.Passed = (int)wall.Passage.Passed; state.Refused = (int)wall.Passage.Refused; } return Talk.Json.Serialize(state); }
@@ -89,7 +91,7 @@ class Service : ServiceBase {
     }
     /// Your browser hands a sign-in back: the Claude in here gets it, as from Windows
     bool Back(string link) {
-        lock (one) { if (!Scheme.Fine(link) || wall == null || frozen || !Runs("claude")) return false; try { string exe = Claude.Exe; SafeFileHandle j; using (wall.Start("\"" + exe + "\" " + Wall.Flags + " \"" + link + "\"", Path.GetDirectoryName(exe), null, true, out j)) runs.Add(new Run { Job = j, Kind = "claude" }); return true; } catch (Exception e) { Say("back: " + e.Message); return false; } }
+        lock (one) { if (!Scheme.Fine(link) || wall == null || frozen || !Runs("claude")) return false; try { string exe = Claude.Exe; SafeFileHandle j; using (wall.Start("\"" + exe + "\" " + wall.App + " \"" + link + "\"", Path.GetDirectoryName(exe), null, true, out j)) runs.Add(new Run { Job = j, Kind = "claude" }); return true; } catch (Exception e) { Say("back: " + e.Message); return false; } }
     }
     /// Whether an address is your VPN's, as you confirmed it
     bool Mine(string a) { return !IsReal(a) && Kept.List("confirmed").Any(c => Gate.Same(c, a)); }
@@ -148,6 +150,10 @@ class Service : ServiceBase {
         if (how == Why.Real && !state.Running) { int first = port; foreach (int p in Vpn.Siblings(first)) { At(p); if ((how = gate.Look(true)) != Why.Real) break; } if (how == Why.Real && port != first) { At(first); how = gate.Look(true); } if (port != first) { Kept.Text("port", "" + port); Say("another port of the VPN app"); } }
         rows.AddRange(Yours(how)); rows.AddRange(Abroad(how));
         rows.AddRange(Other()); bool links = Options.Links; var way = links ? Task.Run(() => Way()) : null;
+        // where Claude and its data are: on the drive that you chose, and moved there if you chose it only now
+        if (Store.Moves && !state.Running) { lock (one) if (wall != null) { wall.Dispose(); wall = null; } string no = Store.Move(s => Phase(s), Say); if (no != null) rows.Add(Hint(Found.App, "Claude could not be moved", "It is still on drive " + Store.Drive, "Nothing was changed. " + no, "Look at that drive, then choose it again on the first page.", "still on drive " + Store.Drive)); }
+        string gone = Store.Gone; if (gone != null) { rows.Add(Bad(Found.App, "The drive with Claude on it", "Not there: " + Store.Place, "The Claude app and its data are in that folder, because you chose that drive. Either the drive is not connected or locked, or another one has its letter now.", "Connect or unlock the right drive, then check again. If another drive has the letter " + gone + " now, give it back in Windows' Disk Management. If the drive is gone for good, remove Claude Guard and set it up again.", "not there")); Done(rows); return; }
+        if (!state.Running) try { Store.Clear(Say); } catch (Exception e) { Say("the old place: " + e.Message); }
         Phase("Putting up the wall"); Wall w; lock (one) { if (wall != null && wall.Session != session && !state.Running) { wall.Dispose(); wall = null; } if (wall == null) { wall = new Wall(session, () => port, gate.Open, gate.Sure, h => Places.Refuse(h, homes) ?? (Exceptions.Has(Exceptions.Now(port, home), h) ? "your VPN app sends this website around the VPN, by a rule in its settings" : null) ?? names.Refuse(h, Aside, homes)); wall.Passage.Wrong = e => Say("passage: " + e); } else wall.Again(); w = wall; if (!state.Running) Taste.Copy(userSid, w.Sid.Value, !Options.Region); Say(w.Said.ToString()); w.Said.Clear(); }
         Phase("Opening your files to Claude"); Files(w); if (over) return;
         Phase("Trying every way around the wall"); rows.AddRange(Tries(w)); if (links) rows.Add(Found.Browser(way.Result));
@@ -155,6 +161,9 @@ class Service : ServiceBase {
         if (Claude.Version_ == null) { if (!rows.Any(r => r.Group == Found.App && r.Title == "The Claude app")) rows.Add(Bad(Found.App, "The Claude app", "Not here yet", "Claude Guard fetches it from Anthropic as soon as your VPN is on.", "Turn on your VPN, then check again.")); }
         else if (!Claude.Genuine) rows.Add(Bad(Found.App, "The Claude app", "Is not Anthropic's own", "The program was changed since Anthropic signed it.", "Uninstall Claude Guard and install it again.")); else rows.Add(Fine(Found.App, "The Claude app", "Version " + Claude.Version_ + ", signed by Anthropic", "The ordinary Claude app, unchanged. Claude Guard keeps it up to date."));
         rows.AddRange(Found.Sent(Environment.OSVersion.Version, Options.Zone ? Found.Utc(TimeZoneInfo.Local.BaseUtcOffset) : "Los Angeles", Options.Region ? CultureOf(userSid) : "United States")); Phase("");
+        Done(rows);
+    }
+    void Done(List<Row> rows) {
         lock (one) { state.Rows = rows; state.Drives = drives; state.Checked = true; state.When = DateTime.Now.ToString("HH:mm"); state.Good = rows.All(r => r.Level > 0); checkedAt = Now; Say("checked: " + rows.Count(r => r.Level == 0) + " red, " + rows.Count(r => r.Level == 1) + " orange: " + string.Join("; ", rows.Where(r => r.Level == 0).Select(r => r.Title + ": " + r.Short))); }
     }
     static string CultureOf(string sid) { try { using (var k = Registry.Users.OpenSubKey(sid + @"\Control Panel\International")) return k == null ? "" : new System.Globalization.CultureInfo("" + k.GetValue("LocaleName")).EnglishName; } catch (ArgumentException) { return ""; } }
@@ -181,7 +190,7 @@ class Service : ServiceBase {
     }
     /// Claude as you may have it besides: that one has no wall around it
     List<Process> Others() {
-        string mine = Program.Folder + "\\"; return Process.GetProcessesByName("claude").Where(p => { string at = PathOf(p.Id); return at != null && !at.StartsWith(mine, StringComparison.OrdinalIgnoreCase) && Regex.IsMatch(at, @"\\WindowsApps\\(AnthropicPBC\.)?Claude_|\\AnthropicClaude\\|\\Claude\\app-", RegexOptions.IgnoreCase); }).ToList();
+        string mine = Path.Combine(Store.Programs, "Claude") + "\\"; return Process.GetProcessesByName("claude").Where(p => { string at = PathOf(p.Id); return at != null && !at.StartsWith(mine, StringComparison.OrdinalIgnoreCase) && Regex.IsMatch(at, @"\\WindowsApps\\(AnthropicPBC\.)?Claude_|\\AnthropicClaude\\|\\Claude\\app-", RegexOptions.IgnoreCase); }).ToList();
     }
     static string PathOf(int id) { IntPtr h = Win.OpenProcess(0x1000, false, id); if (h == IntPtr.Zero) return null; try { var s = new StringBuilder(1000); int n = 1000; return QueryFullProcessImageName(h, 0, s, ref n) ? s.ToString() : null; } finally { Win.CloseHandle(h); } }
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr p, int how, StringBuilder s, ref int n);
@@ -224,9 +233,9 @@ class Service : ServiceBase {
     void Open(string what) {
         if (what == "terminal") try { state.Code = "Looking for the newest Claude Code"; if (gate.Open() == null) Code.Fetch(Aside, (t, n) => state.Code = t + ", " + n + "%"); } catch (Exception e) { Say("Claude Code: " + e); state.Problem = "Claude Code could not be fetched: " + e.Message; return; } finally { state.Code = ""; }
         string shut = gate.Open(); lock (one) {
-            if (wall == null || Claude.Exe == null || state.Busy) return; if (shut != null) { state.Good = false; state.Problem = "Claude was not started: " + Gate.Text(gate.State) + "."; return; } if (Others().Count > 0) { state.Good = false; state.Problem = "Claude was not started: another Claude without protection is open."; return; }
+            if (Store.Gone != null) { state.Good = false; state.Problem = "Claude was not started: drive " + Store.Gone + ", where it is, is not there."; return; } if (wall == null || Claude.Exe == null || state.Busy) return; if (shut != null) { state.Good = false; state.Problem = "Claude was not started: " + Gate.Text(gate.State) + "."; return; } if (Others().Count > 0) { state.Good = false; state.Problem = "Claude was not started: another Claude without protection is open."; return; }
             bool app = what == "claude"; try {
-                wall.Again(); wall.Ready(Options.Screen); string line, folder; if (app) { string exe = Claude.Exe; wall.Links(exe); try { Scheme.On(userSid); } catch (Exception e) { Say("sign-ins that come back: " + e.Message); } if (!Runs("claude")) wall.Extensions(home); line = "\"" + exe + "\" " + Wall.Flags + (Options.Region ? "" : Shown.Speak(userSid)); folder = Path.GetDirectoryName(exe); } else { folder = Kept.Text("terminal") ?? home; if (!Directory.Exists(folder)) folder = home; line = Wall.Terminal; }
+                wall.Again(); wall.Ready(Options.Screen); string line, folder; if (app) { string exe = Claude.Exe; wall.Links(exe); try { Scheme.On(userSid); } catch (Exception e) { Say("sign-ins that come back: " + e.Message); } if (!Runs("claude")) { wall.Extensions(home); wall.Servers(); } line = "\"" + exe + "\" " + wall.App + (Options.Region ? "" : Shown.Speak(userSid)); folder = Path.GetDirectoryName(exe); } else { if (!Runs("claude")) wall.Servers(); folder = Kept.Text("terminal") ?? home; if (!Directory.Exists(folder)) folder = home; line = Wall.Terminal; }
                 SafeFileHandle j; using (wall.Start(line, folder, null, true, out j, app ? wall.Tells() : null)) { runs.Add(new Run { Job = j, Kind = what }); state.Running = true; state.Problem = ""; Say(what + " started"); }
                 if (app && !Runs("links")) try { SafeFileHandle k; using (wall.Start("\"" + Program.Exe + "\" --links", Program.Folder, null, false, out k)) runs.Add(new Run { Job = k, Kind = "links" }); } catch (Exception e) { Say("links: " + e.Message); }
                 if (!Runs("hand")) try { SafeFileHandle you; if (WTSQueryUserToken(session, out you)) using (you) { var k = Win.Job(true); runs.Add(new Run { Job = k, Kind = "hand" }); using (Win.Start(you, "\"" + Program.Exe + "\" --hand " + wall.Sid.Value, Program.Folder, Account.Variables(you), new SafeHandle[] { k })) { } } } catch (Exception e) { Say("the helper for folders and dragging: " + e.Message); }
@@ -336,7 +345,7 @@ class Owners : IDisposable {
     readonly List<FileSystemWatcher> all = new List<FileSystemWatcher>(); readonly SecurityIdentifier claude, you;
     /// `places`: your own folder, and your other drives
     public Owners(IEnumerable<string> places, SecurityIdentifier claude, SecurityIdentifier you) {
-        this.claude = claude; this.you = you; foreach (string place in places) try { var w = new FileSystemWatcher(place, ".git") { IncludeSubdirectories = true, InternalBufferSize = 65536, NotifyFilter = NotifyFilters.DirectoryName | NotifyFilters.FileName }; w.Created += (s, e) => Task.Run(() => { Give(e.FullPath); Give(Path.GetDirectoryName(e.FullPath)); }); w.EnableRaisingEvents = true; all.Add(w); } catch (ArgumentException) { } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        this.claude = claude; this.you = you; string own = Store.Place; foreach (string place in places) try { var w = new FileSystemWatcher(place, ".git") { IncludeSubdirectories = true, InternalBufferSize = 65536, NotifyFilter = NotifyFilters.DirectoryName | NotifyFilters.FileName }; w.Created += (s, e) => Task.Run(() => { if (own != null && e.FullPath.StartsWith(own + "\\", StringComparison.OrdinalIgnoreCase)) return; Give(e.FullPath); Give(Path.GetDirectoryName(e.FullPath)); }); w.EnableRaisingEvents = true; all.Add(w); } catch (ArgumentException) { } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
     void Give(string path) { using (var h = Win.CreateFile(path, 0xA0000, 7, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero)) if (!h.IsInvalid && claude.Equals(Win.Owner(h))) Win.Owner(h, you); }
     public void Dispose() { foreach (var w in all) w.Dispose(); }

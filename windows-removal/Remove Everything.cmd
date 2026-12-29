@@ -36,7 +36,11 @@ function Version_($f) { try { [version](Get-Item -LiteralPath $f).VersionInfo.Fi
 function Short($f) { (Version_ $f).ToString(2) }
 function Task_($n) { $global:LASTEXITCODE = 1; Quiet { schtasks.exe /query /tn $n }; $global:LASTEXITCODE -eq 0 }
 function Accounts { @(Get-LocalUser -ErrorAction SilentlyContinue | Where-Object Name -eq 'ClaudeGuard') }
-function Homes { @(Get-ChildItem -LiteralPath (Split-Path $env:PUBLIC) -Directory -Force -ErrorAction SilentlyContinue | Where-Object Name -match '^ClaudeGuard(\.|$)' | ForEach-Object FullName) }
+# since version 5 Claude can be on another drive, in a folder of this name with these three things in it. Where it is stands in the settings, and otherwise it is looked for
+$parts = 'Claude', 'Claude Code', 'Account'
+function Noted_ { $k = Get-ItemProperty $guardKey -ErrorAction SilentlyContinue; @(@($k.place, $k.moving, $k.from) + @("$($k.old)" -split "`n") | Where-Object { $_ -match '^[A-Za-z]:\\ClaudeGuard\d*$' }) }
+function Places { @(@(Noted_) + @([IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -eq 'Fixed' -and $_.IsReady } | ForEach-Object { Get-ChildItem -LiteralPath $_.Name -Directory -Force -Filter 'ClaudeGuard*' -ErrorAction SilentlyContinue } | Where-Object { $_.Name -match '^ClaudeGuard\d*$' -and -not ($_.Attributes -band $link) -and ((Test-Path "$($_.FullName)\Claude\*\app\claude.exe") -or (Test-Path "$($_.FullName)\Account\AppData")) } | ForEach-Object FullName) | Where-Object { Test-Path -LiteralPath $_ } | Sort-Object -Unique) }
+function Homes { @(@(Get-ChildItem -LiteralPath (Split-Path $env:PUBLIC) -Directory -Force -ErrorAction SilentlyContinue | Where-Object Name -match '^ClaudeGuard(\.|$)' | ForEach-Object FullName) + @(Places | ForEach-Object { "$_\Account" } | Where-Object { Test-Path -LiteralPath $_ })) }
 # Claude Guard notes what it changed in Windows, so that its own program can take it back. As long as there are such notes, or its account, nothing else may remove them
 function Noted { (Test-Path $guardKey) -or [bool](Accounts) }
 
@@ -53,6 +57,7 @@ function FoundForAll {
     if (Test-Path $guardLog) { "Claude Guard: its name in Windows' event log" }
     if (Accounts) { 'Claude Guard: the Windows account "ClaudeGuard" that Claude ran in' }
     foreach ($d in Homes) { "Claude Guard: $d, the folder of that account" }
+    foreach ($d in Places) { "Claude Guard: $d, where the Claude app is" }
 }
 # how many rules of Claude Guard are in Windows' network filter. Only an administrator may look
 function Rules { $f = "$env:SystemRoot\Temp\remove-$PID.xml"; Quiet { netsh.exe wfp show filters file=$f }; $n = 0; if (Test-Path $f) { $n = [regex]::Matches([IO.File]::ReadAllText($f), 'Claude Guard: ').Count; Remove-Item $f -Force }; $n }
@@ -80,6 +85,7 @@ if ($machine) {
             $service = { $s = Get-Service ClaudeGuard -ErrorAction SilentlyContinue; $s -and $s.Status -ne 'Stopped' }
             Get-Process | Where-Object { $_.SessionId -ne 0 -and ($_.Name -like 'Claude Guard*' -or ($_.Path -and $_.Path.StartsWith("$guard\", 'OrdinalIgnoreCase'))) } | ForEach-Object { $one = $_; Quiet { $one | Stop-Process -Force } }
             if (& $service) { Say 'Claude Guard: stopping it...'; Quiet { sc.exe stop ClaudeGuard }; for ($i = 0; $i -lt 60 -and (& $service); $i++) { Start-Sleep 1 }; if (& $service) { End_ $guard } }
+            $was = @(Noted_); foreach ($d in Places) { End_ $d }
             # files that ended up in the folder of Claude's own account, which goes: they are yours
             foreach ($h in Homes) {
                 $to = Free "$($job.desktop)\Saved from Claude Guard"
@@ -120,6 +126,8 @@ if ($machine) {
                     Get-CimInstance Win32_UserProfile -ErrorAction SilentlyContinue | Where-Object LocalPath -eq $h | ForEach-Object { $one = $_; Quiet { $one | Remove-CimInstance } }; Away $h
                     if (-not (Test-Path -LiteralPath $h)) { foreach ($k in $of) { Quiet { Remove-Item -LiteralPath $k.PSPath -Recurse -Force } } }
                 }
+                foreach ($d in Places) { foreach ($n in $parts) { Away "$d\$n" }; if (-not (Get-ChildItem -LiteralPath $d -Force -ErrorAction SilentlyContinue)) { Away $d } }
+                foreach ($d in $was) { if (-not (Test-Path "$($d.Substring(0, 2))\")) { $notes.Add("LEFT: drive $($d.Substring(0, 2)) is not there now. Connect or unlock it and start this file once more: it copies your files out of $d to your desktop, and then deletes that folder.") } }
                 Away $guard; Away $guardData; Quiet { Remove-Item -LiteralPath $guardMenu -Force }; Quiet { Remove-Item $guardList -Recurse -Force }; Quiet { Remove-Item $guardLog -Recurse -Force }
                 # its rules in Windows' network filter can only be removed by its program. The note makes the next start of this file look for them again
                 if ($n = Rules) { if (-not (Test-Path $guardKey)) { Quiet { New-Item $guardKey -Force } }; $notes.Add("LEFT: $n rules of Claude Guard in Windows' network filter. They only concern the account that is gone. Save the newest Claude Guard.exe in the same folder as this file, and start this file again.") }
@@ -261,6 +269,7 @@ if ((Test-Path -LiteralPath $cage) -or (Distros) -contains 'ClaudeCage') {
         Say $(if (Test-Path -LiteralPath "$cage\app\goldcage.exe") { '  Want one back? Answer no, and get it in Claude Cage Native first, under My PC > What Claude Changed.' } else { "  Want one back? Answer no, and look in the folders called kept or old in $cage\profiles. The file log next to kept says which is which." }) }
     if ($held) { Say; Say "  What Claude made in your folders and Claude Cage held back ($($held.Count)), such as the .git folder of a project, is copied to your desktop first." }
 }
+$gone = @(Noted_ | Where-Object { -not (Test-Path "$($_.Substring(0, 2))\") }); if ($gone) { Say; Say "  Claude and what it keeps are in $($gone -join ', '), and that drive is not there now. Better answer no, and connect or unlock it first: only then can files of yours in there be copied to your desktop." }
 if ((Accounts) -or (Homes)) { Say; Say '  With Claude Guard go Claude''s sign-in there, and what Claude and its tools keep only in their own account, such as'; Say '  the history of Claude Code. Your files, if some are in there, are copied to your desktop first.' }
 if ($bin) { Say; Say 'This goes to the Recycle Bin, so you can still get it back:'; foreach ($x in $bin) { Say "  - $x$(if ($x -in $shared) { ', the folder that Claude Cage shared with your PC' } elseif ($x -in $guards) { ", version $(Short $x)" } elseif ($x -match '\\\.windows$') { ', where native commands of Claude Cage kept their settings' })" } }
 Say; Say 'This stays:'; Say '  - your own files, as they are now'; Say '  - the ordinary Claude app, your browsers and your VPN app'

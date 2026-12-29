@@ -2,7 +2,7 @@
 # signed in, so its line is written into its own log here. Part of test.ps1; $w is Claude's window
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes; $line = 'Native notifications are not supported on this platform'
 $asar = Join-Path (Split-Path $w.Path) 'resources\app.asar'; $has = python -c "import sys; print(sys.argv[2].encode() in open(sys.argv[1], 'rb').read())" $asar $line; Expect 'the Claude app still writes this line when Windows does not show a notification' ($has -eq 'True')
-$main = Get-ChildItem 'C:\Users\ClaudeGuard\AppData\Local\Claude*\logs\main.log', 'C:\Users\ClaudeGuard\AppData\Roaming\Claude*\logs\main.log' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1; Expect "its log is where the guard looks: $($main.FullName -replace '^C:\\Users\\ClaudeGuard\\', '')" ([bool]$main)
+$main = Get-ChildItem "$claude\AppData\Local\Claude*\logs\main.log", "$claude\AppData\Roaming\Claude*\logs\main.log" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1; Expect "its log is where the guard looks: $($main.FullName -replace '^C:\\Users\\ClaudeGuard\\', '')" ([bool]$main)
 if ($main) {
     [W.U]::ShowWindow($w.MainWindowHandle, 6) | Out-Null; Start-Sleep 2; $f = [IO.File]::Open($main.FullName, 'Append', 'Write', 'ReadWrite, Delete'); $b0 = [Text.Encoding]::UTF8.GetBytes("2026-01-01 10:00:00 [warn] $line`n"); $f.Write($b0, 0, $b0.Length); $f.Close(); Start-Sleep 2
     $u = [Windows.Automation.AutomationElement]; $mine = 'Claude is done, or has a question for you.'
