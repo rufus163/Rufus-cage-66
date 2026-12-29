@@ -198,7 +198,7 @@ func findings(_ f: Facts) -> [Finding] {
     // Behind the wall Claude is always shown those of your home, unless you switched that off
     func atHome(_ title: String, _ shown: String, _ home: String, _ door: String, _ otherwise: String, tags: [String] = []) {
         if !f.wall || shown.isEmpty { add(.place, .hint, title, shown, otherwise, short: shown, tags: tags) }
-        else if f.opened.contains(door) { add(.place, .mine, title, shown, "The one that is set on this Mac. You switched off that Claude is shown the one of your home.", short: "\(shown), opened by me") }
+        else if f.opened.contains(door) { add(.place, .mine, title, shown, "You switched off that Claude is always shown the one of your home.", short: "\(shown), opened by me") }
         else if shown == home { add(.place, .fine, title, shown, "The one of your home, which Claude is always shown, wherever you are.", short: shown) }
         else { add(.place, .real, title, shown, "Claude should be shown \(home), the one of your home, but it is shown this one.", fix: "Do not start Claude this way until this is repaired.", short: "shows \(shown)") }
     }

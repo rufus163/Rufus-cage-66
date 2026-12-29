@@ -10,7 +10,7 @@ sudo python3 claude-guard/test/tunnel.py > /tmp/tun 2>&1 & sleep 2
 sudo route -n add -host 203.0.113.9 -interface "$(head -1 /tmp/tun)" > /dev/null; e="$(route -n get default | awk '/interface:/{print $2}')"; sudo networksetup -createpppoeservice "$e" "My VPN" me secret 2>&1 | head -2      # the stand-in for a VPN, and a saved one
 sudo mkdir -p /Library/Managed\ Preferences; go() { echo "/tmp/seen.$1" > /tmp/seen.to; bash /tmp/confirm; bash "${2:-$W}" claude > /tmp/log.$1 2>&1; [ -s /tmp/seen.$1 ] || { echo "nothing from $1:"; tail -20 /tmp/log.$1; }; }
 echo /tmp/seen.normal > /tmp/seen.to; env -u ONLYVPN_GUARD $C/Contents/MacOS/Claude; go guard; [ -s /tmp/seen.guard ] || exit 1
-bash "$W" protect vpn address freeze zone region language location chrome apps docker serial; go serial
+bash "$W" protect vpn address freeze zone region language location chrome apps docker serial; go serial; [ -s /tmp/seen.serial ] || exit 1
 # What could be added: refused by hand here, to see whether it holds
 cp "$W" /tmp/more.sh; python3 - <<'P'
 s=open('/tmp/more.sh').read(); a='  # Or the next start could be without a wall\n'; assert s.count(a)==1

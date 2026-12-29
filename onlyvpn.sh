@@ -197,10 +197,11 @@ forbid() { case " $SWITCHES " in *" ${1:-none} "*) ;; *) die "Which one? $SWITCH
 
 # ---------- home ----------
 # Claude is always shown the time zone, region and language of your home, also while you travel and whatever this Mac is set to
-ZONE=America/Los_Angeles; REGION=US; TONGUE=en; PLACE=''; SHOWN=''
+ZONE=America/Los_Angeles; REGION=US; TONGUE=en; PLACE=''; SHOWN=''; ISHOME=0
+mac_is_home() { [ /etc/localtime -ef "/usr/share/zoneinfo/$ZONE" ]; }      # this Mac itself is set to the time zone of your home
 at_home() {  # sets PLACE, what every program is told, and SHOWN, what one with a window is told on top of it
   local n v l r have; PLACE=''; SHOWN=''
-  ! kept zone || PLACE="TZ=$ZONE"
+  ! kept zone || { PLACE="TZ=$ZONE"; ! mac_is_home || ISHOME=1; }
   kept region || kept language || return 0
   have="$(locale -a 2>/dev/null)"
   for n in LANG LC_ALL LC_COLLATE LC_CTYPE LC_MESSAGES LC_MONETARY LC_NUMERIC LC_TIME; do
@@ -313,7 +314,8 @@ EOF
 (deny file-read* (literal "/Library/Preferences/SystemConfiguration/com.apple.airport.preferences.plist") (literal "/Library/Preferences/com.apple.wifi.known-networks.plist"))
 EOF
   # Claude may see the real serial number and hardware ID of this Mac, Codex and ChatGPT not
-  ! kept zone || echo '(deny file-read* (literal "/private/etc/localtime"))      ; names the time zone that this Mac is set to'
+  # The Claude app does not tell its extensions the time zone, so they ask macOS. At home they may. Elsewhere they get UTC
+  ! kept zone || [ $ISHOME = 1 ] || echo '(deny file-read* (literal "/private/etc/localtime"))      ; names the time zone that this Mac is set to'
   [ $MACID = 1 ] || cat <<'EOF'
 
 ; --- which Mac this is. The serial number of the disk stands among its characteristics
@@ -703,6 +705,7 @@ look() {  # look KNOWN [1]: the questions that take a while. What SITE sees, the
   case " $OPENED " in *" chrome "*|*" apps "*|*" docker "*) l="$(outside_leaks)"; [ -z "$l" ] || echo "why $l. $LABEL can reach programs outside the wall, so this could show your real address" ;; esac
   ! on links || { l="$(browser_leaks)"; [ -z "$l" ] || echo "why $l"; }
   [ $GROUPED = 0 ] || pf_holds || echo "note Your network can reach the servers that Claude starts, as the firewall's rule for them is gone"
+  [ $ISHOME = 0 ] || mac_is_home || echo "note The time zone of your Mac has changed. Quit $LABEL and start it again, so that its extensions do not see the new one"
   # Another program that came later, and leads past the VPN
   now="$(listening)"; [ $FREE = 0 ] || { p="$(echo "$now" | grep -vxF "$1")"; [ -z "$p" ] || { l="$(bad_ports $p | grep -E "^($(echo $p | tr ' ' '|')) ")"; [ -z "$l" ] || echo "$l" | while IFS= read -r p; do
       # Only a way past the VPN is a reason to stop. One that tells something about this Mac is only mentioned
