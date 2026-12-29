@@ -148,6 +148,7 @@ enum Wall {
     @Published private(set) var mute = false      // you have switched the notifications of this app off
     @Published private(set) var setUpSaid: String?
     @Published private(set) var justOn = false      // the lines for the Terminal were written just now
+    private var leftOut = Set<Int32>()      // those that macOS will not open again by itself after a restart
     var closed = false, quitting = false      // its window was closed while Claude runs; you are quitting this app
     @Published private(set) var newer: String?      // the number of a newer Claude, if there is one
     @Published var keepNew = UserDefaults.standard.object(forKey: "keepNew") as? Bool ?? true { didSet { UserDefaults.standard.set(keepNew, forKey: "keepNew") } }
@@ -316,6 +317,7 @@ enum Wall {
                 } else if claude == .starting, watch == nil, !NSRunningApplication.runningApplications(withBundleIdentifier: claudeApp).isEmpty { gone += 1; if gone == 8 { lost() }      // it ended before it could say anything
                 } else if !mine, watch == nil { over(0) }      // started by an earlier run of this app, and over now
                 if turn % (NSApplication.shared.isActive || parts.all == 0 ? 6 : 30) == 0, claude != .starting {
+                    for a in NSRunningApplication.runningApplications(withBundleIdentifier: claudeApp) where !leftOut.contains(a.processIdentifier) { leftOut.insert(a.processIdentifier); reopens(a.processIdentifier, not: true) }
                     parts = await Task.detached {
                         let h = held(programs().filter { $0.path.hasPrefix("/Applications/Claude.app/Contents/") }, isWalled); return (h.behind, h.behind + h.outside.count) }.value
                 }
@@ -385,6 +387,7 @@ struct ChoosePage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 if let q = g.codeAsks { Label("Claude Code is frozen until you have answered this.", systemImage: "snowflake").foregroundColor(.orange); AskAddress(q: q, g: g).padding(.bottom, 8) }
+                OpenWithoutUs(g: g)
                 Text("What should be protected?").font(.title.bold())
                 Text("This only affects Claude. Your other apps, your router and this Mac's settings stay as they are.").foregroundColor(.secondary).padding(.bottom, 6)
                 part("A. Against a ban", "What Claude's servers see of your connection and of where you are. One steady address raises less suspicion than one that jumps or leaks. No app can promise that an account is never banned.", allProtections.filter { $0.part == .ban })
@@ -545,6 +548,15 @@ struct AskAddress: View {
         }.padding(14).frame(maxWidth: .infinity, alignment: .leading).background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12, style: .continuous)).overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.orange))
     }
 }
+struct OpenWithoutUs: View {
+    @ObservedObject var g: Guard
+    var body: some View {
+        if g.openWithoutUs {
+            HStack { Label("Claude is already open, without protection.", systemImage: "exclamationmark.triangle").foregroundColor(.orange); Spacer(); Button("Quit Claude") { Task { await g.quitTheOther() } } }
+                .padding(14).background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+    }
+}
 struct LaunchPage: View {
     @ObservedObject var g: Guard
     var body: some View {
@@ -560,10 +572,7 @@ struct LaunchPage: View {
                 case .stopping: Banner(symbol: "hourglass", color: .blue, title: "Stopping...", text: "Everything of Claude is being closed, also in the background.")
                 }
                 if let q = g.claude == .new ? g.question : g.codeAsks { AskAddress(q: q, g: g) }
-                if g.openWithoutUs {
-                    HStack { Label("Claude is already open, without protection.", systemImage: "exclamationmark.triangle").foregroundColor(.orange); Spacer(); Button("Quit Claude") { Task { await g.quitTheOther() } } }
-                        .padding(14).background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
+                OpenWithoutUs(g: g)
                 VStack(alignment: .leading, spacing: 9) {
                     HStack(alignment: .firstTextBaseline) {
                         Text("Claude Code in a Terminal, behind the same wall.\(g.ready.contains("terminal") ? "" : " One that you start there yourself is not protected, unless you turn that on under Protections.")").font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -690,6 +699,7 @@ func become(_ command: [String]) -> Never {
         let words = CommandLine.arguments
         if words.count > 2, words[1] == "--own" { become(Array(words.dropFirst(2))) }
         if words.count > 4, words[1] == "--tell" { exit(tell(words[2], words[3], about: words[4])) }
+        if words.count > 2, words[1] == "--reopens", let p = Int32(words[2]) { print(reopens(p, not: words.contains("not")).map { $0 ? "yes" : "no" } ?? "not known"); exit(0) }      // for tests
         if option("--told") != nil { told(); exit(0) }
         if let place = option("--code") { exit(Wall.terminal(in: URL(fileURLWithPath: place)) ? 0 : 1) }      // for tests: what "Open Claude Code..." does with a folder
         if words.count > 2, words[1] == "--responsible", let pid = Int32(words[2]) { print(responsible(for: pid)); exit(0) }

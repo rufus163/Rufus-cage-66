@@ -47,6 +47,17 @@ func responsible(for pid: Int32) -> Int32 {
     guard let found = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "responsibility_get_pid_responsible_for_pid") else { return -1 }
     return unsafeBitCast(found, to: (@convention(c) (Int32) -> Int32).self)(pid)
 }
+/// After a restart macOS opens by itself what was open before: Claude, too, and without its wall. An app can ask macOS to be left out,
+/// with NSApplication.disableRelaunchOnLogin. This asks the same for another one. Returns whether macOS would open it, nil if it does not say
+@discardableResult func reopens(_ pid: Int32, not leaveOut: Bool = false) -> Bool? {
+    guard let ls = dlopen("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/LaunchServices", RTLD_NOW), let key = dlsym(ls, "_kLSPersistenceSuppressRelaunchAtLoginKey")?.load(as: CFString?.self),
+          let named = dlsym(ls, "_LSASNCreateWithPid"), let set = dlsym(ls, "_LSSetApplicationInformationItem"), let get = dlsym(ls, "_LSCopyApplicationInformationItem") else { return nil }
+    guard let app = unsafeBitCast(named, to: (@convention(c) (CFAllocator?, Int32) -> Unmanaged<CFTypeRef>?).self)(nil, pid)?.takeRetainedValue() else { return nil }
+    let session: Int32 = -2      // the one of this user
+    if leaveOut { _ = unsafeBitCast(set, to: (@convention(c) (Int32, CFTypeRef, CFString, CFTypeRef, UnsafeMutableRawPointer?) -> Int32).self)(session, app, key, kCFBooleanTrue, nil) }
+    guard let said = unsafeBitCast(get, to: (@convention(c) (Int32, CFTypeRef, CFString) -> Unmanaged<CFTypeRef>?).self)(session, app, key)?.takeRetainedValue() else { return nil }
+    return (said as? NSNumber)?.boolValue != true
+}
 /// Cowork's virtual machine. macOS runs it, outside the wall, on behalf of Claude
 func machines(in all: [Program] = programs()) -> [Program] {
     let some = all.filter { $0.name == "com.apple.Virtualization.VirtualMachine" }; if some.isEmpty { return [] }
