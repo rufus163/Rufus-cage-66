@@ -146,6 +146,8 @@ class Wall : IDisposable {
     /// The app is to write down what Windows refuses it, such as showing a file in its folder: see Bell.cs. It begins this file anew at each start
     public Dictionary<string, string> Tells() { return new Dictionary<string, string> { { "ELECTRON_ENABLE_LOGGING", "file" }, { "ELECTRON_LOG_FILE", Bell.Engine(Home) } }; }
     /// The extensions of your own Claude app, each once. Only while the app in here is closed
+    /// Before the app opens: its MCP servers get the way through the VPN as well
+    public void Servers() { Habits.Ways(entered, Home, Variables); }
     public void Extensions(string yours) { if (Options.Keys) Kept.List("extensions", Habits.Extensions(entered, yours, Home, Kept.List("extensions"))); }
 
     /// Starts a program behind the wall. It and all that it starts are in one job, and end with it
