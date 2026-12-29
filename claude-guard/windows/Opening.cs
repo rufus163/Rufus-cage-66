@@ -56,7 +56,8 @@ static class Opening {
         // one that does not take over from the folder above has it as its own
         bool own = first || (sd.ControlFlags & ControlFlags.DiscretionaryAclProtected) != 0; if (access != 0) {
             int from = 0; while (from < acl.Count && (acl[from].AceFlags & AceFlags.Inherited) == 0) from++;
-            acl.InsertAce(refuse ? own ? 0 : from : own ? from : acl.Count, new CommonAce((folder ? AceFlags.ContainerInherit | AceFlags.ObjectInherit : AceFlags.None) | (own ? AceFlags.None : AceFlags.Inherited), kind, access, sid, false, null)); }
+            // Windows reads them in this order: one that was only taken over from above would come after lines that allow it here
+            own |= refuse && from > 0; acl.InsertAce(refuse ? own ? 0 : from : own ? from : acl.Count, new CommonAce((folder ? AceFlags.ContainerInherit | AceFlags.ObjectInherit : AceFlags.None) | (own ? AceFlags.None : AceFlags.Inherited), kind, access, sid, false, null)); }
         return Win.Changed(sd, before);
     }
     /// What the line for `sid` that begins here says; 0: there is none
@@ -72,20 +73,9 @@ static class Opening {
         int all = 0; foreach (var a in acl.OfType<CommonAce>()) { if ((a.AceFlags & AceFlags.InheritOnly) != 0 || !who.Contains(a.SecurityIdentifier.Value)) continue; if (a.AceQualifier == AceQualifier.AccessDenied) return -1; int m = a.AccessMask; if (a.AceQualifier != AceQualifier.AccessAllowed) continue;
             if ((m & 0x10000000) != 0) m |= All; if ((m & int.MinValue) != 0) m |= 0x120089; if ((m & 0x40000000) != 0) m |= 0x120116; if ((m & 0x20000000) != 0) m |= 0x1200A0; all |= m & All; } return all;
     }
-    /// Claude's programs may pass through no folder that is closed to them (see Less in Win.cs). So the folders above one that was given
-    /// let them pass: nothing more, not even to see what else is in them. That is what Windows lets every ordinary program do anywhere.
-    /// Returns the folders that got that line
-    public const int Through = 0x1000A0;
-    public static List<string> Above(string folder, SecurityIdentifier sid) {
-        var got = new List<string>(); string at; try { at = Path.GetDirectoryName(Path.GetFullPath(folder).TrimEnd('\\')); } catch (Exception) { return got; }
-        for (; at != null; at = Path.GetDirectoryName(at)) using (var h = Win.CreateFile(Long(at), 0x60000, 7, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero)) {
-            var was = h.IsInvalid ? null : Win.Security(h); var acl = was == null ? null : new RawSecurityDescriptor(was, 0).DiscretionaryAcl; if (acl == null) continue;
-            int its = May(acl, new HashSet<string>(Common) { sid.Value }); if (its == -1 || (its & 0x20) != 0) continue;           // refused on purpose, or it can pass already
-            var b = Win.Allow(was, sid, Through); if (b != null && Win.Security(h, b)) got.Add(at);
-        }
-        return got;
-    }
-    /// And taken back, if the line is still the one from above
+    /// Up to version 4.1, the folders above one that was given had a line that let Claude's programs pass through them, which they could not do by themselves then
+    const int Through = 0x1000A0;
+    /// It is taken back
     public static void NoPass(string at, SecurityIdentifier sid) { if (Has(at, sid, false) != Through) return; using (var h = Win.CreateFile(Long(at), 0x60000, 7, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero)) { var was = h.IsInvalid ? null : Win.Security(h); var b = was == null ? null : Win.Allow(was, sid, 0); if (b != null) Win.Security(h, b); } }
     /// Whether `you` can read and change there, as somebody who sits at this PC, and Claude's account cannot
     public static bool Lonely(byte[] permissions, SecurityIdentifier you, SecurityIdentifier claude) {
@@ -119,6 +109,8 @@ class Yours {
     readonly SecurityIdentifier sid; readonly string home; public Action<string> Say = s => { }; public Action<int> Far = n => { }; public Func<bool> Stop = () => false; int before;
     /// One that was not finished, because Windows was turned off, say: it is done again from its beginning. `Begin`: told which one is being done, and null once it is done
     public string Unfinished; public Action<string> Begin = p => { };
+    /// What is closed is closed once more, as an older version left files open that have permissions of their own
+    public bool Anew;
     public Yours(SecurityIdentifier sid, string home) { this.sid = sid; this.home = home.TrimEnd('\\'); }
     static readonly SecurityIdentifier Maker = new SecurityIdentifier("S-1-3-0");
     /// Listing your folder, and making new things in it
@@ -156,7 +148,7 @@ class Yours {
         foreach (string s in was.Where(w => !shut.Contains(w, StringComparer.OrdinalIgnoreCase) && !w.StartsWith("!"))) Shut(s, false);
         // what an older version only let it read
         foreach (string s in was.Where(w => w.StartsWith("!") && !shut.Contains(w, StringComparer.OrdinalIgnoreCase) && There(w.Substring(1)))) if (!Stop()) Tree(s.Substring(1), Opening.Use);
-        foreach (string s in shut) if (s.StartsWith("!")) { string p = s.Substring(1); if (!Stop() && (Again(p) || Opening.Has(p, sid, false) != Opening.Read)) Tree(p, Opening.Read); } else if (!Stop() && (Again(s) || Opening.Has(s, sid, true) != Opening.All)) Shut(s, true);
+        foreach (string s in shut) if (s.StartsWith("!")) { string p = s.Substring(1); if (!Stop() && (Again(p) || Opening.Has(p, sid, false) != Opening.Read)) Tree(p, Opening.Read); } else if (!Stop() && (Anew || Again(s) || Opening.Has(s, sid, true) != Opening.All)) Shut(s, true);
         return shut;
     }
     /// Everything as it was

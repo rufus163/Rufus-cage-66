@@ -19,7 +19,7 @@ jobs:
           python3 - >> "$GITHUB_OUTPUT" <<'END'
           import json, os, re
           only = set(re.findall(r'\[only (\w+)\]', os.environ.get('MESSAGE', '')))
-          both = ['features', 'home', 'watch', 'refuse', 'drive', 'use', 'terminal', 'hands', 'signin', 'links', 'popups']
+          both = ['features', 'home', 'watch', 'refuse', 'drive', 'use', 'terminal', 'hands', 'signin', 'links', 'popups', 'real']
           every = [('windows-2025', p) for p in ['window', 'upgrade'] + both] + [('windows-11-arm', p) for p in both]
           print('list=' + json.dumps([{'on': o, 'part': p} for o, p in every if not only or p in only]))
           END
@@ -31,10 +31,10 @@ jobs:
     defaults: { run: { shell: powershell } }
     steps:
       - uses: actions/checkout@v5
-      # "[old]" in the message of a commit: the app as it was in version 3.0, with the tests of now, to see what they find in it
-      - name: Go back to version 3.0
+      # "[old]" in the message of a commit: the app as it was in version 4.1, with the tests of now, to see what they find in it
+      - name: Go back to version 4.1
         if: "contains(github.event.head_commit.message, '[old]')"
-        run: git fetch -q --depth 1 origin 7472d485ca7cf8e87b38d4b7bee0a7071fe90db7; git checkout -q FETCH_HEAD -- 'claude-guard/windows/*.cs' claude-check/windows; exit $LASTEXITCODE
+        run: git fetch -q --depth 1 origin 8aa6d78f9def52170dc467c5238f24ab5f14ab13; git checkout -q FETCH_HEAD -- 'claude-guard/windows/*.cs' claude-check/windows; exit $LASTEXITCODE
       - name: Build with the compiler of Windows, and judge made-up PCs
         run: |
           cmd /c "claude-guard\windows\build.cmd C:\out"; if ($LASTEXITCODE) { exit 1 }
