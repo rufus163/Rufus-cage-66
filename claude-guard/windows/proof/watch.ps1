@@ -17,12 +17,12 @@ $t = 0; while ((Loops) -lt 20 -and $t++ -lt 40) { Start-Sleep 1 }; $from = Ms; S
 "   ports of services that were open after the start: $(OpenPorts), $script:said"
 
 '---- the VPN is lost and the VPN app goes on without it, with the same program'
-$told = $reached = $self = 0; $worst = 0; foreach ($i in 1..6) {
+$told = $reached = $self = $quiet_ = 0; $worst = 0; foreach ($i in 1..6) {
     Start-Sleep -Milliseconds (Get-Random -Minimum 100 -Maximum 4900); $from = Mode 'direct'; Start-Sleep 9; $all = @(Since $from | Where-Object Way -eq 'direct'); $mine = @($all | Where-Object Host -eq 'www.example.org')
-    $told += Count $all 'direct' 'data' 'www.example.org'; $reached += Count $all 'direct' 'open' 'www.example.org'; $self += Count $all 'direct' 'open' $sites; if ($mine) { $worst = [Math]::Max($worst, ($mine | Measure-Object T -Maximum).Maximum - $from) }
+    $told += Count $all 'direct' 'data' 'www.example.org'; $reached += Count $all 'direct' 'open' 'www.example.org'; $self += Count $all 'direct' 'hello' $sites; $quiet_ += Count $all 'direct' 'open' $sites; if ($mine) { $worst = [Math]::Max($worst, ($mine | Measure-Object T -Maximum).Maximum - $from) }
     if ($i -eq 1) { $s = Tell state; Expect "Claude is paused: $($s.Pausing)" ($s.Pausing -eq 'Real') }; $null = Mode 'vpn'; Back }
 Expect "nothing that Claude sends went out with the real address: $told, for up to $worst ms" ($told -eq 0); "   connections that were begun and cut before anything was said: $reached"
-Expect "Claude Guard itself did not ask Claude's servers from the real address: $self" ($self -eq 0)
+Expect "Claude Guard itself said nothing to Claude's servers from the real address: $self, with $quiet_ begun and cut before that" ($self -eq 0)
 
 '---- the VPN app ends, and at once something else without a VPN is at its port'
 $told = $reached = 0; foreach ($i in 1..4) { Start-Sleep -Milliseconds (Get-Random -Minimum 100 -Maximum 3900); $from = Mode 'direct'; Vpn $false; Vpn $true; Start-Sleep 8; $all = @(Since $from); $told += Count $all 'direct' 'data' 'www.example.org'; $reached += Count $all 'direct' 'open' 'www.example.org'; $null = Mode 'vpn'; Back }

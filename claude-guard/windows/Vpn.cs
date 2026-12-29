@@ -17,6 +17,8 @@ static class Vpn {
     public static Uri By(int port) { return new Uri("http://127.0.0.1:" + port); }
     /// Which address a website sees through this port, or null
     public static Seen See(string site, int port, int seconds = 6) { return Net.Within(seconds, () => Net.SeenBy(site, By(port))).Result; }
+    /// The same, with a question in between: `go` is asked when the way to the website stands, and only if it says yes is anything said to the website. It may take a while itself
+    public static Seen See(string site, int port, Func<bool> go) { return go == null ? See(site, port) : Net.Within(20, () => Net.SeenBy(site, By(port), go)).Result; }
 
     /// The port of your VPN app that takes requests for websites (HTTP or mixed), or 0. `sid`: whose proxy setting to look at first
     public static int Find(string sid, int saved) {

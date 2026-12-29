@@ -160,12 +160,14 @@ Each of these could show Anthropic your real address, as each runs outside of th
 
 ## If the VPN drops at a bad moment
 
+Your own browser is not behind the wall. Claude Guard looks at which way it goes when it opens one of Claude's pages there. If the VPN drops after that, it cannot stop that page, as with every page that you open yourself. With **Open links behind the wall** it can.
+
 The protection does not depend on Claude Guard noticing it in time.
 
 - **Claude has no network card.** Its only way out is the passage to your VPN app's port. If Claude Guard's service stops, even by force, the passage is gone and Windows ends Claude with it: no internet, and not an open line.
 - **Each new connection is held back** until websites were asked which address they see, by a question that was asked only after that connection had begun. Nothing that a program sends goes out before that, and nothing comes in. A connection that has passed keeps its address for as long as it lasts, so it cannot change over to your real one.
 - **Another program at the VPN app's port**, a new network, or a PC that wakes up: everything that was known is thrown away, and every website is asked anew. Before the PC sleeps, all connections are closed.
-- **Claude's servers are asked last.** First come Cloudflare, Amazon and ipify, in turn. Only if they see an address that you confirmed does Claude Guard ask Claude's own servers what they see, so that its own questions do not tell them your real address either. ipinfo.io, myip.ipip.net and Bilibili (both in China, where VPN apps often make an exception) are asked at each check, after each change and every now and then.
+- **Claude's servers are asked last.** First come Cloudflare, Amazon and ipify, in turn. Only if they see an address that you confirmed does Claude Guard ask Claude's own servers what they see, so that its own questions do not tell them your real address either. And in case the VPN is lost between two questions: the connection to Claude's servers is begun first and stays silent, one of the big ones is asked once more, and only then is anything said over it. ipinfo.io, myip.ipip.net and Bilibili (both in China, where VPN apps often make an exception) are asked at each check, after each change and every now and then.
 - **The rules in Windows' filter** are replaced in one step, and looked at every ten seconds. If something took them out, they are put back.
 - **Another Claude** that is opened without protection while this one is open: Claude Guard comes up, says so and offers to close it.
 

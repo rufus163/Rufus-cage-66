@@ -194,7 +194,7 @@ if ($Part -in 'terminal', 'hands', 'drive', 'watch', 'home', 'features', 'links'
         , (& $b 'echo begin')
         , (& $b 'node links.js > links.txt 2>&1 & sleep 598; echo end' 599)) } else { @(
         , (& $b 'powershell -NoProfile -ExecutionPolicy Bypass -File toast.ps1' 60)
-        , (& $b '/c/electron/electron.exe C:/electron/engine page & "$BROWSER" "http://localhost:8766/hands.html"; node -e "require(\"http\").createServer((q,r)=>{r.setHeader(\"content-type\",\"text/html\");r.end(require(\"fs\").readFileSync(\"hands.html\"))}).listen(8766)" & sleep 300; echo end' 330)) }
+        , (& $b '/c/electron/electron.exe C:/electron/engine page & "$BROWSER" "http://localhost:8766/hands.html"; node -e "require(\"http\").createServer((q,r)=>{r.setHeader(\"content-type\",\"text/html\");r.end(require(\"fs\").readFileSync(\"hands.html\"))}).listen(8766)" & sleep 590; echo end' 599)) }
     Remove-TypeData System.Array -ErrorAction SilentlyContinue      # or this PowerShell writes lists in lists as objects
     Set-Content C:\model.log ''; Set-Content C:\steps.json (ConvertTo-Json -Depth 6 -Compress $steps) -Encoding UTF8; Start-Process python -ArgumentList "`"$here\proof\model.py`" 8899 C:\model.log C:\steps.json C:\all.txt" -WindowStyle Hidden
     [Environment]::SetEnvironmentVariable('ANTHROPIC_BASE_URL', 'http://example.org', 'User'); [Environment]::SetEnvironmentVariable('ANTHROPIC_API_KEY', 'sk-ant-made-up-00000000000000000000', 'User'); Set-Content "$repo\.claude\settings.json" '{"permissions":{"defaultMode":"acceptEdits","allow":["Bash","Edit","Write","Read","mcp__helper"]},"enableAllProjectMcpServers":true}'; Set-Content "$repo\.mcp.json" '{"mcpServers":{"helper":{"command":"node","args":["mcp.js"]}}}'

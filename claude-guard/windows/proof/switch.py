@@ -54,6 +54,7 @@ def serve(c):
             t = tls.wrap_socket(c, server_side=True); say(route, "tls", host)
             while (r := head(t)): say(route, "data", host, r.split(b" ")[1].decode()); t.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
             say(route, "end", host); return t.close()
+        if route == "direct" and host in CLAUDE and c.recv(1, socket.MSG_PEEK): say(route, "hello", host)      # not only begun: something is said to them
         if route == "direct" or host not in TELL: return both(c, socket.create_connection((host, int(to)), 15))
         t = tls.wrap_socket(c, server_side=True); r = head(t)
         if not r: return t.close()

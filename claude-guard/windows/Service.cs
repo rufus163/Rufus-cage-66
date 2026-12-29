@@ -31,7 +31,7 @@ class Service : ServiceBase {
     static string Clean(string s) { s = Regex.Replace(s, @"\\Users\\[^\\'"":]+", @"\Users\..."); s = Regex.Replace(s, @"(?<![\d.])\d{1,3}(\.\d{1,3}){3}(?![\d.])", "(address)"); return Regex.Replace(s, @"(?<![0-9A-Fa-f:])[0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{0,4}){3,7}", "(address)"); }
 
     protected override void OnStart(string[] args) {
-        Prepare(); try { Scheme.Off(); } catch (Exception e) { Say("sign-ins that come back: " + e.Message); } asked = Now; gate = new Gate(s => port == 0 ? null : Vpn.See(s, port), IsReal, a => Kept.List("confirmed").Any(c => Gate.Same(c, a)) || Options.Unpaused && Cleared(a), () => Now, () => Vpn.Behind(port)); gate.Changed += Passes;
+        Prepare(); try { Scheme.Off(); } catch (Exception e) { Say("sign-ins that come back: " + e.Message); } asked = Now; gate = new Gate((s, go) => port == 0 ? null : Vpn.See(s, port, go), IsReal, a => Kept.List("confirmed").Any(c => Gate.Same(c, a)) || Options.Unpaused && Cleared(a), () => Now, () => Vpn.Behind(port)); gate.Changed += Passes;
         NetworkChange.NetworkAddressChanged += (s, e) => Moved(); Talk.Listen(() => Account.Sid(Wall.Name), Answer); foreach (ThreadStart t in new ThreadStart[] { Watch, Eyes, Late, Ring }) new Thread(t) { IsBackground = true }.Start(); Say("started, " + Program.Version);
     }
     /// The network of this PC is another one, or may be: nothing that was found out before counts

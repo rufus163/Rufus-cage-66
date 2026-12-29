@@ -88,8 +88,9 @@ static class Net {
     }
     /// One web page from one address, over one card or the way Windows chooses
     public static string Fetch(string address, string name, string path, Card card) { using (var s = Open(address, 443, card, 6000)) return Get(s, name, path, null); }
-    /// One web page, through a proxy ("http://127.0.0.1:7890", "socks5://...") or, without one, from whichever address Windows puts first
-    public static string Page(string name, string path, Uri proxy, Action<X509Chain> look = null) {
+    /// One web page, through a proxy ("http://127.0.0.1:7890", "socks5://...") or, without one, from whichever address Windows puts first.
+    /// `go`: asked once the way through the proxy stands and before anything is said to the website. If it says no, nothing is
+    public static string Page(string name, string path, Uri proxy, Action<X509Chain> look = null, Func<bool> go = null) {
         if (proxy == null) {
             foreach (var a in Dns.GetHostAddresses(name).Take(4)) { Socket s; try { s = Open(a.ToString(), 443, null, 4000); } catch (Exception) { continue; } using (s) return Get(s, name, path, look); }
             return null;
@@ -105,7 +106,7 @@ static class Net {
                 s.Send(Encoding.ASCII.GetBytes("CONNECT " + name + ":443 HTTP/1.1\r\nHost: " + name + ":443\r\n" + (who == "" ? "" : "Proxy-Authorization: Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes(who)) + "\r\n") + "\r\n"));
                 string said = ""; while (!said.EndsWith("\r\n\r\n")) { if (said.Length > 4000 || s.Receive(b, 1, SocketFlags.None) != 1) return null; said += (char)b[0]; } if (!Regex.IsMatch(said, @"^HTTP/1\.\d 200\b")) return null;
             }
-            return Get(s, name, path, look);
+            if (go != null && !go()) return null; return Get(s, name, path, look);
         }
     }
     /// The proxy that Windows has set for this site, as the Claude app uses it
@@ -122,7 +123,7 @@ static class Net {
     }
     /// Where a website tells which address it sees. Those of Cloudflare's kind, as Claude's, all have the same page for it
     static string Tells(string site) { return site == "ipinfo.io" ? "/ip" : site == "api.bilibili.com" ? "/x/web-interface/zone" : site == "checkip.amazonaws.com" || site == "api.ipify.org" || site == "myip.ipip.net" ? "/" : "/cdn-cgi/trace"; }
-    public static Seen SeenBy(string site, Uri proxy) { return SeenBy(site, Tells(site), proxy); }
+    public static Seen SeenBy(string site, Uri proxy, Func<bool> go = null) { return Read(site, Page(site, Tells(site), proxy, null, go)); }
     /// How a website sees this PC
     public static Seen SeenBy(string site, string path, Uri proxy) { return Read(site, Page(site, path, proxy)); }
     /// The addresses this PC has when a connection goes around the VPN. Names are looked up over that card as well, as a VPN may answer with made-up ones
