@@ -21,11 +21,11 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 
-[assembly: AssemblyTitle("Claude Guard"), AssemblyProduct("Claude Guard"), AssemblyVersion("4.0.0.0"), AssemblyFileVersion("4.0.0.0"), AssemblyCopyright("Not made by Anthropic.")]
+[assembly: AssemblyTitle("Claude Guard"), AssemblyProduct("Claude Guard"), AssemblyVersion("4.1.0.0"), AssemblyFileVersion("4.1.0.0"), AssemblyCopyright("Not made by Anthropic.")]
 [assembly: TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 
 static class Program {
-    public const string Version = "4.0";
+    public const string Version = "4.1";
     public static readonly string Exe = Assembly.GetExecutingAssembly().Location, Folder = Path.GetDirectoryName(Exe), Data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Claude Guard");
     /// "x" of --name=x, and "" of --name
     public static string Option(string name) { return Environment.GetCommandLineArgs().Skip(1).Where(a => a == name || a.StartsWith(name + "=", StringComparison.Ordinal)).Select(a => a.Length > name.Length ? a.Substring(name.Length + 1) : "").FirstOrDefault(); }
@@ -34,6 +34,8 @@ static class Program {
     [STAThread] static int Main(string[] a) {
         string first = a.Length > 0 ? a[0] : "";
         if (first == "--service") { Serve(); return 0; } if (first == "--links") return Links.Run(); if (first == "--hand" && a.Length > 1) return Hand.Run(a[1]); if (first == "--open" && a.Length > 1) return Hand.Ask("open", a[1]); if (first == "--connect" && a.Length > 2) return Links.Through(a[1], a[2]); if (first == "--probe") { Terminal(); Win.SetPriorityClass(Win.GetCurrentProcess(), 0x4000); return Probe(a[1], a[2], a.Length > 3 ? a[3] : ""); } if (first == "--desktop") { try { var sid = new System.Security.Principal.SecurityIdentifier(a[1]); if (a[2] == "on") Desktop.Open(sid, true); else if (a[2] == "see") Desktop.See(sid); else if (a[2] == "look") Desktop.Look(sid); else Desktop.Close(sid); return 0; } catch (System.ComponentModel.Win32Exception e) { return e.NativeErrorCode; } } if (first == "--clean") { try { var t = System.Diagnostics.Stopwatch.StartNew(); var said = System.IO.Path.Combine(Program.Data, "clean.txt"); Wall.Remove(s => { try { System.IO.File.AppendAllText(said, t.ElapsedMilliseconds / 1000 + " s " + s.Split('\n')[0].Trim() + "\r\n"); } catch (Exception) { } }); return Account.Sid(Wall.Name) == null ? 0 : 5; } catch (Exception e) { return e is System.ComponentModel.Win32Exception ? ((System.ComponentModel.Win32Exception)e).NativeErrorCode : 6; } } if (first == "where") return Ways.Where(a[1], a[2]);
+        // the browser hands a sign-in back to Claude. If Claude is not open in here, the window comes up
+        if (first.StartsWith("claude:", StringComparison.OrdinalIgnoreCase) && Environment.UserName != Wall.Name) return Scheme.Back(first) ? 0 : Window(); int by; if (first == "--route" && a.Length > 1 && int.TryParse(a[1], out by)) return Road.Good(by, Hand.Yours) ? 0 : 1;
         string link = LinkIn.One(new[] { first.Trim('"') }); if (link != null && Environment.UserName == Wall.Name) return Links.Open(link) ? 0 : 1;
         if (first == "--test") { if (Path.DirectorySeparatorChar == '\\') Terminal(); return GuardTests.Run() ? 0 : 1; } if (first == "--setup" || first == "--remove") { Terminal(); return Setup.Run(first == "--setup"); }
         if (Option("--do") != null) { Terminal(); var q = new Dictionary<string, string> { { "do", Option("--do") } }; if (Option("--what") != null) q["what"] = Option("--what"); Setup.Wake(); string s = Talk.Say(q); Console.WriteLine(s ?? "nobody answers: " + Talk.Why); return s == null ? 1 : 0; }

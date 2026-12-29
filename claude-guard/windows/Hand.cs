@@ -40,12 +40,23 @@ static class Hand {
         IntPtr sd; int size; var sa = new Attributes(); Check(ConvertStringSecurityDescriptorToSecurityDescriptor("D:P(A;;0x12019b;;;" + sid + ")(A;;GA;;;OW)(A;;GA;;;SY)S:(ML;;NW;;;LW)", 1, out sd, out size)); sa.length = Marshal.SizeOf(typeof(Attributes)); sa.sd = sd;
         try { using (var p = CreateNamedPipe(Pipe(Here), 0x00000001, 0x8, 4, 4096, 4096, 0, ref sa)) {      // only towards here, and not from other PCs
             Check(!p.IsInvalid); if (!ConnectNamedPipe(p, IntPtr.Zero) && Marshal.GetLastWin32Error() != 535) return; var all = new MemoryStream(); var b = new byte[4096]; int n; while (all.Length < 70000 && ReadFile(p, b, b.Length, out n, IntPtr.Zero) && n > 0) all.Write(b, 0, n);
-            var q = Encoding.UTF8.GetString(all.ToArray()).TrimEnd('\n').Split('\t'); if (q[0] == "notice" || q[0] == "country") { var t = teller; if (t != null) t.Tell(q[0] == "country"); } if (q.Length == 2 && q[0] == "open" && Harmless(q[1], File.Exists, Final)) { Note("a file is opened"); starts.Add(new ProcessStartInfo(q[1]) { UseShellExecute = true }); } else if (q.Length == 2 && (q[0] == "folder" || q[0] == "open")) { string line = Explorer(q[1], Directory.Exists, File.Exists, Final); Note(line == null ? "a folder that is not opened" : "a folder is opened"); if (line != null) starts.Add(new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), line) { UseShellExecute = false }); }
+            var q = Encoding.UTF8.GetString(all.ToArray()).TrimEnd('\n').Split('\t'); if (q[0] == "notice" || q[0] == "country") Remind(q[0]); if (q.Length == 2 && q[0] == "link") { string link = LinkIn.One(new[] { q[1] }); if (link != null) new Thread(() => { try { Link(link); } catch (Exception e) { Note("a link: " + e.GetType().Name); } }) { IsBackground = true }.Start(); } if (q.Length == 2 && q[0] == "open" && Harmless(q[1], File.Exists, Final)) { Note("a file is opened"); starts.Add(new ProcessStartInfo(q[1]) { UseShellExecute = true }); } else if (q.Length == 2 && (q[0] == "folder" || q[0] == "open")) { string line = Explorer(q[1], Directory.Exists, File.Exists, Final); Note(line == null ? "a folder that is not opened" : "a folder is opened"); if (line != null) starts.Add(new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), line) { UseShellExecute = false }); }
         } } finally { LocalFree(sd); }
+    }
+    static void Remind(string what) { var t = teller; if (t != null) t.Tell(what); }
+    public static string Word(string said, string name) { try { var all = said == null ? null : Talk.Json.DeserializeObject(said) as Dictionary<string, object>; object o; return all != null && all.TryGetValue(name, out o) ? "" + o : ""; } catch (ArgumentException) { return ""; } catch (InvalidOperationException) { return ""; } }
+    static string Ask_(string what, string about) { string said = null; for (int i = 0; i < 5 && said == null; i++) said = Talk.Say(new Dictionary<string, string> { { "do", what }, { "what", about } }); return said; }
+    /// Whether an address is one that you confirmed as your VPN's
+    public static bool Yours(string address) { return Word(Ask_("mine", address), "mine") == "yes"; }
+    /// A link from Claude. The service says whether it may open in your own browser, and makes a server behind the wall reachable for it
+    static void Link(string link) {
+        string said = Ask_("link", link), go = Word(said, "go"), why = ""; int port; int.TryParse(Word(said, "port"), out port);
+        if (go == "look") { if (!Road.Good(port, Yours)) why = "road"; else if (Where.Returns(link) && !Scheme.Ours()) why = "other"; go = why == "" ? "yours" : "inside"; if (why != "") { go = Word(Ask_("browse", link), "go"); Remind(why); } }
+        Note("a link: " + (go == "" ? "no answer" : go) + (why == "" ? "" : ", " + why)); if (go == "yours") starts.Add(new ProcessStartInfo(link) { UseShellExecute = true });
     }
     /// One after the other, and not where the next request is waited for: a program can take seconds to start
     static readonly System.Collections.Concurrent.BlockingCollection<ProcessStartInfo> starts = new System.Collections.Concurrent.BlockingCollection<ProcessStartInfo>();
-    static void Starts() { foreach (var s in starts.GetConsumingEnumerable()) try { try { using (Process.Start(s)) { } } catch (System.ComponentModel.Win32Exception e) {
+    static void Starts() { foreach (var s in starts.GetConsumingEnumerable()) try { try { First(); using (Process.Start(s)) { } } catch (System.ComponentModel.Win32Exception e) {
             // no program for such files: Windows asks which one to use, as after a double click
             if (e.NativeErrorCode != 1155) throw; using (Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "rundll32.exe"), "shell32.dll,OpenAs_RunDLL " + s.FileName) { UseShellExecute = false })) { } } } catch (Exception e) { Note("not opened: " + (e is System.ComponentModel.Win32Exception ? "error " + ((System.ComponentModel.Win32Exception)e).NativeErrorCode : e.GetType().Name)); } }
     /// What Explorer is told, or null: only folders on this PC's own drives. A folder that leads to a network would be reached past the VPN. A file is never opened, only marked
@@ -67,7 +78,11 @@ static class Hand {
     static bool? Ours(int id) { string said = Talk.Say(new Dictionary<string, string> { { "do", "inside" }, { "what", "" + id } }, 1000); if (said == null) { Note("no answer: " + Talk.Why); return null; } return said.Contains("yes"); }
 
     /// A program may only bring another one's window to the front if the last key was its own: this one means nothing
-    static void Raise(IntPtr w) { keybd_event(0xFC, 0, 0, IntPtr.Zero); keybd_event(0xFC, 0, 2, IntPtr.Zero); SetForegroundWindow(w); }
+    static void Raise(IntPtr w) { First(); SetForegroundWindow(w); }
+    /// The same for a program that is started here, and for the one that this wakes up: a browser is mostly open already
+    static void First() { keybd_event(0xFC, 0, 0, IntPtr.Zero); keybd_event(0xFC, 0, 2, IntPtr.Zero); AllowSetForegroundWindow(-1); } [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int id);
+    /// Brings Claude to the front
+    public static void Show() { Teller.Front(); }
     static volatile Teller teller;
     /// Shows a notification for Claude (see Bell.cs). A click on it brings Claude to the front. With "Do not disturb" Windows only keeps it in its list, from which it is gone once you are back in Claude
     sealed class Teller : Control {
@@ -78,9 +93,11 @@ static class Hand {
             using (var k = Registry.CurrentUser.CreateSubKey(@"Software\Classes\AppUserModelId\" + Id)) { k.SetValue("DisplayName", "Claude Guard"); string icon = Path.Combine(Program.Folder, "icon.png"); if (File.Exists(icon)) k.SetValue("IconUri", icon); }
         }
         void Gone() { back.Stop(); try { var all = T("Notifications.ToastNotificationManager").GetProperty("History").GetValue(null, null); all.GetType().GetMethod("Remove", new[] { typeof(string), typeof(string), typeof(string) }).Invoke(all, new object[] { "claude", Id, Id }); } catch (Exception) { } }
-        /// `country`: only a reminder, and a click on it opens Claude Guard
-        public void Tell(bool country) { BeginInvoke(new Action(() => { if (!country && Now - last < 3000) return; if (!country) { last = Now; back.Start(); }
-            try { int off = Show(country ? "country" : "claude", country ? "Claude Guard" : "Claude", country ? "Your VPN is now in another country. Claude goes on, as you confirmed this address." : "Claude is done, or has a question for you."); Note((country ? "a reminder" : "a notification") + (off == 0 ? "" : ", but Windows' settings do not let it be shown: " + off)); }
+        /// All but "notice" are only reminders of Claude Guard's, and a click on one opens its window
+        static readonly Dictionary<string, string> reminders = new Dictionary<string, string> { { "country", "Your VPN is now in another country. Claude goes on, as you confirmed this address." },
+            { "road", "Claude's page opened in the browser behind the wall, because your own browser is not on your VPN." }, { "other", "Claude's page opened in the browser behind the wall, because Windows would give your sign-in to the other Claude app on this PC." } };
+        public void Tell(string what) { BeginInvoke(new Action(() => { string text; bool ours = reminders.TryGetValue(what, out text); if (!ours && Now - last < 3000) return; if (!ours) { last = Now; back.Start(); }
+            try { int off = Show(ours ? what : "claude", ours ? "Claude Guard" : "Claude", ours ? text : "Claude is done, or has a question for you."); Note((ours ? "a reminder" : "a notification") + (off == 0 ? "" : ", but Windows' settings do not let it be shown: " + off)); }
             catch (Exception e) { Note("no notification: " + (e.InnerException ?? e).Message); } })); }
         // the parts of Windows for this are not among those of this kind of program, and are asked for by name
         static Type T(string name) { return Type.GetType("Windows.UI." + name + ", Windows.UI.Notifications, ContentType=WindowsRuntime", true); }
@@ -90,7 +107,7 @@ static class Hand {
             var clicked = one.GetMethod("add_Activated"); Action<object, object> f = (a, b) => BeginInvoke(new Action(() => Clicked(tag))); try { clicked.Invoke(n, new object[] { Delegate.CreateDelegate(clicked.GetParameters()[0].ParameterType, f.Target, f.Method) }); } catch (Exception e) { Note("a click on it will do nothing: " + (e.InnerException ?? e).Message); }
             var by = T("Notifications.ToastNotificationManager").GetMethod("CreateToastNotifier", new[] { typeof(string) }).Invoke(null, new object[] { Id }); by.GetType().GetMethod("Show").Invoke(by, new[] { n }); shown[tag] = n; return Convert.ToInt32(by.GetType().GetProperty("Setting").GetValue(by, null));
         }
-        void Clicked(string tag) { Note("clicked"); if (tag == "country") Process.Start(new ProcessStartInfo(Program.Exe) { UseShellExecute = false }).Dispose(); else { Gone(); Front(); } }
+        void Clicked(string tag) { Note("clicked"); if (tag != "claude") Process.Start(new ProcessStartInfo(Program.Exe) { UseShellExecute = false }).Dispose(); else { Gone(); Front(); } }
         protected override void Dispose(bool on) { Gone(); back.Dispose(); base.Dispose(on); }
         /// Claude's window, or null while it has none
         static IntPtr Window() {
@@ -98,7 +115,7 @@ static class Hand {
         }
         static bool App(int id) { try { using (var p = Process.GetProcessById(id)) return p.ProcessName.Equals("claude", StringComparison.OrdinalIgnoreCase); } catch (ArgumentException) { return false; } catch (InvalidOperationException) { return false; } }
         /// Without a window it is only next to the clock: started once more, the app shows its window by itself
-        static void Front() { IntPtr w = Window(); if (w == IntPtr.Zero) { Talk.Say(new Dictionary<string, string> { { "do", "start" } }); for (int i = 0; i < 30 && (w = Window()) == IntPtr.Zero; i++) Thread.Sleep(200); } if (w == IntPtr.Zero) return; if (IsIconic(w)) ShowWindow(w, 9); Raise(w); }
+        public static void Front() { IntPtr w = Window(); if (w == IntPtr.Zero) { Talk.Say(new Dictionary<string, string> { { "do", "start" } }); for (int i = 0; i < 30 && (w = Window()) == IntPtr.Zero; i++) Thread.Sleep(200); } if (w == IntPtr.Zero) return; if (IsIconic(w)) ShowWindow(w, 9); Raise(w); }
     }
 
     /// Files that you drag onto a window of Claude's: your Explorer does not hand them to a program of another account. So a pane that cannot be seen lies over that window while

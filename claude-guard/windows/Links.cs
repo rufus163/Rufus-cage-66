@@ -1,6 +1,6 @@
 // Links to websites. Windows opens them only for whoever is signed in to the PC, not for another account, whatever is set there. Claude
 // then says that a link could not be opened, with the link in the message. This little program runs behind the same wall as Claude, has no more rights
-// than Claude, gets that message before it is seen, opens the link in a browser in there, and closes the message.
+// than Claude, gets that message before it is seen, has the link opened in your browser (see Browse.cs), and closes the message.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -37,11 +37,10 @@ static class Links {
             if (link != null && Open(link)) { PostMessage(w, 0x10, IntPtr.Zero, IntPtr.Zero); Console.WriteLine("a link opened"); } else link = null;
         } finally { if (link == null) { SetLayeredWindowAttributes(w, 0, 255, 2); SetWindowLong(w, -20, style); } } return link != null;
     }
-    /// In a browser behind the same wall. Programs in the terminal ask for this too, as they are told that Claude Guard is the browser (see Wall.Settings)
-    public static bool Open(string link) {
-        string browser = Browser(); if (browser == null) return false;
-        Process.Start(new ProcessStartInfo(browser, (Path.GetFileName(browser).ToLowerInvariant() == "firefox.exe" ? "" : "--no-first-run " + Wall.Flags + " ") + "\"" + link + "\"") { UseShellExecute = false }).Dispose(); return true;
-    }
+    /// In your own browser (see Browse.cs), or, without the helper that can start it, in one behind the same wall. Programs in the terminal ask for this too, as they are told that Claude Guard is the browser (see Wall.Settings)
+    public static bool Open(string link) { if (Hand.Ask("link", link) == 0) return true; string browser = Browser(); if (browser == null) return false; Process.Start(new ProcessStartInfo(browser, Words(browser, link)) { UseShellExecute = false }).Dispose(); return true; }
+    /// What a browser behind the wall is started with
+    public static string Words(string browser, string link) { return (Path.GetFileName(browser).ToLowerInvariant() == "firefox.exe" ? "" : "--no-first-run " + Wall.Flags + " ") + "\"" + link + "\""; }
     /// For ssh, which knows nothing of the way through the VPN: what it says goes to that server over the passage, and the answers come back (see Copies.Ssh)
     public static int Through(string host, string port) {
         try { using (var c = new System.Net.Sockets.TcpClient("127.0.0.1", Wall.Door)) {

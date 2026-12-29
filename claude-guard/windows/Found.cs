@@ -151,6 +151,12 @@ static class Found {
     }
     // ---------- what the check comes to ----------
     /// The line for a protection of part A that is switched off
+    /// Your own browser, in which links from Claude open. Null: it could not be found out
+    public static Row Browser(bool? good) {
+        const string links = "Links from Claude open there"; if (good == true) return new Row { Group = Vpn, Level = 2, Title = Own, Value = "Goes through your VPN", Short = "goes through your VPN", Why = links + ", with your sign-ins and bookmarks. Claude's own pages do too, such as signing in." };
+        return new Row { Group = Vpn, Level = 1, Title = Own, Value = good == null ? "Could not be looked at" : "Goes around your VPN", Short = good == null ? "could not be looked at" : "goes around your VPN", Why = links + (good == null ? ". Whether it goes through your VPN is looked at again for each of Claude's own pages, such as signing in: if not, that page opens in a browser behind the wall." : ", and websites see your real address, as with everything you open there yourself. Claude's own pages, such as signing in, open in a browser behind the wall instead, so that Anthropic does not see it."), Fix = good == null ? "Check again." : "Switch on the system proxy in your VPN app. In v2rayN: its icon next to the clock > Set system proxy. Or switch on \"Open links behind the wall\" on the first page." };
+    }
+    const string Own = "Your own browser";
     public static Row Unpaused() { return new Row { Group = Vpn, Level = 1, Chosen = true, Title = Paused, Value = "Off, as you chose", Short = "off, as you chose", Why = "Claude goes on with whatever address your VPN app gives it, also one in another country. With your real address it is still stopped.", Fix = "To have Claude paused until you confirm a new address, switch on \"Pause Claude when my VPN's address changes\" on the first page." }; }
     public static string Lower(string s) { return s.Length > 1 && char.IsUpper(s[0]) && char.IsLower(s[1]) && !Regex.IsMatch(s, "^(Claude|Windows|Anthropic|Git|Node|Python|Edge|Chrome|Firefox)\\b") ? char.ToLower(s[0]) + s.Substring(1) : s; }
     /// Whether Claude can be opened now, in one line

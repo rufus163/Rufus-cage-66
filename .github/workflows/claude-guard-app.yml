@@ -19,7 +19,7 @@ jobs:
           python3 - >> "$GITHUB_OUTPUT" <<'END'
           import json, os, re
           only = set(re.findall(r'\[only (\w+)\]', os.environ.get('MESSAGE', '')))
-          both = ['features', 'home', 'watch', 'refuse', 'drive', 'use', 'terminal', 'hands', 'signin']
+          both = ['features', 'home', 'watch', 'refuse', 'drive', 'use', 'terminal', 'hands', 'signin', 'links']
           every = [('windows-2025', p) for p in ['window', 'upgrade'] + both] + [('windows-11-arm', p) for p in both]
           print('list=' + json.dumps([{'on': o, 'part': p} for o, p in every if not only or p in only]))
           END

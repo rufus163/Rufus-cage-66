@@ -31,7 +31,7 @@ class Service : ServiceBase {
     static string Clean(string s) { s = Regex.Replace(s, @"\\Users\\[^\\'"":]+", @"\Users\..."); s = Regex.Replace(s, @"(?<![\d.])\d{1,3}(\.\d{1,3}){3}(?![\d.])", "(address)"); return Regex.Replace(s, @"(?<![0-9A-Fa-f:])[0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{0,4}){3,7}", "(address)"); }
 
     protected override void OnStart(string[] args) {
-        Prepare(); asked = Now; gate = new Gate(s => port == 0 ? null : Vpn.See(s, port), IsReal, a => Kept.List("confirmed").Any(c => Gate.Same(c, a)) || Options.Unpaused && Cleared(a), () => Now, () => Vpn.Behind(port)); gate.Changed += Passes;
+        Prepare(); try { Scheme.Off(); } catch (Exception e) { Say("sign-ins that come back: " + e.Message); } asked = Now; gate = new Gate(s => port == 0 ? null : Vpn.See(s, port), IsReal, a => Kept.List("confirmed").Any(c => Gate.Same(c, a)) || Options.Unpaused && Cleared(a), () => Now, () => Vpn.Behind(port)); gate.Changed += Passes;
         NetworkChange.NetworkAddressChanged += (s, e) => Moved(); Talk.Listen(() => Account.Sid(Wall.Name), Answer); foreach (ThreadStart t in new ThreadStart[] { Watch, Eyes, Late, Ring }) new Thread(t) { IsBackground = true }.Start(); Say("started, " + Program.Version);
     }
     /// The network of this PC is another one, or may be: nothing that was found out before counts
@@ -61,6 +61,9 @@ class Service : ServiceBase {
             case "start": Begin("claude"); break;
             case "terminal": { string f = string.IsNullOrEmpty(about) ? home : about; if (!Options.Screen) return Error("Windows only draws the terminal while your screen is open to it. Switch off \"Keep my screen from Claude\" on the first page."); if (!Directory.Exists(f) || !may(f)) return Error("This folder cannot be opened."); Kept.Text("terminal", f); Begin("terminal"); break; }
             case "stop": lock (one) End(); break;
+            // these four are from the helper that runs as you, for links: see Browse.cs
+            case "link": return Link(about); case "browse": return Go(Browser(about) ? "inside" : "no"); case "back": return Go(Back(about) ? "yes" : "no");
+            case "mine": return Talk.Json.Serialize(new Dictionary<string, object> { { "mine", about != null && Answers.Bytes(about) != null && Mine(about) ? "yes" : "no" } });
             case "confirm": if (about != null && Answers.Bytes(about) != null) { if (Now - ownAt > 30000) Known(); if (!IsReal(about)) Kept.List("confirmed", Kept.List("confirmed").Concat(new[] { about })); gate.Doubt(); if (state.Running) Task.Run(() => gate.Look()); else Check(null, true); } break;
             case "forget": Kept.List("confirmed", Kept.List("confirmed").Where(c => c != about)); gate.Doubt(); if (state.Running) Task.Run(() => gate.Look()); else state.Checked = state.Good = false; break;
             case "folder": { string no = Shared.Wrong(about ?? "", home) ?? (may(about) ? null : "You cannot change what is in this folder yourself, so you cannot give it to Claude either."); if (no != null) return Error(no); Give(about, true); break; }
@@ -70,7 +73,29 @@ class Service : ServiceBase {
             case "country": Kept.Text("country", about); state.Warn = ""; lock (one) state.Rows = state.Rows.Where(r => r.Title != Found.Moved).ToList(); break;
             case "update": if (!state.Running && !state.Busy) { state.Latest = "?"; Check(null); } break;
         }
-        lock (one) { state.Switches = Options.All(); state.Opened = runs.Select(r => r.Kind).Where(k => k != "links" && k != "hand").Distinct().ToList(); state.Home = Kept.Text("terminal") ?? home; state.Confirmed = Kept.List("confirmed"); state.Folders = Kept.List("folders"); state.New = gate.New.Select(n => n.Address + (n.Country == "" ? "" : "  (" + n.Country + ")")).ToList(); state.Pause = state.Running && gate.State != Why.Open ? Gate.Text(gate.State) : ""; state.Pausing = "" + gate.State; state.Port = port; state.Version = Claude.Version_ ?? ""; if (wall != null) { state.Passed = (int)wall.Passage.Passed; state.Refused = (int)wall.Passage.Refused; } return Talk.Json.Serialize(state); }
+        lock (one) { state.Switches = Options.All(); state.Opened = runs.Select(r => r.Kind).Where(k => k != "links" && k != "hand" && k != "browser").Distinct().ToList(); state.Home = Kept.Text("terminal") ?? home; state.Confirmed = Kept.List("confirmed"); state.Folders = Kept.List("folders"); state.New = gate.New.Select(n => n.Address + (n.Country == "" ? "" : "  (" + n.Country + ")")).ToList(); state.Pause = state.Running && gate.State != Why.Open ? Gate.Text(gate.State) : ""; state.Pausing = "" + gate.State; state.Port = port; state.Version = Claude.Version_ ?? ""; if (wall != null) { state.Passed = (int)wall.Passage.Passed; state.Refused = (int)wall.Passage.Refused; } return Talk.Json.Serialize(state); }
+    }
+    string Go(string where) { return Talk.Json.Serialize(new Dictionary<string, object> { { "go", where }, { "port", port } }); }
+    /// "yours": it may open in your own browser. "look": one of Claude's own pages, so only if that browser goes through your VPN. "inside": it was opened behind the wall
+    string Link(string link) {
+        link = LinkIn.One(new[] { link }); Wall w = wall; if (link == null || w == null || !state.Running) return Go("no"); bool yours = Options.Links;
+        // a port that belongs to your VPN app is never lent, also while that app is closed
+        if (yours) foreach (int p in Where.Ports(link)) if (p == port || p == Wall.Door || p == Number(Kept.Text("port")) || !w.Lent.Open(p)) { yours = false; Say("a port that another program has"); break; }
+        return Go(!yours ? Browser(link) ? "inside" : "no" : Where.Theirs(link) ? "look" : "yours");
+    }
+    /// Opens a link in a browser behind the wall
+    bool Browser(string link) {
+        link = LinkIn.One(new[] { link }); string by = Links.Browser(); lock (one) { if (link == null || by == null || wall == null || !state.Running || frozen) return false; try { SafeFileHandle j; using (wall.Start("\"" + by + "\" " + Links.Words(by, link), Path.GetDirectoryName(by), null, true, out j)) runs.Add(new Run { Job = j, Kind = "browser" }); return true; } catch (Exception e) { Say("browser: " + e.Message); return false; } }
+    }
+    /// Your browser hands a sign-in back: the Claude in here gets it, as from Windows
+    bool Back(string link) {
+        lock (one) { if (!Scheme.Fine(link) || wall == null || frozen || !Runs("claude")) return false; try { string exe = Claude.Exe; SafeFileHandle j; using (wall.Start("\"" + exe + "\" " + Wall.Flags + " \"" + link + "\"", Path.GetDirectoryName(exe), null, true, out j)) runs.Add(new Run { Job = j, Kind = "claude" }); return true; } catch (Exception e) { Say("back: " + e.Message); return false; } }
+    }
+    /// Whether an address is your VPN's, as you confirmed it
+    bool Mine(string a) { return !IsReal(a) && Kept.List("confirmed").Any(c => Gate.Same(c, a)); }
+    /// Whether your own browser goes through your VPN. Null: it could not be found out
+    bool? Way() {
+        SafeFileHandle you; if (port == 0 || !WTSQueryUserToken(session, out you)) return null; using (you) using (var j = Win.Job()) try { using (var p = Win.Start(you, "\"" + Program.Exe + "\" --route " + port, Program.Folder, Account.Variables(you), new SafeHandle[] { j })) { if (p.Wait(15000)) return p.Code == 0 ? true : p.Code == 1 ? false : (bool?)null; Win.TerminateJobObject(j, 0); return null; } } catch (Exception e) { Say("your browser: " + e.Message); return null; }
     }
     static string Error(string s) { return Talk.Json.Serialize(new Dictionary<string, object> { { "error", s } }); }
     void Give(string folder, bool on) {
@@ -83,7 +108,7 @@ class Service : ServiceBase {
     void Turn(string id, bool open) {
         Options.Set(id, open); Say("switch " + id + (open ? " open" : " closed")); if (id == "screen") lock (one) state.Rows = state.Rows.Select(r => r.Title == Found.Screen(true).Title ? Found.Screen(open) : r).ToList();
         if (id == "pause") { gate.Doubt(); if (state.Running) Task.Run(() => gate.Look()); else Check(null, true); return; }
-        if (id == "zone" || id == "region") { if (!state.Running) Check(null, true); return; }
+        if (id == "zone" || id == "region" || id == "links") { if (!state.Running) Check(null, true); return; }
         if (id == "localhost") lock (one) if (wall != null) wall.Localhost(open); if (id == "microphone") { lock (one) if (wall != null) { Rights(); wall.Microphone(open); } if (!state.Running) Check(null, true); } if (id != "keys") return; lock (one) state.Rows = state.Rows.Where(r => !r.Title.StartsWith(Found.Secrets)).ToList(); Wall w = wall; if (state.Running) Task.Run(() => { try { Files(w); } catch (Exception e) { Say("" + e); } }); else Check(null, true);
     }
     readonly object files = new object();
@@ -122,10 +147,10 @@ class Service : ServiceBase {
         // another port of the same VPN app may send all websites through the VPN
         if (how == Why.Real && !state.Running) { int first = port; foreach (int p in Vpn.Siblings(first)) { At(p); if ((how = gate.Look(true)) != Why.Real) break; } if (how == Why.Real && port != first) { At(first); how = gate.Look(true); } if (port != first) { Kept.Text("port", "" + port); Say("another port of the VPN app"); } }
         rows.AddRange(Yours(how)); rows.AddRange(Abroad(how));
-        rows.AddRange(Other());
+        rows.AddRange(Other()); bool links = Options.Links; var way = links ? Task.Run(() => Way()) : null;
         Phase("Putting up the wall"); Wall w; lock (one) { if (wall != null && wall.Session != session && !state.Running) { wall.Dispose(); wall = null; } if (wall == null) { wall = new Wall(session, () => port, gate.Open, gate.Sure, h => Places.Refuse(h, homes) ?? (Exceptions.Has(Exceptions.Now(port, home), h) ? "your VPN app sends this website around the VPN, by a rule in its settings" : null) ?? names.Refuse(h, Aside, homes)); wall.Passage.Wrong = e => Say("passage: " + e); } else wall.Again(); w = wall; if (!state.Running) Taste.Copy(userSid, w.Sid.Value, !Options.Region); Say(w.Said.ToString()); w.Said.Clear(); }
         Phase("Opening your files to Claude"); Files(w); if (over) return;
-        Phase("Trying every way around the wall"); rows.AddRange(Tries(w));
+        Phase("Trying every way around the wall"); rows.AddRange(Tries(w)); if (links) rows.Add(Found.Browser(way.Result));
         if (how == Why.Open) { int by = Aside; string latest = null, from; try { latest = Claude.Latest(by, out from); } catch (Exception e) { Say("latest: " + e.Message); } state.Latest = latest ?? ""; string have = Claude.Version_; if (have == null || latest != null && latest != have && !state.Running) try { Claude.Fetch(by, (s, n) => Phase(s, n)); if (!state.Running) Claude.Tidy(); } catch (Exception e) { Say("fetch: " + e); if (have == null) rows.Add(Bad(Found.App, "The Claude app", "Could not be downloaded", e.Message, "Check again. It is fetched from Anthropic, through your VPN.")); } }
         if (Claude.Version_ == null) { if (!rows.Any(r => r.Group == Found.App && r.Title == "The Claude app")) rows.Add(Bad(Found.App, "The Claude app", "Not here yet", "Claude Guard fetches it from Anthropic as soon as your VPN is on.", "Turn on your VPN, then check again.")); }
         else if (!Claude.Genuine) rows.Add(Bad(Found.App, "The Claude app", "Is not Anthropic's own", "The program was changed since Anthropic signed it.", "Uninstall Claude Guard and install it again.")); else rows.Add(Fine(Found.App, "The Claude app", "Version " + Claude.Version_ + ", signed by Anthropic", "The ordinary Claude app, unchanged. Claude Guard keeps it up to date."));
@@ -201,7 +226,7 @@ class Service : ServiceBase {
         string shut = gate.Open(); lock (one) {
             if (wall == null || Claude.Exe == null || state.Busy) return; if (shut != null) { state.Good = false; state.Problem = "Claude was not started: " + Gate.Text(gate.State) + "."; return; } if (Others().Count > 0) { state.Good = false; state.Problem = "Claude was not started: another Claude without protection is open."; return; }
             bool app = what == "claude"; try {
-                wall.Again(); wall.Ready(Options.Screen); string line, folder; if (app) { string exe = Claude.Exe; wall.Links(exe); if (!Runs("claude")) wall.Extensions(home); line = "\"" + exe + "\" " + Wall.Flags + (Options.Region ? "" : Shown.Speak(userSid)); folder = Path.GetDirectoryName(exe); } else { folder = Kept.Text("terminal") ?? home; if (!Directory.Exists(folder)) folder = home; line = Wall.Terminal; }
+                wall.Again(); wall.Ready(Options.Screen); string line, folder; if (app) { string exe = Claude.Exe; wall.Links(exe); try { Scheme.On(userSid); } catch (Exception e) { Say("sign-ins that come back: " + e.Message); } if (!Runs("claude")) wall.Extensions(home); line = "\"" + exe + "\" " + Wall.Flags + (Options.Region ? "" : Shown.Speak(userSid)); folder = Path.GetDirectoryName(exe); } else { folder = Kept.Text("terminal") ?? home; if (!Directory.Exists(folder)) folder = home; line = Wall.Terminal; }
                 SafeFileHandle j; using (wall.Start(line, folder, null, true, out j, app ? wall.Tells() : null)) { runs.Add(new Run { Job = j, Kind = what }); state.Running = true; state.Problem = ""; Say(what + " started"); }
                 if (app && !Runs("links")) try { SafeFileHandle k; using (wall.Start("\"" + Program.Exe + "\" --links", Program.Folder, null, false, out k)) runs.Add(new Run { Job = k, Kind = "links" }); } catch (Exception e) { Say("links: " + e.Message); }
                 if (!Runs("hand")) try { SafeFileHandle you; if (WTSQueryUserToken(session, out you)) using (you) { var k = Win.Job(true); runs.Add(new Run { Job = k, Kind = "hand" }); using (Win.Start(you, "\"" + Program.Exe + "\" --hand " + wall.Sid.Value, Program.Folder, Account.Variables(you), new SafeHandle[] { k })) { } } } catch (Exception e) { Say("the helper for folders and dragging: " + e.Message); }
@@ -211,7 +236,7 @@ class Service : ServiceBase {
     }
     Owners owners;
     static void Kill(Run r) { Win.TerminateJobObject(r.Job, 0); int left = Win.Emptied(r.Job, r.Kind == "links" || r.Kind == "hand" ? 5000 : 15000); r.Job.Dispose(); Say(r.Kind + " ended" + (left == 0 ? "" : ", still ending: " + left)); }
-    void End() { if (frozen) foreach (var r in runs) Win.Freeze(r.Job, false); foreach (var r in runs) Kill(r); runs.Clear(); if (owners != null) { owners.Dispose(); owners = null; } frozen = state.Running = false; }
+    void End() { if (frozen) foreach (var r in runs) Win.Freeze(r.Job, false); foreach (var r in runs) Kill(r); runs.Clear(); if (wall != null) wall.Lent.Close(); try { Scheme.Off(); } catch (Exception e) { Say("sign-ins that come back: " + e.Message); } if (owners != null) { owners.Dispose(); owners = null; } frozen = state.Running = false; }
     /// The gate opened or shut
     void Passes(Why now) {
         Say("gate: " + now); if (now != Why.Open) Cut(); if (wall == null) return; lock (one) { now = gate.State; if (runs.Count == 0) return; bool ice = now == Why.New || now == Why.Real; if (ice == frozen) return; foreach (var r in runs) Win.Freeze(r.Job, ice); frozen = ice; }
@@ -257,7 +282,7 @@ class Service : ServiceBase {
                 // your other Claude, opened meanwhile, has no protection
                 if (state.Running && Now - loose > 10000) { loose = Now; state.Loose = Others().Count > 0; if (state.Loose && !told) { Say("another Claude is open"); Show(); } told = state.Loose; } else if (!state.Running) state.Loose = told = false;
                 lock (one) { foreach (var r in runs.Where(r => Win.Count(r.Job) == 0).ToList()) { runs.Remove(r); Kill(r); } if (runs.Count > 0 && !Runs("claude") && !Runs("terminal") || runs.Count == 0 && state.Running) End(); }
-                if (w != null && state.Running && Taste.Light(userSid, w.Sid.Value)) w.Look();
+                if (w != null && state.Running) w.Lent.Tidy(); if (w != null && state.Running && Taste.Light(userSid, w.Sid.Value)) w.Look();
                 var seen = gate.Last; string land = seen == null ? "" : seen.Country, was = Kept.Text("country"); if (state.Running && gate.State == Why.Open && land != "" && was != null && was != land && warned != land) { warned = land; state.Warn = "Your VPN's country changed from " + Zone.Name(was) + " to " + Zone.Name(land) + ". Claude goes on, as you confirmed this address."; Say("another country"); if (Hand.Ask("country", "", session) != 0) Show(); }
                 if (!state.Running && !state.Busy && Now - asked > 90000) { Say("nobody is here"); Task.Run(() => Stop()); return; }
             } catch (Exception e) { Say("" + e); }

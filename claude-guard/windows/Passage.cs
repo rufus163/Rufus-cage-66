@@ -71,7 +71,7 @@ class Passage : IDisposable {
     }
     static string Kept(string head, bool one) { string s = head.Substring(head.IndexOf("\r\n") + 2); return one ? Regex.Replace(s, @"(?im)^(proxy-connection|connection|keep-alive|upgrade):[^\n]*\n", "") + "Connection: close\r\n" : s; }
     static long Length(string head) { var m = Regex.Match(head, @"(?im)^content-length:\s*(\d{1,15})\s*$"); return m.Success ? long.Parse(m.Groups[1].Value) : 0; }
-    static void Pour(Socket a, Socket b, long most) {
+    internal static void Pour(Socket a, Socket b, long most) {
         var room = new byte[65536]; int n; try { while (most != 0 && (n = a.Receive(room, 0, most < 0 ? room.Length : (int)Math.Min(most, room.Length), SocketFlags.None)) > 0) { for (int at = 0; at < n; ) at += b.Send(room, at, n - at, SocketFlags.None); if (most > 0) most -= n; } if (most != 0) b.Shutdown(SocketShutdown.Send); } catch (SocketException) { try { b.Close(); a.Close(); } catch (SocketException) { } } catch (ObjectDisposedException) { }
     }
 }

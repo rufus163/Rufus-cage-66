@@ -35,6 +35,8 @@ static class Options {
     public static bool Keys { get { return !Is("keys", "closed"); } } public static bool Screen { get { return !Is("screen", "closed"); } } public static bool Localhost { get { return Is("localhost", "open"); } } public static bool Microphone { get { return !Is("microphone", "closed"); } }
     /// Whether Claude goes on with an address of your VPN's that you have not confirmed
     public static bool Unpaused { get { return Is("pause", "open"); } }
+    /// Whether links open in your own browser
+    public static bool Links { get { return !Is("links", "closed"); } }
     /// Whether Claude sees this PC's own time zone and region, and not those of your home
     public static bool Zone { get { return Is("zone", "open"); } } public static bool Region { get { return Is("region", "open"); } }
     public static List<Switch> All() {
@@ -51,17 +53,18 @@ static class Options {
             new Switch { Id = "keys", Open = Keys, Title = "Hide my keys, logins and history", Text = "SSH keys, saved logins in files, and the history of your browsers and terminal. Your other files stay open to Claude either way.", Off = "Claude can use them for you, for example for Git. What it reads can end up with Anthropic, and there can be passwords in it, or traces of your real address." },
             new Switch { Id = "microphone", Open = Microphone, Title = "Keep my microphone from Claude", Text = "Claude and the programs it starts cannot listen.", Off = "Speaking with Claude works. Claude and the programs it starts can listen, and what they hear can end up with Anthropic. Windows' own microphone setting has to be on as well. A change counts from the next start of Claude." },
             new Switch { Id = "screen", Open = Screen, Title = "Keep my screen from Claude", Text = "Claude cannot take a picture of your screen. But then Windows' own dialogs in Claude, such as choosing a file or a folder, stay black, and the terminal with Claude Code cannot be opened.", Off = "Screenshots, choosing files and folders, and the terminal work. Claude and the programs it starts could take a picture of your screen, with whatever is on it." },
+            new Switch { Id = "links", Open = Links, Title = "Open links behind the wall", Text = "Links from Claude open in a browser that is behind your VPN as Claude is. It has none of your sign-ins, bookmarks and extensions.", Off = "Links open in your own browser, and websites see whatever address that has. Claude's own pages, such as signing in, only open there while your browser goes through your VPN too." },
             new Switch { Id = "account", Title = "Passwords that Windows keeps", Text = "Claude runs in a Windows account of its own and cannot read them. Only your sign-ins to Git and GitHub are given to it, and only while your keys and logins are open to Claude.", Lock = "Always on" } };
     }
     /// `begins`: whether it is open as long as you say nothing
-    public static void Set(string name, bool open) { bool begins = name == "keys" || name == "screen" || name == "microphone"; Kept.Text(name, open == begins ? null : open ? "open" : "closed"); }
+    public static void Set(string name, bool open) { bool begins = name == "links" || name == "keys" || name == "screen" || name == "microphone"; Kept.Text(name, open == begins ? null : open ? "open" : "closed"); }
 }
 
 class Wall : IDisposable {
     public const string Name = "ClaudeGuard", About = "Claude runs in this account. Made by Claude Guard; its uninstaller removes it."; public const int Door = 7171, Trust = 8000;
     public readonly SecurityIdentifier Sid; public readonly int Session; public readonly Dictionary<string, string> Variables; public readonly string Home; public readonly StringBuilder Said = new StringBuilder();
     readonly SafeFileHandle entered, token, hears; readonly IntPtr hive; readonly int network; readonly Passage passage; readonly Doors doors; readonly object one = new object();
-    public Passage Passage { get { return passage; } }
+    public Passage Passage { get { return passage; } } public readonly Lent Lent;
 
     /// `open`: null while websites may be asked for, or why not. `sure`: the same, found out only now. `allowed`: the same for one website
     public Wall(int session, Func<int> vpn, Func<string> open, Func<string> sure, Func<string, string> allowed) {
@@ -77,7 +80,7 @@ class Wall : IDisposable {
             hears = Win.Less(entered, Doors.Groups.Where(g => g != Doors.Here).ToArray()); Win.Trust(hears, Trust); Win.Policy(hears, 0);
             if (Kept.Text("marked") != Sid.Value) { Gently(Home); Win.Mark(Home, false, Trust); Win.Mark(@"USERS\" + Sid.Value, true, Trust); Win.Mark(@"USERS\" + Sid.Value + "_Classes", true, Trust); Kept.Text("marked", Sid.Value); }
             There(session, Sid, "on"); Desktop.Names(session, Sid, true);
-            network = Old(); if (network == 0) { network = Network.Make("Claude Guard"); Kept.Text("network", network + "@" + Boot); } passage = new Passage(network, Door, vpn, open, sure, allowed); Rules();
+            network = Old(); if (network == 0) { network = Network.Make("Claude Guard"); Kept.Text("network", network + "@" + Boot); } passage = new Passage(network, Door, vpn, open, sure, allowed); Lent = new Lent(network); Rules();
             doors = new Doors(Sid) { Loop = Network.Cards(network), Localhost = Options.Localhost }; doors.Was = Kept.Bytes("programs"); Said.Append(doors.Shut(true)); Kept.Text("programs", doors.Was == null ? null : Convert.ToBase64String(doors.Was)); Settings();
         } catch { Dispose(); throw; }
     }
@@ -236,7 +239,7 @@ class Wall : IDisposable {
 
     public Action<string> Step = s => { };
     public void Dispose() {
-        if (passage != null) passage.Dispose(); Step("passage closed"); if (hive != IntPtr.Zero) Account.Unload(entered, hive); Step("its settings closed"); if (token != null) token.Dispose(); if (hears != null) hears.Dispose(); if (entered != null) entered.Dispose();
+        if (passage != null) passage.Dispose(); if (Lent != null) Lent.Close(); Step("passage closed"); if (hive != IntPtr.Zero) Account.Unload(entered, hive); Step("its settings closed"); if (token != null) token.Dispose(); if (hears != null) hears.Dispose(); if (entered != null) entered.Dispose();
     }
     /// Takes away everything that Windows would otherwise keep. The account's own folder goes with it, and with that Claude's sign-in and chats kept on this PC
     public static void Remove(Action<string> say) {
