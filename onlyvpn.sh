@@ -59,12 +59,12 @@ find_port() {
   for p in $(scutil --proxy 2>/dev/null | awk '/HTTPSPort/{print $3}') 7890 7897 1082 1087 1089 6152 2080 2081 8889 10809 10808 12334 20170 33210 8080 1080; do
     PORT="$p"; nc -z -w 1 127.0.0.1 "$p" >/dev/null 2>&1 && [ -n "$(via https://claude.ai/cdn-cgi/trace 5)" ] && { echo "$p" > "$CONF/port"; echo "Found your VPN app on port $p."; return; }
   done
-  die "No VPN app found. Connect it, and turn on its local HTTP port (also called mixed port) in its settings. A SOCKS port alone is not enough. If it is on: bash $0 port NUMBER"
+  die "No VPN app found. Connect it, and turn on its local HTTP port (also called mixed port) in its settings. A SOCKS port alone is not enough. If it is on, in Terminal: bash \"$0\" port NUMBER"
 }
 confirm() {
   seen || seen || die "Not started: $SITE does not answer through port $PORT. Is your VPN connected?"
   mine "$IP" && return
-  [ -t 0 ] || die "Not started: $SITE sees you at $IP ($LAND), which you have not confirmed as your VPN. In Terminal: bash $0 vpn"
+  [ -t 0 ] || die "Not started: $SITE sees you at $IP ($LAND), which you have not confirmed as your VPN. $([ -n "${ONLYVPN_GUARD:-}" ] && echo "If it is, click Back and then Next in Claude Guard, and confirm it there." || echo "In Terminal: bash \"$0\" vpn")"
   local a; read -r -p "$SITE sees you at $IP ($LAND). Is that your VPN? [y/N] " a
   case "$a" in y|Y|yes|Yes) echo "$IP" >> "$CONF/addresses" ;; *) die "Not started. Connect your VPN, or switch its app to global mode, then try again." ;; esac
 }
@@ -859,7 +859,7 @@ case "$WHAT" in
   guard-setup) guard_setup "${1:-}"; exit ;;
   servers) [ "${1:-}" != off ] || { guard_off; exit; }; rm -f "$CONF/no-servers"; OPENED=''; servers_ready; on fenced && echo "Your network cannot reach the servers that Claude starts on this Mac."; exit ;;
   update) KIND=app; LABEL=Claude; at_home; update "${1:-}"; exit ;;
-  port) is_port "${1:-}" || die "Which port? For example: bash $0 port 7890"; echo "$1" > "$CONF/port"; echo "Remembered."; exit ;;
+  port) is_port "${1:-}" || die "Which port? For example: bash \"$0\" port 7890"; echo "$1" > "$CONF/port"; echo "Remembered."; exit ;;
   vpn) find_port; for SITE in claude.ai chatgpt.com; do if seen; then confirm; echo "$SITE sees $IP ($LAND), your VPN."; else echo "$SITE does not answer through port $PORT."; fi; done; exit ;;
   *) sed -n '2,21p' "$ME" | sed 's/^# \{0,1\}//'; exit ;;
 esac
