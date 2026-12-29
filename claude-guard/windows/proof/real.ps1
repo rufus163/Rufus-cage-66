@@ -46,3 +46,4 @@ function Logs($d) { @(Get-ChildItem "$d\AppData\Local\Claude*\logs\main*.log", "
 function Native($d) { $l = @(Logs $d | Get-Content -Encoding UTF8); for ($i = 0; $i -lt $l.Count; $i++) { if ($l[$i] -match 'Failed to load Claude Native') { $l[$i..([Math]::Min($i + 14, $l.Count - 1))] | ForEach-Object { '      ' + $_.Substring(0, [Math]::Min(300, $_.Length)) }; break } } }
 '---- the native part of the app'; $w = @(Native 'C:\Users\ClaudeGuard'); $w; Expect 'it is loaded' ($w.Count -eq 0)
 '---- what the app wrote down about folders that it could not use'; $f = Logs 'C:\Users\ClaudeGuard'; $l = @($f | Get-Content -Encoding UTF8); $no = @($l | Where-Object { $_ -match "UnsafeRootError|ERR_SAFE_FS_ROOT|realpath" }); $no | Select-Object -First 12 | ForEach-Object { '      ' + $_.Substring(0, [Math]::Min(260, $_.Length)) }; Expect "it wrote $($l.Count) lines, $($no.Count) about that" ($l.Count -gt 20 -and $no.Count -eq 0)
+
