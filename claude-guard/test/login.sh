@@ -26,4 +26,4 @@ echo "--- Claude, started in Claude Guard"; sudo python3 claude-guard/test/tunne
 for i in $(seq 90); do sleep 1; runs && break; done; sleep 12; c=$(pgrep -f '^/Applications/Claude.app/Contents/MacOS/Claude' | head -1); [ -n "$c" ] || no "Claude does not run"; [ "$(r $c)" = no ] && yes "macOS would not open Claude again after a restart" || no "macOS would open Claude again: $(r $c)"
 echo "--- the Mac logs out"; osascript -e 'tell application "loginwindow" to «event aevtrlgo»' 2>&1 | head -2; for i in $(seq 40); do sleep 0.5; runs || pgrep -f 'MacOS/ClaudeGuard$' > /dev/null || break; done
 runs && no "Claude is still open" || yes "Claude is closed, after $i half seconds"; pgrep -f 'MacOS/ClaudeGuard$' > /dev/null && no "Claude Guard is still open, perhaps with a question" || yes "Claude Guard has gone without a question"; x="$("$G" --running)"; [ -z "$x" ] && yes "nothing of Claude is left" || no "left: $x"; pgrep -x Stays > /dev/null || echo "note  the logout went on"
-pkill -x Stays; exit $bad
+exit $bad      # Stays keeps running: without it the logout would go on, and end the test Mac before it has told its result
