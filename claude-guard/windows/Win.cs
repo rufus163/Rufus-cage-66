@@ -148,6 +148,11 @@ static class Win {
     /// Something of the kernel by its own name, to change who may use it. Null if it is not there
     public static SafeFileHandle Object(string name, bool folder, bool change = true) { using (var n = new NtName(name)) { SafeFileHandle h; int rc = folder ? NtOpenDirectoryObject(out h, change ? 0x60001 : 1, n.At) : NtOpenFile(out h, 0x160000, n.At, new IntPtr[2], 7, 0x20); return rc < 0 ? null : h; } }
     public static SafeFileHandle Section(string name, int access = 0x60000) { using (var n = new NtName(name)) { SafeFileHandle h; return NtOpenSection(out h, access, n.At) < 0 ? null : h; } }
+    /// A name that leads to another one
+    public static SafeFileHandle Link(string name) { using (var n = new NtName(name)) { SafeFileHandle h; return NtOpenSymbolicLinkObject(out h, 0x60000, n.At) < 0 ? null : h; } }
+    [DllImport("ntdll.dll")] static extern int NtOpenSymbolicLinkObject(out SafeFileHandle h, int access, IntPtr attributes);
+    /// Opens something by its own name just to see what Windows says to that: 0, or why not
+    public static int Tried(string name) { using (var n = new NtName(name)) { SafeFileHandle h; int rc = NtOpenFile(out h, 0x100080, n.At, new IntPtr[2], 7, 0x20); if (rc >= 0) h.Dispose(); return rc; } }
     [DllImport("ntdll.dll")] static extern int NtOpenSection(out SafeFileHandle h, int access, IntPtr attributes);
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode, Pack = 4)] struct Found { public int attributes; public long a, b, c; public int high, low, r0, r1; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string name; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 14)] public string old; }
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindFirstFile(string what, out Found f);

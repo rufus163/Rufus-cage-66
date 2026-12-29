@@ -73,16 +73,15 @@ class Wall : IDisposable {
         try { entered = Account.Enter(Name, password); } catch (System.ComponentModel.Win32Exception) { password = Account.Password(); Account.Make(Name, About, password, true); Kept.Secret("account", password); entered = Account.Enter(Name, password); }
         Sid = Account.Sid(Name); try {
             hive = Account.Load(entered, Name); Variables = Account.Variables(entered); Home = Variables["USERPROFILE"]; Win.Session(entered, session);
-            // network folders have no name for it: Windows would open them past the VPN. Less trust than your programs have counts for windows and keys, and not for files,
+            // network folders have no name for it (see Doors.Nowhere). Less trust than your programs have counts for windows and keys, and not for files,
             // or Claude could change none of yours
-            Doors.Nowhere(entered);
             token = Win.Less(entered, Doors.Groups); Win.Trust(token, Trust); Win.Policy(token, 0);
             // the engine that the Claude app is built on only gets a microphone if its account counts among those who sit at this PC
             hears = Win.Less(entered, Doors.Groups.Where(g => g != Doors.Here).ToArray()); Win.Trust(hears, Trust); Win.Policy(hears, 0);
             if (Kept.Text("marked") != Sid.Value) { Gently(Home); Win.Mark(Home, false, Trust); Win.Mark(@"USERS\" + Sid.Value, true, Trust); Win.Mark(@"USERS\" + Sid.Value + "_Classes", true, Trust); Kept.Text("marked", Sid.Value); }
             There(session, Sid, "on"); Desktop.Names(session, Sid, true);
             network = Old(); if (network == 0) { network = Network.Make("Claude Guard"); Kept.Text("network", network + "@" + Boot); } passage = new Passage(network, Door, vpn, open, sure, allowed); Lent = new Lent(network); Rules();
-            doors = new Doors(Sid) { Loop = Network.Cards(network), Localhost = Options.Localhost }; doors.Was = Kept.Bytes("programs"); Said.Append(doors.Shut(true)); Kept.Text("programs", doors.Was == null ? null : Convert.ToBase64String(doors.Was)); Settings();
+            doors = new Doors(Sid) { Loop = Network.Cards(network), Localhost = Options.Localhost }; doors.Was = Kept.Bytes("programs"); Said.Append(doors.Shut(true)); Said.AppendLine("network folders lead to " + doors.Nowhere(entered)); Kept.Text("programs", doors.Was == null ? null : Convert.ToBase64String(doors.Was)); Settings();
         } catch { Dispose(); throw; }
     }
     /// The desktop belongs to your session, and a service is in one of its own: a helper over there opens it for the account, or takes that back

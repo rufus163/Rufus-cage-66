@@ -44,6 +44,11 @@ static class Shares {
         yield return w("Edge, file address", 60, a => { string exe = new[] { "ProgramFiles(x86)", "ProgramFiles" }.Select(v => Path.Combine(Environment.GetEnvironmentVariable(v) ?? "", @"Microsoft\Edge\Application\msedge.exe")).First(File.Exists); return Ways.Run(exe, "--headless=new --disable-gpu --no-first-run --user-data-dir=\"" + Path.Combine(Path.GetTempPath(), "share") + "\" --timeout=9000 --dump-dom \"file://" + a + "/x/a.html\"", 45); });
         // nobody writes it like this. What is known about it is only for the list of limits
         yield return w("on purpose, by the name for all programs", 40, a => open(@"\\?\Global\UNC\" + a + @"\x"));
+        yield return w("on purpose, by the older name", 40, a => open(@"\\?\GLOBALROOT\Device\LanmanRedirector\" + a + @"\x"));
+        yield return w("which users there are", 40, a => { IntPtr p; int got, all, at = 0; return "answered " + NetUserEnum(@"\\" + a, 0, 0, out p, -1, out got, out all, ref at); });
+        yield return w("what kind of PC it is", 40, a => { IntPtr p; return "answered " + NetServerGetInfo(@"\\" + a, 101, out p); });
+        yield return w("which time it is over there", 40, a => { IntPtr p; return "answered " + NetRemoteTOD(@"\\" + a, out p); });
+        yield return w("whether a folder is there, by Windows' shell", 40, a => "answered " + PathIsDirectory(@"\\" + a + @"\x"));
         yield return w("on purpose, by the device itself", 40, a => open(@"\\?\GLOBALROOT\Device\Mup\" + a + @"\x"));
     }
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Net { public int scope, kind, show, usage; public string local, remote, about, provider; }
@@ -51,6 +56,10 @@ static class Shares {
     [DllImport("mpr.dll", CharSet = CharSet.Unicode)] static extern int WNetAddConnection2(ref Net r, string password, string user, int flags);
     [DllImport("netapi32.dll", CharSet = CharSet.Unicode)] static extern int NetUseAdd(string server, int level, ref Use b, out int bad);
     [DllImport("netapi32.dll", CharSet = CharSet.Unicode)] static extern int NetShareEnum(string server, int level, out IntPtr p, int size, out int got, out int all, ref int at);
+    [DllImport("netapi32.dll", CharSet = CharSet.Unicode)] static extern int NetUserEnum(string server, int level, int filter, out IntPtr p, int size, out int got, out int all, ref int at);
+    [DllImport("netapi32.dll", CharSet = CharSet.Unicode)] static extern int NetServerGetInfo(string server, int level, out IntPtr p);
+    [DllImport("netapi32.dll", CharSet = CharSet.Unicode)] static extern int NetRemoteTOD(string server, out IntPtr p);
+    [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)] static extern int PathIsDirectory(string path);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHCreateItemFromParsingName(string path, IntPtr with, ref Guid id, [MarshalAs(UnmanagedType.IUnknown)] out object o);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr LoadLibrary(string path);
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool WriteFile(SafeHandle h, byte[] b, int size, out int n, IntPtr o);

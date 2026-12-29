@@ -73,17 +73,21 @@ class Doors {
     public static void Reopen(string d, SecurityIdentifier sid) { using (var h = Win.CreateFile(d, 0x60000, 7, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero)) { var was = h.IsInvalid ? null : Win.Security(h); var b = was == null ? null : Win.Refuse(was, sid, 0); if (b != null) Win.Security(h, b); } }
 
     // ---------- network folders, by their names ----------
-    /// What \\server\folder leads to for Claude's programs
+    /// What \\server\folder leads to for Claude's programs, if there is nothing better: a name that does not exist
     const string Dead = @"\Device\ClaudeGuardClosed";
+    /// Devices that are closed to Claude, and that Windows also closes to it with any name behind theirs
+    readonly List<string> shut = new List<string>();
     /// Windows itself opens \\server\folder, for any program and past the VPN. Closing the device behind it is not enough, as every program may pass through what is closed to it.
     /// But each sign-in can have names of its own for drives, and those come first. In that of Claude's account the name for all network folders ("UNC") leads nowhere.
     /// It lasts as long as that sign-in, and only Windows itself can change it
-    public static void Nowhere(SafeHandle token) {
+    /// The best place for it to lead to is a device that says "no": told that a network folder is not there, some parts of Windows ask for it once more in an older way
+    public string Nowhere(SafeHandle token) {
         Win.Privilege("SeCreatePermanentPrivilege", "SeImpersonatePrivilege"); var about = new byte[56]; int n; Win.Check(GetTokenInformation(token, 10, about, 56, out n), "its sign-in");
-        if (Named(token) == Dead) return; string at = @"\Sessions\0\DosDevices\" + BitConverter.ToInt32(about, 12).ToString("x8") + "-" + BitConverter.ToInt32(about, 8).ToString("x8") + @"\UNC";
+        string was = Named(token), to_ = null; Func<string, bool> says = d => { using (WindowsIdentity.Impersonate(token.DangerousGetHandle())) return Win.Tried(d + @"\server\folder") == unchecked((int)0xC0000022); };
+        if (was.StartsWith(@"\Device\") && was != @"\Device\Mup" && (was == Dead || says(was))) return was; to_ = shut.FirstOrDefault(says) ?? Dead; string at = @"\Sessions\0\DosDevices\" + BitConverter.ToInt32(about, 12).ToString("x8") + "-" + BitConverter.ToInt32(about, 8).ToString("x8") + @"\UNC";
         var sd = new RawSecurityDescriptor("O:SYG:SYD:(A;;0xF0001;;;SY)(A;;0x20001;;;WD)"); var b = new byte[sd.BinaryLength]; sd.GetBinaryForm(b, 0); IntPtr p = Marshal.AllocHGlobal(b.Length); Marshal.Copy(b, 0, p, b.Length);
-        try { using (var name = new NtName(at)) using (var to = new NtName(Dead)) { Marshal.WriteInt32(name.At, 24, 0x50); Marshal.WriteIntPtr(name.At, 32, p); SafeFileHandle h; Win.Nt(NtCreateSymbolicLinkObject(out h, 0xF0001, name.At, Marshal.ReadIntPtr(to.At, 16)), "closing network folders"); h.Dispose(); } } finally { Marshal.FreeHGlobal(p); }
-        if (Named(token) != Dead) throw new InvalidOperationException("Network folders could not be closed to Claude.");
+        try { using (var name = new NtName(at)) using (var to = new NtName(to_)) { Marshal.WriteInt32(name.At, 24, 0x50); Marshal.WriteIntPtr(name.At, 32, p); SafeFileHandle h; Win.Nt(NtCreateSymbolicLinkObject(out h, 0xF0001, name.At, Marshal.ReadIntPtr(to.At, 16)), "closing network folders"); h.Dispose(); } } finally { Marshal.FreeHGlobal(p); }
+        if (Named(token) != to_) throw new InvalidOperationException("Network folders could not be closed to Claude."); return to_;
     }
     /// What the name for network folders leads to, for programs of this sign-in
     static string Named(SafeHandle token) { using (WindowsIdentity.Impersonate(token.DangerousGetHandle())) return Target("UNC"); }
@@ -97,19 +101,21 @@ class Doors {
     static readonly Regex Open = new Regex(@"^(Afd|Nsi|NamedPipe|Null|MountPointManager)$", RegexOptions.IgnoreCase);
     void Devices(bool on) {
         // drives too: not the drive itself, which tells its serial number, but one may pass through it to its files. Those with a letter: the others are Windows' own
-        var drives = new HashSet<string>(Enumerable.Range('A', 26).Select(c => Target((char)c + ":")), StringComparer.OrdinalIgnoreCase); var well = new List<string>(); var not = new List<string>(); var passes = new List<string>(); var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase); var bare = new List<string>(); letters = Letters(); more = false;
+        var drives = new HashSet<string>(Enumerable.Range('A', 26).Select(c => Target((char)c + ":")), StringComparer.OrdinalIgnoreCase); var well = new List<string>(); var not = new List<string>(); var passes = new List<string>(); var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase); var bare = new List<string>(); letters = Letters(); more = false; shut.Clear();
         foreach (string folder in new[] { @"\Device", @"\Device\NPCAP" }.Concat(Enumerable.Range(0, 16).Select(i => @"\Device\Harddisk" + i))) foreach (var o in Win.Objects(folder)) {
             string name = folder + "\\" + o.Key; if (o.Value != "Device" || Open.IsMatch(o.Key)) continue; bool named = Closed.IsMatch(o.Key) || folder.Contains("NPCAP") || Regex.IsMatch(name, @"\\Harddisk\d+\\DR\d+$");
             using (var h = Win.Object(name, false)) { if (!named && (h == null || !Kinds.Contains(Win.Device(h)))) continue; var was = h == null ? null : Win.Security(h); if (was == null) { not.Add(o.Key); continue; } bool drive = drives.Contains(name); int traits = Win.Traits(h); bool whole = drive && ((traits & 0x100) != 0 || Whole.Contains(name)); var b = Win.Refuse(was, sid, !on || whole ? 0 : drive ? 0x1F01FF & ~Pass : 0x1F01FF);
                 // some drives let only those pass who sit at this PC, which Claude's programs do not count as: virtual and removable ones
                 if (drive || !on) { var c = Win.Allow(b ?? was, sid, on && !whole ? Pass : 0); if (c != null) b = c; }
-                bool done = b == null || Win.Security(h, b); if (!done) not.Add(o.Key); else well.Add(o.Key);
+                bool done = b == null || Win.Security(h, b); if (!done) not.Add(o.Key); else well.Add(o.Key); if (done && on && !drive && (traits & 0x100) != 0) shut.Add(name);
                 // such a drive can be read as a whole by whoever its own permissions let, past the permissions of each file
                 if (whole && on && (Opening.Can(was, sid) & 1) == 1) bare.AddRange(Enumerable.Range('A', 26).Where(l => string.Equals(Target((char)l + ":"), name, StringComparison.OrdinalIgnoreCase)).Select(l => (char)l + ":"));
                 if (drive && on) { var now = Win.Security(h); passes.Add(string.Join("", Enumerable.Range('A', 26).Where(l => string.Equals(Target((char)l + ":"), name, StringComparison.OrdinalIgnoreCase)).Select(l => (char)l + ":")) + " " + o.Key + " " + traits.ToString("x") + (whole ? " (its own permissions count for every file on it, so it is left as it is)" : "") + (done ? "" : " NOT SET") + " was " + new RawSecurityDescriptor(was, 0).GetSddlForm(AccessControlSections.Access) + " is " + (now == null ? "?" : new RawSecurityDescriptor(now, 0).GetSddlForm(AccessControlSections.Access))); seen.Add(name); } }
         }
         lock (Bare) { if (on && bare.Count > 0 && !bare.SequenceEqual(Bare)) Say("Windows lets every program read as a whole: " + string.Join(" ", bare)); Bare.Clear(); Bare.AddRange(bare); }
         Say((on ? "closed" : "opened") + " devices: " + string.Join(" ", well) + (not.Count > 0 ? "; NOT: " + string.Join(" ", not) : "") );
+        // names that lead to network folders in another way
+        foreach (string l in new[] { @"\GLOBAL??\UNC", @"\Device\LanmanRedirector", @"\Device\WebDavRedirector" }) using (var h = Win.Link(l)) { var was = h == null ? null : Win.Security(h); var b = was == null ? null : Win.Refuse(was, sid, on ? 0xF0001 : 0); Say("name " + l + ": " + (was == null ? "not there" : b == null ? "so already" : Win.Security(h, b) ? on ? "closed" : "opened" : "NOT")); }
         // each drive in a line of its own, for whoever has to find out why Claude cannot open one
         foreach (string p in passes) Say("drive to pass through: " + p); foreach (int l in Enumerable.Range('A', 26)) { string to = Target((char)l + ":"); if (on && !string.IsNullOrEmpty(to) && !seen.Contains(to)) Say("drive " + (char)l + ": leads to " + to + ", which is none of the devices here"); }
     }
