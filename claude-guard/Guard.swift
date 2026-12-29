@@ -3,6 +3,7 @@
 import AppKit
 import SwiftUI
 import SystemConfiguration
+import UserNotifications
 
 // ---------- what can be protected ----------
 struct Protection: Identifiable {
@@ -134,9 +135,12 @@ enum Wall {
     @Published private(set) var ending = false
     @Published private(set) var updating = false
     @Published private(set) var updateSaid: String?
+    @Published private(set) var needsLeave = false      // macOS has not allowed yet that this app updates others
+    @Published private(set) var mute = false      // you have switched the notifications of this app off
+    @Published private(set) var setUpSaid: String?
     @Published private(set) var newer: String?      // the number of a newer Claude, if there is one
     @Published var keepNew = UserDefaults.standard.object(forKey: "keepNew") as? Bool ?? true { didSet { UserDefaults.standard.set(keepNew, forKey: "keepNew") } }
-    private var updater: Process?, openAfter = false, looksForNewer: Task<Void, Never>?
+    private var updater: Process?, openAfter = false, allowing = false, looksForNewer: Task<Void, Never>?
     private var watch: Int32?, store: SCDynamicStore?, mine = false, following = false, lostWatch = false, awake: NSObjectProtocol?, sleepers: [NSObjectProtocol] = []
 
     // ---------- page 1 ----------
@@ -164,7 +168,7 @@ enum Wall {
         NSAppleScript(source: "do shell script \"\(command.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\""))\" with administrator privileges")?.executeAndReturnError(&error)
         Task { ready = Set(await Wall.ask("ready").said.split(whereSeparator: \.isWhitespace).map(String.init)) }
     }
-    func setUp(_ what: String...) { Task { _ = await Wall.ask(what); ready = Set(await Wall.ask("ready").said.split(whereSeparator: \.isWhitespace).map(String.init)) } }
+    func setUp(_ what: String...) { Task { let done = await Wall.ask(what); setUpSaid = done.good ? nil : done.said; ready = Set(await Wall.ask("ready").said.split(whereSeparator: \.isWhitespace).map(String.init)) } }
 
     // ---------- page 2 ----------
     func next() async {
@@ -227,20 +231,26 @@ enum Wall {
             looksForNewer = nil }
     }
     /// The app updates itself while you use it. Behind the wall it cannot, so it is done here, before Claude opens
-    func updateFirst() async { await looksForNewer?.value; if newer != nil, keepNew, claude == .off, !openWithoutUs { await update() } }
+    func updateFirst() async { await looksForNewer?.value; if newer != nil, keepNew, !needsLeave, claude == .off, !openWithoutUs { await update() } }
     func openNow() { openAfter = true; updater?.terminate() }
     /// The new one is fetched through the VPN, and only taken if it is genuine and newer
     func update() async {
         guard claude == .off, !updating else { return }
-        updating = true; openAfter = false; updateSaid = "Asking Anthropic for a newer Claude..."
+        updating = true; openAfter = false; needsLeave = false; updateSaid = "Asking Anthropic for a newer Claude..."
         defer { updating = false; updater = nil; if openAfter { openAfter = false; launch() } }
         let got = await Wall.ask(["update", "app"], each: { line in
             guard let part = line.split(separator: " ").last, part.hasSuffix("%"), let done = Double(part.dropLast()) else { return }
             Task { @MainActor in if self.updating { self.updateSaid = "Getting Claude \(self.newer ?? ""): \(Int(done)) %" } }
         }, begun: { self.updater = $0 })
         if openAfter { updateSaid = "Not updated yet."; return }
-        newer = nil; let lines = got.said.components(separatedBy: CharacterSet(charactersIn: "\r\n")).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && !$0.contains("%") && !$0.contains("#") }
-        updateSaid = lines.last ?? "Anthropic did not answer."
+        let lines = got.said.components(separatedBy: CharacterSet(charactersIn: "\r\n")).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && !$0.contains("%") && !$0.contains("#") }
+        updateSaid = lines.last ?? "Anthropic did not answer."; needsLeave = updateSaid?.contains("App Management") == true; if !needsLeave { newer = nil }
+    }
+    func askLeave() { allowing = true; NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AppBundles")!) }
+    /// You come back to this app: perhaps you have just allowed something in System Settings
+    func back() async {
+        mute = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
+        if allowing { allowing = false; if needsLeave, step == .launch { await update() } }
     }
     func launch() {
         guard claude == .off, !updating else { return }
@@ -330,7 +340,7 @@ struct GuardWindow: View {
             }.padding(.vertical, 12).frame(maxWidth: .infinity).accessibilityElement(children: .combine)
             Divider()
             switch g.step { case .choose: ChoosePage(g: g); case .check: CheckPage(g: g); case .launch: LaunchPage(g: g) }
-        }.frame(minWidth: 640, minHeight: 560)
+        }.frame(minWidth: 640, minHeight: 560).onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in Task { await g.back() } }
     }
 }
 struct Footer<Content: View>: View {
@@ -423,8 +433,10 @@ struct SetUp: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Set up once").font(.headline)
+            if g.mute { row("notifications", "You have switched off the notifications of Claude Guard, so it cannot tell you why Claude is frozen.", "Open Settings") { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=local.claudeguard")!) } }
             row("terminal", "For your Terminal: type claude as usual, and Claude Code starts behind the wall by itself. Links and SSH of commands then work in Claude too. This adds a few lines to the settings of your Terminal and of SSH.", "Turn On") { g.setUp("terminal") }
             if g.ready.contains("terminal") { HStack { Label("claude in a Terminal starts behind the wall.", systemImage: "checkmark.circle").font(.callout).foregroundColor(.secondary); Spacer(); Button("Turn Off") { g.setUp("terminal", "off") } } }
+            if let said = g.setUpSaid { Label(said, systemImage: "exclamationmark.triangle").font(.callout).foregroundColor(.orange).fixedSize(horizontal: false, vertical: true) }
             row("servers", "Optional, for your privacy: keep your network away from the servers that Claude starts on this Mac, such as for a website it builds. macOS's own firewall does that. It takes your password once.", "Set Up...") { g.setUpServers() }
         }
     }
@@ -535,7 +547,7 @@ struct LaunchPage: View {
                             Toggle("Keep Claude up to date", isOn: $g.keepNew)
                             Text(g.updateSaid ?? "Behind the wall, Claude cannot update itself. So a new one is fetched here before Claude opens, through your VPN, and only taken if it is really from Anthropic.").font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
                         }
-                        Spacer(); if g.updating { ProgressView().controlSize(.small); Button("Open Without Updating") { g.openNow() } } else { Button(g.newer.map { "Update to \($0)" } ?? "Look for Update") { Task { await g.update() } }.disabled(g.openWithoutUs) }
+                        Spacer(); if g.updating { ProgressView().controlSize(.small); Button("Open Without Updating") { g.openNow() } } else if g.needsLeave { Button("Open Settings") { g.askLeave() } } else { Button(g.newer.map { "Update to \($0)" } ?? "Look for Update") { Task { await g.update() } }.disabled(g.openWithoutUs) }
                     }.task { await g.updateFirst() }.padding(14).background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
                 if g.claude != .off && g.claude != .starting {
@@ -561,7 +573,20 @@ struct LaunchPage: View {
     }
 }
 
-final class Life: NSObject, NSApplicationDelegate {
+final class Life: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+    // macOS asks once whether this app may send notifications: now, and not when there is something to tell
+    @MainActor func applicationDidFinishLaunching(_ note: Notification) {
+        let center = UNUserNotificationCenter.current(); center.delegate = self; Task { _ = try? await center.requestAuthorization(options: [.alert, .sound]); await Guard.shared.back() }
+    }
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent note: UNNotification) async -> UNNotificationPresentationOptions { [.banner, .list] }      // also while this window is in front
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {      // a click on one opens the window
+        await MainActor.run {
+            if let w = NSApp.windows.first(where: { $0.canBecomeMain && ($0.isVisible || $0.isMiniaturized) }) { NSApp.activate(ignoringOtherApps: true); w.deminiaturize(nil); w.makeKeyAndOrderFront(nil) }
+            else { NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: NSWorkspace.OpenConfiguration()) }
+        }
+    }
+    // You may close the window while Claude runs: the protection goes on, and a click in the Dock brings the window back
+    @MainActor func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { Guard.shared.claude == .off }
     @MainActor func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
         let g = Guard.shared; if g.claude == .off { return .terminateNow }
         let ask = NSAlert(); ask.messageText = "Stop the protection and quit Claude?"; ask.informativeText = "Claude only runs while it is protected."; ask.addButton(withTitle: "Stop and Quit Claude"); ask.addButton(withTitle: "Cancel")
@@ -576,6 +601,24 @@ struct GuardApp: App {
 }
 
 // ---------- other ways to be started ----------
+/// A notification, for the watch. It takes the place of the last one about the same start. Returns 0, or 3 if you do not want them
+func tell(_ title: String, _ text: String, about: String) -> Int32 {
+    let center = UNUserNotificationCenter.current(), done = DispatchSemaphore(value: 0); var may = false, code: Int32 = 1
+    center.requestAuthorization(options: [.alert, .sound]) { yes, _ in may = yes; done.signal() }      // only asks you if it never did
+    guard done.wait(timeout: .now() + 60) == .success, may else { return 3 }
+    let note = UNMutableNotificationContent(); note.title = title; note.body = text; note.threadIdentifier = about
+    center.getDeliveredNotifications { old in
+        center.removeDeliveredNotifications(withIdentifiers: old.filter { $0.request.content.threadIdentifier == about }.map(\.request.identifier))
+        center.add(UNNotificationRequest(identifier: "\(about)-\(UUID().uuidString)", content: note, trigger: nil)) { wrong in code = wrong == nil ? 0 : 1; if let wrong { print(wrong) }; done.signal() }
+    }
+    return done.wait(timeout: .now() + 10) == .success ? code : 1
+}
+/// What macOS shows of ours in its list, for tests
+func told() {
+    let done = DispatchSemaphore(value: 0)
+    UNUserNotificationCenter.current().getNotificationSettings { s in print("allowed: \(s.authorizationStatus == .authorized ? "yes" : s.authorizationStatus == .denied ? "no" : "not asked")"); done.signal() }; _ = done.wait(timeout: .now() + 10)
+    UNUserNotificationCenter.current().getDeliveredNotifications { all in all.forEach { print("\($0.request.content.title) | \($0.request.content.body)") }; done.signal() }; _ = done.wait(timeout: .now() + 10)
+}
 /// Becomes COMMAND, which then has its own permissions, such as for the microphone, and not those of the app that started it
 func become(_ command: [String]) -> Never {
     var how: posix_spawnattr_t?; posix_spawnattr_init(&how); posix_spawnattr_setflags(&how, Int16(POSIX_SPAWN_SETEXEC))
@@ -610,6 +653,8 @@ func become(_ command: [String]) -> Never {
     static func main() {
         let words = CommandLine.arguments
         if words.count > 2, words[1] == "--own" { become(Array(words.dropFirst(2))) }
+        if words.count > 4, words[1] == "--tell" { exit(tell(words[2], words[3], about: words[4])) }
+        if option("--told") != nil { told(); exit(0) }
         if words.count > 2, words[1] == "--responsible", let pid = Int32(words[2]) { print(responsible(for: pid)); exit(0) }
         if words.count > 2, words[1] == "--behind", let start = Int32(words[2]) { claudes(.start(start)).forEach { print($0.pid) }; exit(0) }
         if words.count > 2, words[1] == "--end" { let left = end(Int32(words[2]).map(Which.start) ?? .all); left.forEach { print($0) }; exit(left.isEmpty ? 0 : 1) }

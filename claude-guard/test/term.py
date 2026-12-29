@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""claude, typed in a Terminal window as a person does, with the real Claude Code and a stand-in for its servers. Needs a test Mac made
+leaky, with Claude Guard's lines for the Terminal turned on. term.py GUARD OLD, where OLD is an older Claude Code, for the update"""
+import json, os, re, subprocess, sys, time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from termwin import Window
+here, G, old, bad = os.path.dirname(os.path.abspath(__file__)), sys.argv[1], sys.argv[2], 0
+H = os.environ['HOME']; P = '/tmp/term/project'; os.makedirs(P, exist_ok=True); W = os.path.dirname(os.path.dirname(G)) + '/Resources/onlyvpn.sh'
+def say(good, what):
+    global bad; print(('ok    ' if good else 'FAIL  ') + what, flush=True); bad |= not good; return good
+def sh(c): return subprocess.run(['/bin/bash', '-c', c], capture_output=True, text=True).stdout.strip()
+def codes(): return [l.split() for l in sh(f'"{G}" --running').splitlines() if ' code ' in l]
+def engines(): return sh("pgrep -fl 'onlyvpn.sh code|use Socket qw.:all.; use IO::Select' | grep -v pgrep")
+def told(): return sh(f'"{G}" --told')
+def frozen(): return bool(sh("ps -axo state=,comm= | grep -E '^T.*(claude|/versions/)'"))
+def until(f, s, step=0.05):
+    t = time.time()
+    while time.time() - t < s:
+        if f(): return round(time.time() - t, 2)
+        time.sleep(step)
+    return None
+class Tun:
+    def __init__(self): self.p = subprocess.Popen(['sudo', 'python3', here + '/tunnel.py'], stdout=subprocess.PIPE); self.p.stdout.readline()
+    def off(self): sh('sudo pkill -f test/tunnel.py'); self.p.wait()
+try: d = json.load(open(H + '/.claude.json'))
+except OSError: d = {}
+d.update(hasCompletedOnboarding=True, theme='dark', customApiKeyResponses={'approved': ['made-up'], 'rejected': []}); d.setdefault('projects', {})['/private' + P] = d['projects'][P] = {'hasTrustDialogAccepted': True}; json.dump(d, open(H + '/.claude.json', 'w'))
+open('/tmp/term/steps', 'w').write('[]'); api = subprocess.Popen(['python3', here + '/api.py', '8124', '/tmp/term/steps', '/tmp/term/log', '/tmp/term/asked'])
+env = {k: v for k, v in os.environ.items() if k in ('HOME', 'USER', 'LOGNAME', 'TMPDIR', 'SSH_AUTH_SOCK', '__CF_USER_TEXT_ENCODING')}
+env.update(PATH='/usr/bin:/bin:/usr/sbin:/sbin', SHELL='/bin/zsh', TERM='xterm-256color', TERM_PROGRAM='Apple_Terminal', LANG='en_US.UTF-8', ANTHROPIC_API_KEY='made-up', ANTHROPIC_BASE_URL='http://127.0.0.1:8124', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC='1')
+def window():
+    w = Window(['/bin/zsh', '-il'], env, P); w.see('zzz', 2); w.type("PROMPT='ready> '\r"); w.see('ready> $', 10); return w
+def run(w, c, s=90):
+    k = w.mark(); w.type(c + '; echo "code=$?="\r'); w.see(r'code=\d+=', s, k); t = w.said(k); m = re.findall(r'code=(\d+)=', t); return t, int(m[-1]) if m else None
+def open_claude(w):
+    k, t = w.mark(), time.time(); w.type('claude\r'); good = w.see(r'for shortcuts|for agents|/help|Welcome', 90, k); return good, round(time.time() - t, 1), w.said(k)
+ONCE = 'All steps done'
+
+tun = Tun(); w = window()
+print('--- opening it, talking to it'); good, took, t = open_claude(w); say(good, f'typed claude opens Claude Code, after {took} seconds') or print(t[-600:])
+c = codes(); say(bool(c) and all(x[1] == 'behind' for x in c), f'{len(c)} programs of it, all behind the wall') or print(c)
+k = w.mark(); w.type('hello there\r'); say(w.see(ONCE, 30, k), 'it answers')
+print('--- a second one in another window'); w2 = window(); good, took, t = open_claude(w2); say(good, f'opens too, after {took} seconds') or print(t[-600:]); time.sleep(12); say(not frozen(), 'and none of the two is frozen because of the other')
+print('--- the VPN goes away'); sh(f'"{G}" --told > /dev/null'); tun.off(); t = until(frozen, 10); say(t is not None, f'frozen after {t} seconds'); time.sleep(5); n = told(); print(n); say('Claude Code is paused | Your VPN is not connected.' in n, 'Claude Guard says that it is paused, and why')
+k = w.mark(); w.type('are you there\r'); say(not w.see(ONCE, 5, k), 'nothing goes on while it is frozen'); tun = Tun(); t = until(lambda: not frozen(), 30); say(t is not None, f'goes on {t} seconds after the VPN is back'); say(w.see(ONCE, 30, k), 'and answers what was typed meanwhile'); time.sleep(4)
+n = told(); print(n); say('Claude Code goes on' in n and 'is paused' not in n, 'Claude Guard says that it goes on, in place of the first message')
+print('--- Ctrl-Z and fg'); k = w.mark(); w.type('\x1a'); say(w.see('ready> $', 10, k), 'Ctrl-Z gives the Terminal back') or print(w.said(k)[-300:]); time.sleep(20); k = w.mark(); w.type('fg\r'); time.sleep(3); w.type('once more\r'); say(w.see(ONCE, 40, k), 'and fg brings it back, also after 20 seconds') or print(w.said(k)[-600:])
+print('--- the window gets another size'); k = w.mark(); w.size(80, 24); w.see('zzz', 2); say(len(w.raw) > k, 'it draws itself anew')
+print('--- ending it'); k = w.mark(); w.type('\x03'); time.sleep(.4); w.type('\x03'); say(w.see('ready> $', 20, k), 'Ctrl-C twice ends it') or print(w.said(k)[-300:])
+w2.close(); t = until(lambda: not codes() and not engines(), 20, 0.5); say(t is not None, f'closing the other window ends that one, and nothing is left after {t} seconds') or print(codes(), engines())
+print('--- in a script or with a pipe'); t, c = run(w, 'echo "what is in the pipe" | claude -p "say it" 2>/dev/null > /tmp/term/out'); o = open('/tmp/term/out').read(); say(c == 0 and o.strip().rstrip('.') == ONCE, 'a pipe goes in, and only its own words come out') or print(c, repr(o), t[-400:])
+say('what is in the pipe' in open('/tmp/term/asked').read(), 'and it was given what came through the pipe')
+t, c = run(w, 'claude --no-such-option'); say(c not in (0, None) and 'no-such-option' in t, f'a wrong option gives its own error and code ({c})') or print(t[-400:])
+print('--- update'); t, c = run(w, f'{old} install 2.1.352', 180); print(t[-300:]); t, c = run(w, 'claude --version'); say('2.1.352' in t, 'the older one runs') or print(t[-300:])
+t, c = run(w, 'claude update', 300); print(t[-400:]); say(c == 0 and 'uccessfully updated' in t, 'claude update, typed in the Terminal, works')
+t, c = run(w, 'claude --version'); m = re.findall(r'(2\.\d+\.\d+) \(Claude', t); say(bool(m) and m[-1] != '2.1.352', f'and the new one runs: {m}') or print(t[-300:]); f = os.path.realpath(H + '/.local/bin/claude'); print(f)
+say(subprocess.run(['codesign', '--verify', '--strict', '-R=anchor apple generic and certificate leaf[subject.OU] = "Q6L2SF6YDW"', f]).returncode == 0, "it is genuine, from Anthropic")
+good, took, t = open_claude(w); c = codes(); say(good and bool(c) and all(x[1] == 'behind' for x in c), f'the new one is behind the wall too, open after {took} seconds') or print(c, t[-400:]); w.type('/exit\r'); w.see('ready> $', 15)
+print('--- something else takes over the word claude'); open(H + '/.zshrc', 'a').write('\nalias claude="$HOME/.local/bin/claude"\n'); sh(f'ONLYVPN_GUARD="{G}" bash "{W}" ready'); w3 = window(); t, c = run(w3, 'whence -w claude'); say('claude: function' in t, 'Claude Guard puts its lines last again when it opens') or print(t[-300:]); say(sh("grep -c '^# onlyvpn: claude' ~/.zshrc") == '1', 'and there is only one of them'); w3.close()
+print('--- without the VPN'); tun.off(); sh('pkill -f "proxy.py 1082"'); t, c = run(w, 'claude --version', 60); say(c not in (0, None) and '(Claude Code)' not in t, f'claude does not start: {t[-220:]}'); subprocess.Popen(['python3', here + '/proxy.py', '1082', '/tmp/hosts'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+time.sleep(1); t = until(lambda: not codes() and not engines(), 20, 0.5); say(t is not None, 'nothing is left in the end') or print(codes(), engines()); api.kill(); sys.exit(bad)

@@ -137,6 +137,34 @@ jobs:
       - name: The watch itself, and what it costs
         if: success() || failure()
         run: bash claude-guard/test/watch.sh
+  guard-more:
+    if: startsWith(inputs.only, 'guard-more')
+    strategy: { fail-fast: false, matrix: { os: "${{ fromJSON(inputs.only == 'guard-more-26' && '[\"macos-26\"]' || '[\"xcode-27\", \"macos-26\"]') }}" } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@v5
+      - run: (HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet --cask claude > /tmp/claude.log 2>&1; xattr -dr com.apple.quarantine /Applications/Claude.app; touch /tmp/claude.done) &
+      - name: Build
+        run: |
+          xcrun swiftc claude-guard/test/click.swift -o /tmp/click & bash claude-check/build.sh /tmp/out guard; wait; ditto "/tmp/out/Claude Guard.app" "/Applications/Claude Guard.app"; sw_vers -productVersion
+          bash claude-guard/test/leaky.sh; for i in $(seq 150); do [ -e /tmp/claude.done ] && break; sleep 1; done; ls -d /Applications/Claude.app
+      - name: The icon and the notifications
+        run: bash claude-guard/test/tell.sh
+      - name: claude, typed in a Terminal
+        if: success() || failure()
+        run: |
+          (while :; do bash /tmp/confirm; sleep 5; done) & mkdir -p /tmp/term ~/.local/bin; curl -s -o /tmp/term/claude https://downloads.claude.ai/claude-code-releases/2.1.352/darwin-arm64/claude; chmod +x /tmp/term/claude; ln -sf /tmp/term/claude ~/.local/bin/claude
+          grep -q local/bin ~/.zshrc || echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
+          G="/Applications/Claude Guard.app/Contents/MacOS/ClaudeGuard"; export SHELL=/bin/zsh; ONLYVPN_GUARD="$G" bash "/Applications/Claude Guard.app/Contents/Resources/onlyvpn.sh" terminal; tail -14 ~/.zshrc; python3 -u claude-guard/test/term.py "$G" /tmp/term/claude
+      - name: Updating in the window, where macOS has to allow it first
+        if: success() || failure()
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: bash claude-guard/test/leave.sh
+      - name: A safe update
+        if: success() || failure()
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: bash claude-guard/test/update.sh
   guard-place:
     if: inputs.only == 'guard-place'
     strategy: { fail-fast: false, matrix: { os: [ xcode-27, macos-26 ] } }
