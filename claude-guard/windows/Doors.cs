@@ -40,6 +40,8 @@ class Doors {
         @"SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters", @"SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters\Interfaces\**", @"SYSTEM\CurrentControlSet\Services\NetBT\Parameters\*", @"SYSTEM\CurrentControlSet\Services\Dnscache\Parameters\*", @"SYSTEM\CurrentControlSet\Services\Dhcp\*", @"SYSTEM\CurrentControlSet\Services\NlaSvc\*",
         @"SYSTEM\CurrentControlSet\Services\iphlpsvc\*", @"SYSTEM\CurrentControlSet\Services\hns\*", @"SYSTEM\CurrentControlSet\Services\WinNat\*", @"SYSTEM\CurrentControlSet\Services\SharedAccess\*", @"SYSTEM\CurrentControlSet\Services\LanmanServer\*", @"SYSTEM\CurrentControlSet\Services\bam\*", @"SYSTEM\CurrentControlSet\Services\WlanSvc\*",
         @"SYSTEM\CurrentControlSet\Control\Nsi\*", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\NetworkList\*", @"SOFTWARE\Microsoft\WlanSvc\*", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Virtualization\*",
+        // the parts of Windows that open network folders: its own windows ask them past the name that is closed below (see Nowhere)
+        @"SYSTEM\CurrentControlSet\Control\NetworkProvider\*", @"SYSTEM\CurrentControlSet\Services\LanmanWorkstation\NetworkProvider", @"SYSTEM\CurrentControlSet\Services\WebClient\NetworkProvider",
         // and what tells this PC from any other: its name, and the numbers of Windows, of the PC itself and of what is plugged in
         @"SYSTEM\CurrentControlSet\Control\ComputerName\*", @"SYSTEM\HardwareConfig\*", @"SYSTEM\CurrentControlSet\Control\SystemInformation", @"SOFTWARE\Microsoft\SQMClient\*", @"HARDWARE\DEVICEMAP\Scsi\*", @"SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate", @"SOFTWARE\Microsoft\Cryptography", @"SYSTEM\CurrentControlSet\Enum\USBSTOR\*", @"SYSTEM\CurrentControlSet\Enum\USB\*", @"SYSTEM\CurrentControlSet\Enum\BTHENUM\*" };
     int Key(string path, bool on, bool below, bool only = false) {
@@ -84,7 +86,7 @@ class Doors {
     public string Nowhere(SafeHandle token) {
         Win.Privilege("SeCreatePermanentPrivilege", "SeImpersonatePrivilege"); var about = new byte[56]; int n; Win.Check(GetTokenInformation(token, 10, about, 56, out n), "its sign-in");
         string was = Named(token), to_ = null; Func<string, bool> says = d => { using (WindowsIdentity.Impersonate(token.DangerousGetHandle())) return Win.Tried(d + @"\server\folder") == unchecked((int)0xC0000022); };
-        if (was.StartsWith(@"\Device\") && was != @"\Device\Mup" && (was == Dead || says(was))) return was; to_ = shut.FirstOrDefault(says) ?? Dead; string at = @"\Sessions\0\DosDevices\" + BitConverter.ToInt32(about, 12).ToString("x8") + "-" + BitConverter.ToInt32(about, 8).ToString("x8") + @"\UNC";
+        if (was.StartsWith(@"\Device\") && was != @"\Device\Mup" && (was == Dead || says(was))) return was; to_ = shut.OrderBy(d => d != @"\Device\Ndis").ThenBy(d => d != @"\Device\Tdx").FirstOrDefault(says) ?? Dead; string at = @"\Sessions\0\DosDevices\" + BitConverter.ToInt32(about, 12).ToString("x8") + "-" + BitConverter.ToInt32(about, 8).ToString("x8") + @"\UNC";
         var sd = new RawSecurityDescriptor("O:SYG:SYD:(A;;0xF0001;;;SY)(A;;0x20001;;;WD)"); var b = new byte[sd.BinaryLength]; sd.GetBinaryForm(b, 0); IntPtr p = Marshal.AllocHGlobal(b.Length); Marshal.Copy(b, 0, p, b.Length);
         try { using (var name = new NtName(at)) using (var to = new NtName(to_)) { Marshal.WriteInt32(name.At, 24, 0x50); Marshal.WriteIntPtr(name.At, 32, p); SafeFileHandle h; Win.Nt(NtCreateSymbolicLinkObject(out h, 0xF0001, name.At, Marshal.ReadIntPtr(to.At, 16)), "closing network folders"); h.Dispose(); } } finally { Marshal.FreeHGlobal(p); }
         if (Named(token) != to_) throw new InvalidOperationException("Network folders could not be closed to Claude."); return to_;
@@ -114,8 +116,6 @@ class Doors {
         }
         lock (Bare) { if (on && bare.Count > 0 && !bare.SequenceEqual(Bare)) Say("Windows lets every program read as a whole: " + string.Join(" ", bare)); Bare.Clear(); Bare.AddRange(bare); }
         Say((on ? "closed" : "opened") + " devices: " + string.Join(" ", well) + (not.Count > 0 ? "; NOT: " + string.Join(" ", not) : "") );
-        // names that lead to network folders in another way
-        foreach (string l in new[] { @"\GLOBAL??\UNC", @"\Device\LanmanRedirector", @"\Device\WebDavRedirector" }) using (var h = Win.Link(l)) { var was = h == null ? null : Win.Security(h); var b = was == null ? null : Win.Refuse(was, sid, on ? 0xF0001 : 0); Say("name " + l + ": " + (was == null ? "not there" : b == null ? "so already" : Win.Security(h, b) ? on ? "closed" : "opened" : "NOT")); }
         // each drive in a line of its own, for whoever has to find out why Claude cannot open one
         foreach (string p in passes) Say("drive to pass through: " + p); foreach (int l in Enumerable.Range('A', 26)) { string to = Target((char)l + ":"); if (on && !string.IsNullOrEmpty(to) && !seen.Contains(to)) Say("drive " + (char)l + ": leads to " + to + ", which is none of the devices here"); }
     }
