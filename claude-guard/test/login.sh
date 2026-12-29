@@ -17,7 +17,8 @@ S
 app Stays '' .terminateCancel & app Plain '' .terminateNow & app Never 'NSApp.disableRelaunchOnLogin()' .terminateNow & wait
 r() { "$G" --reopens "$@"; }; pid() { ps -axo pid,comm | awk -v n="$1" 'index($0, n) && $2 !~ /Helper/ {print $1; exit}'; }; runs() { pgrep -f '^/Applications/Claude.app/Contents/MacOS/Claude' > /dev/null; }
 open /tmp/Stays.app; open /tmp/Plain.app; open /tmp/Never.app; sleep 4; p=$(pgrep -x Plain); n=$(pgrep -x Never)
-[ "$(r $p)" = yes ] && [ "$(r $n)" = no ] && yes "macOS says which app it would open again" || no "an ordinary app: $(r $p), one that asked not to be: $(r $n)"
+# macOS 26 notes "yes" for an ordinary app, macOS 27 notes nothing until somebody asks to be left out
+o="$(r $p)"; case "$o" in yes|"not known") [ "$(r $n)" = no ] ;; *) false ;; esac && yes "macOS notes which app it is not to open again (an ordinary one: $o)" || no "an ordinary app: $o, one that asked not to be: $(r $n)"
 r $p not > /dev/null; [ "$(r $p)" = no ] && yes "and another program can ask for it" || no "still: $(r $p)"
 open /Applications/Claude.app; sleep 14; echo "note  Claude, opened the normal way: $(r $(pgrep -f '^/Applications/Claude.app/Contents/MacOS/Claude$' | head -1))"; osascript -e 'quit app "Claude"'; sleep 4; pkill -f '^/Applications/Claude.app'
 echo "--- Claude, started in Claude Guard"; sudo python3 claude-guard/test/tunnel.py > /tmp/tun 2>&1 & sleep 2; bash /tmp/confirm; open "$A"; sleep 7; bash claude-guard/test/allow.sh > /dev/null; osascript -e 'tell application "Claude Guard" to activate'; sleep 1
