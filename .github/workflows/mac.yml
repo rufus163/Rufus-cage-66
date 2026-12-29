@@ -165,6 +165,19 @@ jobs:
           bash claude-guard/test/leaky.sh; for i in $(seq 150); do [ -e /tmp/claude.done ] && break; sleep 1; done; ls -d /Applications/Claude.app
       - name: What went wrong once, many times in a row
         run: bash claude-guard/test/often.sh
+  guard-seen:
+    if: inputs.only == 'guard-seen'
+    strategy: { fail-fast: false, matrix: { os: [ xcode-27, macos-26 ] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        run: |
+          bash claude-check/build.sh /tmp/out guard > /tmp/build.log 2>&1 || tail -20 /tmp/build.log; ditto "/tmp/out/Claude Guard.app" "/Applications/Claude Guard.app"; bash claude-guard/test/leaky.sh
+      - name: What Claude sees of this Mac
+        run: bash claude-guard/test/seen.sh
+
   guard-login:
     if: startsWith(inputs.only, 'guard-login')
     strategy: { fail-fast: false, matrix: { os: [ xcode-27, macos-26 ] } }
