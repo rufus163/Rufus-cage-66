@@ -505,7 +505,7 @@ update_app() {
   mv "$APP" "$dir/old" 2>/dev/null || { rm -rf "$dir"; die "macOS did not let the new Claude be put in place. Claude stays as it is."; }
   mv "$app" "$APP" || { mv "$dir/old" "$APP"; rm -rf "$dir"; die "Could not put the new one in place. Claude stays as it is."; }
   old="$CONF/previous"; rm -rf "$old"; mkdir -p "$old"; old="$old/Claude $have"; mv "$dir/old" "$old"
-  rm -rf "$dir"; echo "Claude is now $(version "$APP"). The old one is in $old."
+  rm -rf "$dir"; echo "The old one is in $old."; echo "Claude is now $(version "$APP")."
 }
 update() {
   lay_down; find_port; confirm; open_gate; ID="$(identity 2>/dev/null)"; what_is_open >/dev/null; ONLY=1; servers_ready >/dev/null; WALL="$(profile)"
@@ -663,9 +663,9 @@ check() {
 
 # ---------- starting, and keeping watch ----------
 tree() { ps -axo pid=,ppid= | awk -v r="$1" '{ up[$1] = $2 } END { for (p in up) { q = p; n = 0; while (q > 1 && q != r && n++ < 50) q = up[q]; if (q == r) print p } }'; }
-tell() {  # tell TITLE TEXT: a notification. It comes from Claude Guard, also where that one is not open, and takes the place of the last one of this start
+tell() {  # tell TITLE TEXT: a notification. It comes from Claude Guard, also where that one is not open, and takes the place of the last one about the same: Claude, or Claude Code
   local g="${ONLYVPN_GUARD:-${ME%/Resources/*}/MacOS/ClaudeGuard}"
-  if [ -x "$g" ]; then "$g" --tell "$1" "$2" "start-$$"; else osascript -e "display notification \"$2\" with title \"$1\""; fi >/dev/null 2>&1 </dev/null
+  if [ -x "$g" ]; then "$g" --tell "$1" "$2" "$WHAT"; else osascript -e "display notification \"$2\" with title \"$1\""; fi >/dev/null 2>&1 </dev/null
 }
 tells() { local before="${TELLER:-}"; ( while [ -n "$before" ] && kill -0 "$before" 2>/dev/null; do sleep 0.1; done; tell "$@" ) & TELLER=$!; }      # the watch does not wait for it, and they come in their order
 say()  { [ "$WHAT" != claude ] || { printf '%s\t%s\t%s\t%s\n' "$1" "$2" "${IP:-}" "${LAND:-}" > "$CONF/state.new" && mv "$CONF/state.new" "$CONF/state"; }; }      # for Claude Guard

@@ -12,8 +12,8 @@ S
 swift /tmp/icon.swift "$A" /tmp/icon.png && sips -s format jpeg -s formatOptions 85 /tmp/icon.png --out /tmp/icon.jpg > /dev/null && echo "PICTURE icon $(base64 -i /tmp/icon.jpg | tr -d '\n')"
 echo "--- the first start asks once"; "$G" --told; open -a "Claude Guard"; sleep 7; "$G" --told; shot asks; csrutil status
 echo "--- answered"; bash claude-guard/test/allow.sh; "$G" --told | tee /tmp/told; grep -q 'allowed: yes' /tmp/told && yes "notifications are allowed" || no "notifications are not allowed"
-echo "--- one of ours, while the window is in front and while it is not"; "$G" --tell "Claude is paused" "Your VPN is not connected." start-1; echo "code $?"; sleep 1.5; shot banner; "$G" --told
-osascript -e 'tell application "Finder" to activate'; sleep 5; "$G" --tell "Claude goes on" "All is well again." start-1; echo "code $?"; sleep 1.5; shot bannertwo; "$G" --told | tee /tmp/told; [ "$(grep -c '|' /tmp/told)" = 1 ] && grep -q 'goes on' /tmp/told && yes "it takes the place of the last one" || no "not in place of the last one"
+echo "--- one of ours, while the window is in front and while it is not"; "$G" --tell "Claude is paused" "Your VPN is not connected." claude; echo "code $?"; sleep 1.5; shot banner; "$G" --told
+osascript -e 'tell application "Finder" to activate'; sleep 5; "$G" --tell "Claude goes on" "All is well again." claude; echo "code $?"; sleep 1.5; shot bannertwo; "$G" --told | tee /tmp/told; [ "$(grep -c '|' /tmp/told)" = 1 ] && grep -q 'goes on' /tmp/told && yes "it takes the place of the last one" || no "not in place of the last one"
 /tmp/click 0.92 0.019; sleep 2; shot list; /tmp/click 0.5 0.5
 echo "--- from the watch itself, over Claude: the window is closed, the VPN goes away, and a click on the notification brings the window back"
 sudo python3 claude-guard/test/tunnel.py > /tmp/tun 2>&1 & sleep 1.5; bash /tmp/confirm; w() { osascript -e 'tell application "System Events" to count windows of process "Claude Guard"' 2>&1; }; runs() { pgrep -f '^/Applications/Claude.app/Contents/MacOS/Claude' > /dev/null; }

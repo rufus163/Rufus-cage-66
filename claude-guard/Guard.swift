@@ -545,7 +545,7 @@ struct LaunchPage: View {
                     HStack(alignment: .firstTextBaseline) {
                         VStack(alignment: .leading, spacing: 4) {
                             Toggle("Keep Claude up to date", isOn: $g.keepNew)
-                            Text(g.updateSaid ?? "Behind the wall, Claude cannot update itself. So a new one is fetched here before Claude opens, through your VPN, and only taken if it is really from Anthropic.").font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                            Text(g.updateSaid ?? "Behind the wall, Claude cannot update itself. So a new one is fetched here before Claude opens, through your VPN, and only taken if it is really from Anthropic.").font(.callout).foregroundColor(g.needsLeave ? .orange : .secondary).fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer(); if g.updating { ProgressView().controlSize(.small); Button("Open Without Updating") { g.openNow() } } else if g.needsLeave { Button("Open Settings") { g.askLeave() } } else { Button(g.newer.map { "Update to \($0)" } ?? "Look for Update") { Task { await g.update() } }.disabled(g.openWithoutUs) }
                     }.task { await g.updateFirst() }.padding(14).background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -601,11 +601,11 @@ struct GuardApp: App {
 }
 
 // ---------- other ways to be started ----------
-/// A notification, for the watch. It takes the place of the last one about the same start. Returns 0, or 3 if you do not want them
+/// A notification, for the watch. It takes the place of the last one about the same. Returns 0, or 3 if you do not want them
 func tell(_ title: String, _ text: String, about: String) -> Int32 {
     let center = UNUserNotificationCenter.current(), done = DispatchSemaphore(value: 0); var may = false, code: Int32 = 1
     center.requestAuthorization(options: [.alert, .sound]) { yes, _ in may = yes; done.signal() }      // only asks you if it never did
-    guard done.wait(timeout: .now() + 60) == .success, may else { return 3 }
+    guard done.wait(timeout: .now() + 20) == .success, may else { return 3 }
     let note = UNMutableNotificationContent(); note.title = title; note.body = text; note.threadIdentifier = about
     center.getDeliveredNotifications { old in
         center.removeDeliveredNotifications(withIdentifiers: old.filter { $0.request.content.threadIdentifier == about }.map(\.request.identifier))
