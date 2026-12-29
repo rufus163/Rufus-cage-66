@@ -70,5 +70,7 @@ for how in ('caffeinate -i claude', 'env A=1 nice claude', '/tmp/term/s/mine'):
     k = w4.mark(); w4.type(how + '\r'); good = w4.see(r'for shortcuts|for agents|/help|Welcome', 90, k); c = codes(); say(good and bool(c) and all(x[1] == 'behind' for x in c), f'{how}: behind the wall') or print(who(c), w4.said(k)[-300:]); w4.type('\x03'); time.sleep(.4); w4.type('\x03'); w4.see('ready> $', 20, k + 200)
     until(lambda: not codes(), 20, 0.5)
 w4.close()
+t = sh(f'ONLYVPN_GUARD="{G}" PATH="{H}/.config/onlyvpn/bin:/usr/bin:/bin" bash "{W}" run /usr/bin/env 2>/dev/null | sed -n "s/^PATH=//p"'); say(t and all(d.startswith('/') and '"' not in d for d in t.split(':')) and '/onlyvpn/bin' not in t, 'where programs are looked for behind the wall is as it should be') or print(t)
+t = sh(f'ONLYVPN_GUARD="{G}" bash "{W}" run /usr/bin/env -i HOME="{H}" PATH="{H}/Library/Caches/onlyvpn:/usr/bin:/bin" open https://example.com/from-an-extension 2>&1; echo "code $?"'); say('code 0' in t, 'an extension that is told nothing can open a link too') or print(t[-300:])
 print('--- without the VPN'); tun.off(); sh('pkill -f "proxy.py 1082"'); t, c = run(w, 'claude --version', 60); say(c not in (0, None) and '(Claude Code)' not in t, f'claude does not start: {t[-220:]}'); subprocess.Popen(['python3', here + '/proxy.py', '1082', '/tmp/hosts'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 time.sleep(1); t = until(lambda: not codes() and not engines(), 20, 0.5); say(t is not None, 'nothing is left in the end') or print(codes(), engines()); api.kill(); sys.exit(bad)

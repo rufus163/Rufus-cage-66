@@ -381,7 +381,7 @@ EOF
   echo '(deny file-write* (literal (param "SELF")))'
 }
 walled() {  # walled COMMAND...
-  local p="http://127.0.0.1:$DOOR" no="localhost,127.0.0.1,::1,.local" more=''
+  local p="http://127.0.0.1:$DOOR" no="localhost,127.0.0.1,::1,.local" more='' own="$CONF/bin:"      # own: the bash of macOS takes a / inside a pattern for its end
   if [ $FREE = 1 ]; then
     # Sessions that go on after claude has ended would be run by one service for all, which may have been started without the wall
     more="-u TMUX -u TMUX_PANE CLAUDE_CODE_DISABLE_AGENT_VIEW=1 TMUX_TMPDIR=$HOMEDIR/Library/Caches/onlyvpn-tmux"; mkdir -p "$HOMEDIR/Library/Caches/onlyvpn-tmux"
@@ -390,7 +390,7 @@ walled() {  # walled COMMAND...
     # The Claude app does not want to be started with settings for Node, so there only npm knows it, for what it starts
     [ ! -e "$HELP/cards.js" ] || { more="$more npm_config_node_options=--require=$HELP/cards.js"; [ "$KIND" = app ] || [ -n "${NODE_OPTIONS:-}" ] || more="$more NODE_OPTIONS=--require=$HELP/cards.js"; }
   fi
-  ONLYVPN_PORT="$DOOR" ONLYVPN_OPEN="$OPENED" ONLYVPN_VPN="$([ "$WHAT" != claudecheck ] || paste -sd, - < "$CONF/addresses")" HTTP_PROXY="$p" HTTPS_PROXY="$p" ALL_PROXY="$p" http_proxy="$p" https_proxy="$p" all_proxy="$p" NO_PROXY="$no" no_proxy="$no" NODE_USE_ENV_PROXY=1 PATH="$([ $FREE = 0 ] || echo "$HELP:")${PATH//"$CONF/bin:"/}" BROWSER="$([ $FREE = 0 ] && echo "${BROWSER:-}" || echo "$HELP/open")" \
+  ONLYVPN_PORT="$DOOR" ONLYVPN_OPEN="$OPENED" ONLYVPN_VPN="$([ "$WHAT" != claudecheck ] || paste -sd, - < "$CONF/addresses")" HTTP_PROXY="$p" HTTPS_PROXY="$p" ALL_PROXY="$p" http_proxy="$p" https_proxy="$p" all_proxy="$p" NO_PROXY="$no" no_proxy="$no" NODE_USE_ENV_PROXY=1 PATH="$([ $FREE = 0 ] || echo "$HELP:")${PATH//"$own"/}" BROWSER="$([ $FREE = 0 ] && echo "${BROWSER:-}" || echo "$HELP/open")" \
     $([ $GROUPED = 1 ] && echo "sudo -n -E -C 10 -u $ME_USER -g $GROUP --") "$SANDBOX" -p "$WALL" -D "HOME=$HOMEDIR" -D "FOLDER=$(pwd -P)" -D "SELF=$ME" /usr/bin/env -u SUDO_COMMAND -u SUDO_USER -u SUDO_UID -u SUDO_GID $more $PLACE "$@"
 }
 
@@ -469,7 +469,7 @@ terminal() {  # terminal, or terminal off
   [ "${1:-}" = off ] || settled || die "Drag Claude Guard into your Applications folder and open it from there. Then turn this on"
   [ "${1:-}" != off ] || [ ! -e "$HOME/.ssh/config" ] || { awk '/^# onlyvpn: /{skip = 3} skip > 0 {skip--; next} {print}' "$HOME/.ssh/config" > "$CONF/ssh.new" && cat "$CONF/ssh.new" > "$HOME/.ssh/config"; rm -f "$CONF/ssh.new"; }
   if terminal_set; then awk '/^# onlyvpn: claude/ {n = 12; next} n < 0 {n = 0; if (/^# onlyvpn: end/) next} n > 0 {n = /^}$/ ? -1 : n - 1; next} {print}' "$f" > "$CONF/shell.new" && cat "$CONF/shell.new" > "$f"; rm -f "$CONF/shell.new"; fi
-  [ "${1:-}" != off ] || { rm -f "$SHIM"; rmdir "$CONF/bin" 2>/dev/null; echo "Removed. claude in a new Terminal window starts without the wall."; return; }
+  [ "${1:-}" != off ] || { echo "Removed. claude in a new Terminal window starts without the wall."; return; }
   [ ! -s "$f" ] || [ -z "$(tail -c 1 "$f")" ] || echo >> "$f"      # a last line without an end would swallow the first of these
   shell_lines >> "$f"; mkdir -p "$CONF/bin" && shim > "$SHIM.new" && chmod 755 "$SHIM.new" && mv "$SHIM.new" "$SHIM" || die "Could not write to $CONF"
   grep -q '^# onlyvpn: ' "$HOME/.ssh/config" 2>/dev/null || ssh_lines
@@ -533,11 +533,13 @@ update() {
 # In place of "open", which the wall refuses: hands links, and nothing else, to this launcher, which opens them in your browser
 HELPER='#!/bin/bash
 # Part of onlyvpn. Behind its wall this stands in for "open": for links, documents and folders. Programs only with that switch on
-way="$(dirname "$0")/links.$ONLYVPN_PORT"; show=""; [ "$#" = 2 ] && [ "$1" = -R ] && { show=-R; shift; }
-if [ -p "$way" ] && [ "$#" = 1 ]; then
-  case "$1" in http://*|https://*) printf "%s\n" "$1" > "$way"; exit ;; -*) ;; *) [ ! -e "$1" ] || { f="$(cd "$(dirname "$1")" && pwd -P)/$(basename "$1")"; printf "%s\n" "$show$f" > "$way"; exit; } ;; esac
+# Each start of Claude has a way of its own. An extension of the Claude app is not told which one, but the wall refuses all others
+hand() { local w; for w in "$(dirname "$0")"/links.${ONLYVPN_PORT:-*}; do [ -p "$w" ] && { printf "%s\n" "$1" > "$w"; } 2>/dev/null && exit; done; }
+show=""; [ "$#" = 2 ] && [ "$1" = -R ] && { show=-R; shift; }
+if [ "$#" = 1 ]; then
+  case "$1" in http://*|https://*) hand "$1" ;; -*) ;; *) [ ! -e "$1" ] || hand "$show$(cd "$(dirname "$1")" && pwd -P)/$(basename "$1")" ;; esac
 fi
-for u in "$@"; do case "$u" in http://*|https://*) [ -p "$way" ] && { printf "%s\n" "$u" > "$way"; exit; } ;; esac; done
+for u in "$@"; do case "$u" in http://*|https://*) hand "$u" ;; esac; done
 exec /usr/bin/open "$@"'
 SSHHELPER='#!/bin/bash
 # Part of onlyvpn. Behind its wall SSH goes through the VPN port, unless that host has a way of its own
@@ -715,7 +717,7 @@ wake() {  # wake PID: it, all it has started, and the sudo above it, which stops
   kill -CONT $(tree "$1") $(behind) 2>/dev/null
 }
 watch_vpn() {  # watch_vpn PIDFILE: freezes the app when your VPN is gone, and while it would go out by another address than your VPN's
-  local pid all r="$1.look" job='' since=0 next=0 fresh=0 misses=0 paused=0 why='' q t l p i act='' lastact='' others='' poke=1 quick=0 full=0 me='' tick silent=1 spoke=0 held=0 woke=-99 told='' unsure=0 known=''
+  local pid all r="$1.look" job='' since=0 next=0 fresh=0 misses=0 paused=0 why='' q t l p i act='' lastact='' others='' poke=1 quick=0 full=0 me='' tick silent=1 spoke=0 held=0 woke=-99 told='' unsure=0 known='' last='' calm=''
   trap '[ -z "$job" ] || kill $job 2>/dev/null; rm -f "$r" "$r.new"; [ -z "${ONLYVPN_COST:-}" ] || times > "$ONLYVPN_COST"; exit 0' TERM; trap '' INT HUP; trap 'fresh=1' USR1      # USR1: the network has changed, look now
   trap 'poke=1' USR2      # USR2: no time to sleep. A connection waits at the gate, or an answer has come
   known="$(listening)"      # takes a while, and the first signal may come before it is there
@@ -723,11 +725,11 @@ watch_vpn() {  # watch_vpn PIDFILE: freezes the app when your VPN is gone, and w
   while [ ! -s "$1" ]; do beat; sleep 0.2; done; pid="$(cat "$1")"; beat; say running ''; [ -z "$WATCHFILE" ] || me="$(cat "$WATCHFILE" 2>/dev/null)"
   hold() {  # hold WHY [STATE] [1]: nothing of it moves, and nothing that it sent before goes on. 1: you need not be told, as when the Mac sleeps
     kill -STOP $(tree "$pid") 2>/dev/null      # each time, as something may have been starting just then
-    [ $paused = 1 ] || { paused=1; silent=1; spoke=0; held=0; why=''; [ $FREE = 0 ] || { kill -STOP $GATEPID; pkill -KILL -P $GATEPID; } 2>/dev/null; }
+    [ $paused = 1 ] || { paused=1; silent=1; spoke=0; last=''; held=0; why=''; [ $FREE = 0 ] || { kill -STOP $GATEPID; pkill -KILL -P $GATEPID; } 2>/dev/null; }
     [ $held -gt 2 ] || { held=$((held + 1)); kill -STOP $(behind) 2>/dev/null; }
     # You are told once why. And once more if it then turns out to be something else that does not pass by itself, as another address
-    [ "$1" = "$why" ] || { say "${2:-paused}" "$1"; case "$1" in "Your VPN "*|"Your Mac "*) ;; *) [ "${1%% now sees *}" = "${why%% now sees *}" ] || silent=1 ;; esac; }; why="$1"
-    [ $silent = 0 ] || [ -n "${3:-}" ] || { silent=0; spoke=1; tells "$LABEL is paused" "$1."; }
+    [ "$1" = "$why" ] || { say "${2:-paused}" "$1"; case "$1" in "Your VPN "*|"Your Mac "*) ;; *) silent=1; [ "${1%% now sees *}" != "$last" ] || silent=0 ;; esac; }; why="$1"
+    [ $silent = 0 ] || [ -n "${3:-}" ] || { silent=0; spoke=1; last="${1%% now sees *}"; tells "$LABEL is paused" "$1."; }
   }
   lives() {  # is it still there? If it ended just now, one that it has started in its own place counts
     local i; kill -0 "$pid" 2>/dev/null && return; [ "$KIND" = app ] || return 1
@@ -748,11 +750,11 @@ watch_vpn() {  # watch_vpn PIDFILE: freezes the app when your VPN is gone, and w
       p="$(pgrep -f "^$APP/Contents/MacOS/")"      # only when these are not the same as a second ago is it asked which of them are ours
       [ "$p" = "$others" ] || { others="$p"; p="$(echo "$p" | grep -vxF "$(tree "$pid"; behind)")"; [ -z "$p" ] || { others=''; kill $p 2>/dev/null; tells "Claude was started without protection" "That one was closed. Start Claude from Claude Guard."; }; }; fi
     if [ "$WHAT" = claude ] && [ -n "${ONLYVPN_GUARD:-}" ] && on cowork; then p="$(stray_machine)"; [ -z "$p" ] || tells "$LABEL" "$p."; fi
-    q=''
+    q=''; calm="$([ $((SECONDS - woke)) -gt 20 ] || echo 1)"      # just awake: that the VPN comes back takes a moment, and nobody has to be told
     if [ $HADTUN = 1 ]; then t="$(tunnel)"
-      if [ -z "$t" ]; then q="Your VPN is not connected"; elif [ "$t" != "$TUN" ]; then TUN="$t"; echo "$t" > "$TUNFILE.new" && mv "$TUNFILE.new" "$TUNFILE"; fresh=1; misses=1; ! kept freeze || hold "Your VPN has changed, so it is looked at again"; fi
+      if [ -z "$t" ]; then q="Your VPN is not connected"; elif [ "$t" != "$TUN" ]; then TUN="$t"; echo "$t" > "$TUNFILE.new" && mv "$TUNFILE.new" "$TUNFILE"; fresh=1; misses=1; ! kept freeze || hold "Your VPN has changed, so it is looked at again" paused $calm; fi
     elif ! nc -z -w 1 127.0.0.1 "$PORT" >/dev/null 2>&1; then q="Your VPN app does not answer"; fi
-    if [ -n "$q" ] && kept freeze; then hold "$q" paused $([ $((SECONDS - woke)) -gt 20 ] || echo 1); misses=1; fresh=1; [ -z "$job" ] || kill $job 2>/dev/null; job=''; rm -f "$r"; continue; fi
+    if [ -n "$q" ] && kept freeze; then hold "$q" paused $calm; misses=1; fresh=1; [ -z "$job" ] || kill $job 2>/dev/null; job=''; rm -f "$r"; continue; fi
     if [ $fresh = 1 ] || { [ -n "$job" ] && [ $((SECONDS - since)) -gt 60 ]; }; then [ -z "$job" ] || kill $job 2>/dev/null; job=''; rm -f "$r"; next=0; fresh=0; fi
     if [ -z "$job" ]; then quick=0; act=''; [ -z "$ACTFILE" ] || IFS= read -r act < "$ACTFILE"
       # At the gate a connection waits, as what Claude's servers see was last asked more than SOON seconds ago: asked now, not only every EVERY seconds
@@ -760,7 +762,7 @@ watch_vpn() {  # watch_vpn PIDFILE: freezes the app when your VPN is gone, and w
       since=$SECONDS; lastact="$act"; ( trap - USR1 USR2 TERM; look "$known" $quick > "$r.new" 2>/dev/null; mv "$r.new" "$r"; [ -z "$me" ] || kill -USR2 "$me" 2>/dev/null ) & job=$!; continue; fi
     [ -e "$r" ] || continue
     l="$(cat "$r")"; rm -f "$r"; job=''; next=$((SECONDS + 3)); t="$(echo "$l" | sed -n 's/^why //p' | head -1)"; q=''
-    p="$(echo "$l" | sed -n 's/^note //p' | head -1)"; [ -z "$p" ] || [ "$p" = "$told" ] || { told="$p"; tells "$LABEL" "$p."; }
+    p="$(echo "$l" | sed -n 's/^note //p' | head -1)"
     case "$l" in
       seen*) misses=0; IP="$(echo "$l" | awk '{print $2; exit}')"; LAND="$(echo "$l" | awk '{print $3; exit}')"
         mine "$IP" || ! kept freeze || q=new ;;
@@ -768,11 +770,12 @@ watch_vpn() {  # watch_vpn PIDFILE: freezes the app when your VPN is gone, and w
     esac
     case "$t" in *"could not be told"*) unsure=$((unsure + 1)) ;; *) unsure=0 ;; esac      # it stops at once, but you are only told if the next look, seconds later, says the same
     if [ "$q" = new ]; then hold "$SITE now sees $IP ($LAND). If that is your VPN too, $([ -n "${ONLYVPN_GUARD:-}" ] && echo "confirm it in Claude Guard" || echo "run in Terminal: bash onlyvpn.sh vpn")" new
-    elif [ -n "$t" ]; then hold "$t" paused $([ $unsure != 1 ] || echo 1)
+    elif [ -n "$t" ]; then hold "$t" paused $([ $unsure != 1 ] || echo 1; [ "$t" != "Your VPN does not answer" ] || echo $calm)
     elif [ $misses -gt 0 ] && kept freeze; then :      # asked once more before anything happens
     elif [ $quick = 1 ]; then next=$full; say running ''      # only the address was asked. All else at its regular time
     else next=$((SECONDS + EVERY)); known="$(echo "$l" | sed -n 's/^known //p' | tr ' ' '\n')"
       if [ $paused = 1 ]; then kill -CONT $GATEPID 2>/dev/null; wake "$pid"; paused=0; why=''; [ $spoke = 0 ] || tells "$LABEL goes on" "All is well again."; fi; say running ''; fi
+    [ $paused = 1 ] || [ -z "$p" ] || [ "$p" = "$told" ] || { told="$p"; tells "$LABEL" "$p."; }      # not in place of the message why it is frozen
   done
   [ -z "${ONLYVPN_COST:-}" ] || times > "$ONLYVPN_COST"      # for tests: how much processor time all of this took
 }
