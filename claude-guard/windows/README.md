@@ -160,8 +160,6 @@ Each of these could show Anthropic your real address, as each runs outside of th
 
 ## If the VPN drops at a bad moment
 
-Your own browser is not behind the wall. Claude Guard looks at which way it goes when it opens one of Claude's pages there. If the VPN drops after that, it cannot stop that page, as with every page that you open yourself. With **Open links behind the wall** it can.
-
 The protection does not depend on Claude Guard noticing it in time.
 
 - **Claude has no network card.** Its only way out is the passage to your VPN app's port. If Claude Guard's service stops, even by force, the passage is gone and Windows ends Claude with it: no internet, and not an open line.
@@ -175,6 +173,8 @@ What remains:
 
 - A VPN app that goes on without its VPN is found out by the first question after that. Until then it may have begun a connection to a website with your real address, with nothing in it: no name, no account, nothing of what Claude sends.
 - A rule in your VPN app that sends one particular website around the VPN. With v2rayN, Claude Guard reads its rules, refuses those websites to Claude, and says so in the check. It cannot tell what is in a whole list (`geosite:...`), nor read the rules of other VPN apps. For those it has the websites it asks.
+
+Your own browser is not behind the wall. Claude Guard looks at which way it goes when it opens one of Claude's pages there. If the VPN drops after that, it cannot stop that page, as with every page that you open yourself. With **Open links behind the wall** it can.
 
 ## Energy
 
