@@ -4,9 +4,11 @@ cd "$(dirname "$0")/../.."; A="/Applications/Claude Guard.app"; G="$A/Contents/M
 [ ! -e $C ] || { echo "Claude is installed here. This is for test Macs without it"; exit 1; }
 mkdir -p $C/Contents/MacOS; printf '<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.example.seen</string><key>CFBundleExecutable</key><string>Claude</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>' > $C/Contents/Info.plist
 swiftc -swift-version 5 claude-guard/test/seen.swift -o $C/Contents/MacOS/Claude 2>&1 | grep error: ; codesign -f -s - $C 2>/dev/null
+mkdir -p "$C/Contents/Frameworks/Electron Framework.framework"      # Claude Guard tells by this what kind of app it is
+sudo systemsetup -settimezone Europe/Berlin > /dev/null 2>&1; defaults write -g AppleLocale de_DE; defaults write -g AppleLanguages -array en-GB de-DE; killall cfprefsd 2>/dev/null; sleep 1      # an ordinary Mac somewhere else
 sudo python3 claude-guard/test/tunnel.py > /tmp/tun 2>&1 & sleep 2
 sudo mkdir -p /Library/Managed\ Preferences; go() { echo "/tmp/seen.$1" > /tmp/seen.to; bash /tmp/confirm; bash "${2:-$W}" claude > /tmp/log.$1 2>&1; [ -s /tmp/seen.$1 ] || { echo "nothing from $1:"; tail -20 /tmp/log.$1; }; }
-echo /tmp/seen.normal > /tmp/seen.to; $C/Contents/MacOS/Claude; go guard
+echo /tmp/seen.normal > /tmp/seen.to; env -u ONLYVPN_GUARD $C/Contents/MacOS/Claude; go guard; [ -s /tmp/seen.guard ] || exit 1
 bash "$W" protect vpn address freeze zone region location chrome apps docker serial; go serial
 # What could be added: refused by hand here, to see whether it holds
 cp "$W" /tmp/more.sh; python3 - <<'P'
