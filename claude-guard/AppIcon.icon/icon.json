@@ -1,8 +1,8 @@
 {
   "fill": {
     "linear-gradient": [
-      "srgb:1.00000,0.99216,0.97647,1.00000",
-      "srgb:0.92941,0.88627,0.82353,1.00000"
+      "srgb:1.00000,0.99608,0.98431,1.00000",
+      "srgb:0.93725,0.89804,0.84314,1.00000"
     ],
     "orientation": {
       "start": {
@@ -22,6 +22,11 @@
           "glass": false,
           "image-name": "spark.svg",
           "name": "spark"
+        },
+        {
+          "glass": false,
+          "image-name": "face.svg",
+          "name": "face"
         }
       ],
       "shadow": {
@@ -40,6 +45,11 @@
           "glass": false,
           "image-name": "rim.svg",
           "name": "rim"
+        },
+        {
+          "glass": false,
+          "image-name": "half.svg",
+          "name": "half"
         },
         {
           "glass": false,
