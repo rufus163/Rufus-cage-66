@@ -9,6 +9,7 @@
 #   features what an app like Claude does besides: shortcut, notification, dark, voice, screenshot, ssh, sign-ins ... each without the wall and behind it
 #   home     a PC set to Singapore: Claude sees Los Angeles and the United States, and nothing else on the PC changes
 #   signin   presses "Get started" in Claude, and a link in it
+#   popups   no window may pop up while it checks, neither before Claude is open nor while it is
 #   links    links from Claude in your own browser: websites, servers behind the wall, sign-ins that come back, and Claude's own pages only over the VPN
 param([string]$Exe, [string]$Out, [string]$Part)
 $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; $here = $PSScriptRoot; New-Item -ItemType Directory -Force $Out | Out-Null; $env:PYTHONUTF8 = '1'; $script:bad = 0
@@ -119,9 +120,17 @@ if ($Part -eq 'watch') {
 if ($Part -ne 'refuse') {
 # from here on Claude Guard cannot find out this PC's address on the internet, so that of the made-up VPN counts as another one
 if ($Part -ne 'watch') { New-NetFirewallRule -DisplayName test -Direction Outbound -Program $app -Action Block -RemoteAddress '1.0.0.0-126.255.255.255', '128.0.0.0-203.0.112.255', '203.0.114.0-223.255.255.255' | Out-Null }; Vpn $true
+if ($Part -eq 'popups') { . "$here\proof\popups.ps1"; Expect 'windows that open are written down from now on' (Watching) }
 Tell check | Out-Null; $s = Settle; if ($Part -eq 'use') { Rows $s }; if ($Part -ne 'upgrade') { Expect 'red: an address that is not confirmed' ((Red $s) -match 'have not confirmed' -and -not $s.Good) }
 foreach ($a in $s.New) { Tell confirm ($a -split ' ')[0] | Out-Null }; $s = Settle; '---- after confirming it'; Rows $s; "took $($s.Took) s, Claude $($s.Version)"; Expect 'all green, and Claude is there' ($s.Good -and $s.Version)
 if (-not $s.Good) { Log; exit 1 }
+if ($Part -eq 'popups') {
+    '---- windows that opened while it checked, before Claude is open'; $w = @(Popped 'before'); Tellpop $w; $w = @($w | Where-Object Who -eq 'ClaudeGuard'); Expect "none from Claude's account: $(($w | ForEach-Object { "$($_.Name) '$($_.Title)'" }) -join ', ')" ($w.Count -eq 0)
+    Tell start | Out-Null; $t = Until 90 { param($s) $s.Running }; Expect "Claude starts ($t s)" ($t -ge 0); Start-Sleep 25; Picture 'claude'; Expect 'windows are written down again' (Watching); Tell check | Out-Null; $s = Settle; Expect 'still green' $s.Good; Start-Sleep 5; Picture 'checked-again'
+    '---- windows that opened while it checked again, with Claude open'; $w = @(Popped 'open'); Tellpop $w; $w = @($w | Where-Object { $_.Who -eq 'ClaudeGuard' -and $_.Name -ne 'claude' }); Expect "none but Claude's own: $(($w | ForEach-Object { "$($_.Name) '$($_.Title)'" }) -join ', ')" ($w.Count -eq 0)
+    '---- a window that does open'; $null = Watching; $p = Start-Process "$env:windir\System32\winver.exe" -PassThru; Start-Sleep 4; Stop-Process -Id $p.Id -Force; $w = @(Popped 'winver'); Tellpop $w; Expect 'is written down, or this test proves nothing' ([bool]($w | Where-Object Name -eq 'winver'))
+    Tell stop | Out-Null; Start-Sleep 2
+}
 if ($Part -eq 'upgrade') { Expect "the new version is in place: $((Get-Item $app).VersionInfo.FileVersion)" ((Get-FileHash $app).Hash -eq (Get-FileHash $Exe).Hash); Expect 'the folder is still given' ($s.Folders -contains 'C:\Work\shared') }
 if ($Part -in 'use', 'signin') { $old = @(Get-Content $log).Count; function Asked { Get-Content $log | Select-Object -Skip $old }; if ($Part -eq 'use') { $c = 'C:\Users\ClaudeGuard\AppData\Roaming\Claude'; New-Item -ItemType Directory -Force $c | Out-Null; Copy-Item "$here\proof\mcp.js" C:\Users\ClaudeGuard\mcp.js; [IO.File]::WriteAllText("$c\claude_desktop_config.json", '{"mcpServers":{"helper":{"command":"node","args":["C:\\Users\\ClaudeGuard\\mcp.js"],"env":{"HELPER_LOG":"C:\\Users\\ClaudeGuard\\mcp.txt"}}}}')
     # an extension of your own Claude app, which is taken over
