@@ -23,6 +23,6 @@ static class Libraries {
                 foreach (string l in got.Where(l => l.StartsWith("-"))) lock (said) said[l.Substring(1).Split(' ')[0]] = l.Split(' ').Last(); if (got.Contains(".")) break;
                 string last = got.LastOrDefault(l => l.StartsWith("+")); if (last == null) { lock (said) said[left[0]] = "did not start"; break; } last = last.Substring(1); lock (said) if (!said.ContainsKey(last)) said[last] = "ended or stood still"; left = left.Skip(left.IndexOf(last) + 1).ToList();
             } });
-        Console.WriteLine("libraries: " + all.Count + ", " + said.Count + " could not be loaded, after " + clock.ElapsedMilliseconds / 1000 + " s"); foreach (var x in said) Console.WriteLine("library " + x.Key + " " + x.Value); return 0;
+        Console.WriteLine("libraries: " + all.Count + ", " + said.Count + " could not be loaded, after " + clock.ElapsedMilliseconds / 1000 + " s"); Console.WriteLine("made for another kind of processor: " + said.Count(x => x.Value == "193")); foreach (var x in said.Where(x => x.Value != "193")) Console.WriteLine("library " + x.Key + " " + x.Value); return 0;
     }
 }
