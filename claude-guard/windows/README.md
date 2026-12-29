@@ -156,6 +156,7 @@ Each of these could show Anthropic your real address, as each runs outside of th
 - The "real path" of a file, for programs that insist on asking Windows for it in one step (cargo and uv, for example). Windows ties that to the same right that opens network folders. Node and Python find it out in another way.
 - Your browser as a part of Claude: what opens behind the wall, such as Claude's own pages while your browser is not on your VPN, opens in an Edge of Claude's own account. There, one part of Edge's own protection is switched off (the extra container around each page), because pages stay blank with it in any second account. The rest of Edge's protection stays on, and your own Edge is not changed.
 - Notifications of Claude's own, with their text and buttons. Windows shows them only for programs that it trusts like your own. With that trust Claude could send text to the windows of your other programs, and through the same door 29 other services of Windows would answer it, the one for your location among them. So Claude Guard shows a simple one instead.
+- Administrator rights, for Claude and for what it starts, such as an installer: with them a program could take the wall down. Windows does not ask you then, it says "The service cannot accept control messages at this time." Start such a program yourself.
 - The passwords that your browser or Windows keeps for you, and files that are only in OneDrive's cloud (not tried).
 
 ## If the VPN drops at a bad moment
