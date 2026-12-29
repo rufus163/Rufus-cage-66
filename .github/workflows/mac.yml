@@ -141,7 +141,7 @@ jobs:
     if: startsWith(inputs.only, 'guard-tell')
     strategy: { fail-fast: false, matrix: { os: "${{ fromJSON(inputs.only == 'guard-tell-26' && '[\"macos-26\"]' || '[\"xcode-27\", \"macos-26\"]') }}" } }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 26
     steps:
       - uses: actions/checkout@v5
       - run: (HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet --cask claude > /tmp/claude.log 2>&1; xattr -dr com.apple.quarantine /Applications/Claude.app; touch /tmp/claude.done) &
@@ -169,7 +169,7 @@ jobs:
     if: startsWith(inputs.only, 'guard-more')
     strategy: { fail-fast: false, matrix: { os: "${{ fromJSON(inputs.only == 'guard-more-26' && '[\"macos-26\"]' || '[\"xcode-27\", \"macos-26\"]') }}" } }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 28
+    timeout-minutes: 32
     steps:
       - uses: actions/checkout@v5
       - run: (HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet --cask claude > /tmp/claude.log 2>&1; xattr -dr com.apple.quarantine /Applications/Claude.app; touch /tmp/claude.done) &

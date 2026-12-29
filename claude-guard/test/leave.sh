@@ -13,7 +13,7 @@ page() { # from the first page to the last one
 quiet() { for i in $(seq 240); do pgrep -f 'onlyvpn.sh update' > /dev/null || break; sleep 1; done; sleep 1.5; }
 # The Macs of GitHub run without the part of macOS that asks for this. So Claude is locked here, which gives the same refusal, "Operation not permitted"
 chflags uchg /Applications/Claude.app; touch /Applications/Claude.app/.x 2>&1; echo "--- not allowed yet"; page; sleep 4; quiet; shot leave; [ "$(v)" = "$was" ] && yes "Claude is as it was" || echo "updated at once: $(v)"
-grep -q . /tmp/hosts; echo "--- Open Settings"; : > /tmp/hosts; /tmp/click in "Claude Guard" -95 -393; sleep 6; shot settings; chflags nouchg /Applications/Claude.app; cat ~/.config/onlyvpn/asked-for
+grep -q . /tmp/hosts; echo "--- Open Settings"; : > /tmp/hosts; /tmp/click in "Claude Guard" -95 -393; sleep 6; shot settings; chflags nouchg /Applications/Claude.app; [ -s ~/.config/onlyvpn/asked-for ] && yes "an older answer was cleared, once for this version" || no "an older answer was not cleared"
 osascript -e 'quit app "System Settings"'; osascript -e 'tell application "Claude Guard" to activate' 2>/dev/null || open "/Applications/Claude Guard.app"; sleep 4; quiet; shot allowed; [ "$(v)" != "$was" ] && yes "once allowed, it updates by itself when you come back: $(v)" || no "not updated"
 codesign --verify --deep --strict -R='anchor apple generic and certificate leaf[subject.OU] = "Q6L2SF6YDW"' /Applications/Claude.app && yes "genuine"; ls /Applications/Claude.app; ls ~/.config/onlyvpn/previous
 osascript -e 'quit app "Claude Guard"' 2>/dev/null; kill $confirming; exit $bad

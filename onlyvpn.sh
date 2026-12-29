@@ -30,7 +30,7 @@
 # app has none of this. Written for the bash 3.2 that comes with macOS.
 set -u; BRIEF=0
 PATH="$PATH:/usr/bin:/bin:/usr/sbin:/sbin"
-CONF="$HOME/.config/onlyvpn"; EVERY="${ONLYVPN_EVERY:-20}"; SOON="${ONLYVPN_SOON:-3}"; BEATFILE=''; ACTFILE=''; OKFILE=''; WATCHFILE=''
+CONF="$HOME/.config/onlyvpn"; EVERY="${ONLYVPN_EVERY:-20}"; SOON="${ONLYVPN_SOON:-3}"; BEATFILE=''; ACTFILE=''; OKFILE=''; WATCHFILE=''; STATEFILE="$CONF/state"
 SANDBOX="${SANDBOX_EXEC:-/usr/bin/sandbox-exec}"
 ME="$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")"
 
@@ -370,7 +370,7 @@ EOF
   # Opening anything starts it outside the wall. Only the main program of the Claude app may, for signing in and links, and
   # not what runs inside it. Claude Code in Terminal hands its links to this launcher
   if ! on apps; then echo '(deny lsopen)'; [ "$WHAT" != chatgpt ] || echo '(allow lsopen)'; [ "$WHAT" != claude ] || ! on links || echo "(allow lsopen (process-path \"$BIN\")) (allow appleevent-send (require-all (process-path \"$BIN\") (appleevent-destination \"com.apple.finder\")))"; fi
-  if [ $FREE = 1 ]; then echo "(deny file-write* (subpath \"$HELP\"))"; echo "(allow file-write-data (literal \"$HELP/links\"))"; fi
+  if [ $FREE = 1 ]; then echo "(deny file-write* (subpath \"$HELP\"))"; echo "(allow file-write-data (literal \"$HELP/links.$DOOR\"))"; fi
   # Codex has a wall of its own that keeps it to one folder. macOS does not allow one inside another, so this stands in
   [ "$WHAT" != codex ] || cat <<'EOF'
 (deny file-write* (subpath (param "HOME")))
@@ -383,13 +383,14 @@ EOF
 walled() {  # walled COMMAND...
   local p="http://127.0.0.1:$DOOR" no="localhost,127.0.0.1,::1,.local" more=''
   if [ $FREE = 1 ]; then
-    more="-u TMUX -u TMUX_PANE TMUX_TMPDIR=$HOMEDIR/Library/Caches/onlyvpn-tmux"; mkdir -p "$HOMEDIR/Library/Caches/onlyvpn-tmux"
+    # Sessions that go on after claude has ended would be run by one service for all, which may have been started without the wall
+    more="-u TMUX -u TMUX_PANE CLAUDE_CODE_DISABLE_AGENT_VIEW=1 TMUX_TMPDIR=$HOMEDIR/Library/Caches/onlyvpn-tmux"; mkdir -p "$HOMEDIR/Library/Caches/onlyvpn-tmux"
     # Git over SSH goes through the VPN also without the lines in ~/.ssh/config, unless you have a way of your own
     [ ! -x "$HELP/ssh" ] || [ -n "${GIT_SSH_COMMAND:-}${GIT_SSH:-}" ] || [ -n "$(git config --global core.sshCommand 2>/dev/null)" ] || more="$more GIT_SSH_COMMAND=$HELP/ssh"
     # The Claude app does not want to be started with settings for Node, so there only npm knows it, for what it starts
     [ ! -e "$HELP/cards.js" ] || { more="$more npm_config_node_options=--require=$HELP/cards.js"; [ "$KIND" = app ] || [ -n "${NODE_OPTIONS:-}" ] || more="$more NODE_OPTIONS=--require=$HELP/cards.js"; }
   fi
-  ONLYVPN_PORT="$DOOR" ONLYVPN_OPEN="$OPENED" ONLYVPN_VPN="$([ "$WHAT" != claudecheck ] || paste -sd, - < "$CONF/addresses")" HTTP_PROXY="$p" HTTPS_PROXY="$p" ALL_PROXY="$p" http_proxy="$p" https_proxy="$p" all_proxy="$p" NO_PROXY="$no" no_proxy="$no" NODE_USE_ENV_PROXY=1 PATH="$([ $FREE = 0 ] || echo "$HELP:")$PATH" BROWSER="$([ $FREE = 0 ] && echo "${BROWSER:-}" || echo "$HELP/open")" \
+  ONLYVPN_PORT="$DOOR" ONLYVPN_OPEN="$OPENED" ONLYVPN_VPN="$([ "$WHAT" != claudecheck ] || paste -sd, - < "$CONF/addresses")" HTTP_PROXY="$p" HTTPS_PROXY="$p" ALL_PROXY="$p" http_proxy="$p" https_proxy="$p" all_proxy="$p" NO_PROXY="$no" no_proxy="$no" NODE_USE_ENV_PROXY=1 PATH="$([ $FREE = 0 ] || echo "$HELP:")${PATH//"$CONF/bin:"/}" BROWSER="$([ $FREE = 0 ] && echo "${BROWSER:-}" || echo "$HELP/open")" \
     $([ $GROUPED = 1 ] && echo "sudo -n -E -C 10 -u $ME_USER -g $GROUP --") "$SANDBOX" -p "$WALL" -D "HOME=$HOMEDIR" -D "FOLDER=$(pwd -P)" -D "SELF=$ME" /usr/bin/env -u SUDO_COMMAND -u SUDO_USER -u SUDO_UID -u SUDO_GID $more $PLACE "$@"
 }
 
@@ -444,13 +445,22 @@ shell_file() { case "${SHELL:-/bin/zsh}" in */zsh) echo "${ZDOTDIR:-$HOME}/.zshr
 terminal_set() { local f; f="$(shell_file)" && grep -q '^# onlyvpn: claude' "$f" 2>/dev/null; }
 quoted() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 shell_lines() {
-  printf '%s\n' '# onlyvpn: claude starts behind the wall by itself. To start it without: command claude' 'unalias claude 2>/dev/null' '[ -z "${ONLYVPN_PORT:-}" ] || PATH="$HOME/Library/Caches/onlyvpn:$PATH"' 'function claude {' \
-    "  local by=$(quoted "$ME")" '  if [ -n "${ONLYVPN_PORT:-}" ]; then command claude "$@"' "  elif [ -r \"\$by\" ]; then $([ -z "${ONLYVPN_GUARD:-}" ] || echo "ONLYVPN_GUARD=$(quoted "$ONLYVPN_GUARD") ")/bin/bash \"\$by\" code \"\$@\"" \
-    '  else echo "Claude Guard is not where it was, so claude would start without protection. To do that all the same: command claude" >&2; return 1; fi' '}' '# onlyvpn: end'
+  printf '%s\n' '# onlyvpn: claude starts behind the wall by itself. To start it without: with its full path, such as ~/.local/bin/claude' 'unalias claude 2>/dev/null' \
+    'if [ -n "${ONLYVPN_PORT:-}" ]; then PATH="$HOME/Library/Caches/onlyvpn:$PATH"; else PATH="$HOME/.config/onlyvpn/bin:$PATH"; fi' 'function claude {' \
+    '  if [ -n "${ONLYVPN_PORT:-}" ]; then command claude "$@"; else "$HOME/.config/onlyvpn/bin/claude" "$@"; fi' '}' '# onlyvpn: end'
 }
-# The lines are as this version writes them, and nothing below them gives claude another meaning, as an installer may do later
+# This is what they start. It lies in a folder of its own that comes first, so that it also counts where another command starts
+# claude, as in caffeinate -i claude, or a script of yours. No program behind the wall can see or change it
+SHIM="$CONF/bin/claude"
+shim() {
+  printf '%s\n' '#!/bin/bash' '# Part of onlyvpn: claude, behind the wall' "by=$(quoted "$ME")" "[ ! -r \"\$by\" ] || $([ -z "${ONLYVPN_GUARD:-}" ] || echo "ONLYVPN_GUARD=$(quoted "$ONLYVPN_GUARD") ")exec /bin/bash \"\$by\" code \"\$@\"" \
+    'real="$(type -aP claude | grep -vxF "$HOME/.config/onlyvpn/bin/claude" | head -1)"' \
+    'echo "Claude Guard is not where it was, so claude would start without protection. Put it back into your Applications folder and open it once. To start claude all the same: ${real:-its full path}" >&2; exit 1'
+}
+real_claude() { type -aP claude | grep -vxF "$SHIM" | head -1; }
+# The lines are as this version writes them, and nothing below them gives claude another meaning or puts another folder first, as an installer may do later
 terminal_well() {
-  local f; f="$(shell_file)" && [ "$(sed -n '/^# onlyvpn: claude/,/^# onlyvpn: end/p' "$f")" = "$(shell_lines)" ] && ! sed '1,/^# onlyvpn: end/d' "$f" | grep -qE '^[^#]*(alias +(-g +)?claude=|(function +)claude( |\(|$)|(^|[; ])claude *\(\))'
+  local f; f="$(shell_file)" && [ "$(sed -n '/^# onlyvpn: claude/,/^# onlyvpn: end/p' "$f")" = "$(shell_lines)" ] && [ -x "$SHIM" ] && [ "$(cat "$SHIM")" = "$(shim)" ] && ! sed '1,/^# onlyvpn: end/d' "$f" | grep -qE '^[^#]*((^|[; ])PATH=|(^|[; ])path=|alias +(-g +)?claude=|(function +)claude( |\(|$)|(^|[; ])claude *\(\))'
 }
 settled() { case "$ME" in /Volumes/*|*/AppTranslocation/*) return 1 ;; esac; }      # not started from the disk image, whose place is gone later
 terminal_mend() { terminal_set && [ -n "${ONLYVPN_GUARD:-}" ] && settled && ! terminal_well && terminal >/dev/null; }      # turned on earlier: kept as it should be
@@ -459,9 +469,9 @@ terminal() {  # terminal, or terminal off
   [ "${1:-}" = off ] || settled || die "Drag Claude Guard into your Applications folder and open it from there. Then turn this on"
   [ "${1:-}" != off ] || [ ! -e "$HOME/.ssh/config" ] || { awk '/^# onlyvpn: /{skip = 3} skip > 0 {skip--; next} {print}' "$HOME/.ssh/config" > "$CONF/ssh.new" && cat "$CONF/ssh.new" > "$HOME/.ssh/config"; rm -f "$CONF/ssh.new"; }
   if terminal_set; then awk '/^# onlyvpn: claude/ {n = 12; next} n < 0 {n = 0; if (/^# onlyvpn: end/) next} n > 0 {n = /^}$/ ? -1 : n - 1; next} {print}' "$f" > "$CONF/shell.new" && cat "$CONF/shell.new" > "$f"; rm -f "$CONF/shell.new"; fi
-  [ "${1:-}" != off ] || { echo "Removed. claude in a new Terminal window starts without the wall."; return; }
+  [ "${1:-}" != off ] || { rm -f "$SHIM"; rmdir "$CONF/bin" 2>/dev/null; echo "Removed. claude in a new Terminal window starts without the wall."; return; }
   [ ! -s "$f" ] || [ -z "$(tail -c 1 "$f")" ] || echo >> "$f"      # a last line without an end would swallow the first of these
-  shell_lines >> "$f"
+  shell_lines >> "$f"; mkdir -p "$CONF/bin" && shim > "$SHIM.new" && chmod 755 "$SHIM.new" && mv "$SHIM.new" "$SHIM" || die "Could not write to $CONF"
   grep -q '^# onlyvpn: ' "$HOME/.ssh/config" 2>/dev/null || ssh_lines
   echo "From the next Terminal window on, claude starts behind the wall."
 }
@@ -476,14 +486,17 @@ version() { defaults read "$1/Contents/Info" CFBundleShortVersionString 2>/dev/n
 # allowed counted for the version of Claude Guard at that time: a newer one is asked about anew, and the old answer would be in the
 # way. So that one is cleared, but only once for each version, as what you have answered since then has to stay
 may_change() {
-  local i t="$APP/.onlyvpn" is; is="$(codesign -dvv "${ME%/Contents/Resources/*}" 2>&1 | sed -n 's/^CDHash=//p')"
+  local i t="$APP/.onlyvpn" is; is="$(shasum "${ME%/Resources/*}/MacOS/ClaudeGuard" 2>/dev/null | cut -c1-40)"      # has its signature inside, so each version has another
   for i in 1 2; do if ( : > "$t" ) 2>/dev/null; then rm -f "$t"; return; fi; [ $i = 1 ] && [ -n "$is" ] && [ "$(cat "$CONF/asked-for" 2>/dev/null)" != "$is" ] || break
-    echo "$is" > "$CONF/asked-for"; tccutil reset SystemPolicyAppBundles local.claudeguard >/dev/null 2>&1; done
+    ! tccutil reset SystemPolicyAppBundles local.claudeguard >/dev/null 2>&1 || echo "$is" > "$CONF/asked-for"; done
   [ -O "$APP" ] || die "$APP does not belong to you, so Claude cannot be updated here. Drag Claude into the Applications folder yourself"
   die "macOS has to allow this once: switch on Claude Guard in System Settings > Privacy & Security > App Management, then come back. If it is on already, quit Claude Guard and open it again. Until then Claude stays as it is, and works"
 }
 # The old one is kept under a name that macOS does not take for an app. Otherwise a link for Claude, as after signing in, could open that one, without the wall
-lay_down() { [ ! -d "$CONF/previous/Claude.app" ] || mv "$CONF/previous/Claude.app" "$CONF/previous/Claude $(version "$CONF/previous/Claude.app")"; }      # from before it was kept that way
+lay_down() {  # one from before it was kept that way. If macOS does not let it be renamed yet, macOS at least forgets that it is there
+  [ ! -d "$CONF/previous/Claude.app" ] || mv "$CONF/previous/Claude.app" "$CONF/previous/Claude $(version "$CONF/previous/Claude.app")" 2>/dev/null ||
+    /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$CONF/previous/Claude.app" >/dev/null 2>&1
+}
 update_app() {
   local have feed new url dir app old id p rc; find_app Claude; have="$(version "$APP")"
   codesign --verify --deep --strict -R="$MAKER" "$APP" 2>/dev/null || die "The Claude in $APP is not a genuine one from Anthropic, or was changed. Download it again from claude.ai/download"
@@ -512,7 +525,7 @@ update_app() {
 update() {
   lay_down; find_port; confirm; open_gate; ID="$(identity 2>/dev/null)"; what_is_open >/dev/null; ONLY=1; servers_ready >/dev/null; WALL="$(profile)"
   case "${1:-}" in app) update_app; return ;; look) update_app look; return ;; esac
-  ( update_app ); BIN="$(command -v claude)" || return 0
+  ( update_app ); BIN="$(real_claude)"; [ -n "$BIN" ] || return 0
   echo; echo "Claude Code:"; walled "$BIN" update
 }
 
@@ -520,7 +533,7 @@ update() {
 # In place of "open", which the wall refuses: hands links, and nothing else, to this launcher, which opens them in your browser
 HELPER='#!/bin/bash
 # Part of onlyvpn. Behind its wall this stands in for "open": for links, documents and folders. Programs only with that switch on
-way="$(dirname "$0")/links"; show=""; [ "$#" = 2 ] && [ "$1" = -R ] && { show=-R; shift; }
+way="$(dirname "$0")/links.$ONLYVPN_PORT"; show=""; [ "$#" = 2 ] && [ "$1" = -R ] && { show=-R; shift; }
 if [ -p "$way" ] && [ "$#" = 1 ]; then
   case "$1" in http://*|https://*) printf "%s\n" "$1" > "$way"; exit ;; -*) ;; *) [ ! -e "$1" ] || { f="$(cd "$(dirname "$1")" && pwd -P)/$(basename "$1")"; printf "%s\n" "$show$f" > "$way"; exit; } ;; esac
 fi
@@ -543,9 +556,10 @@ hand_over() {  # hand_over WHAT: opens it outside the wall. Not what would run t
   case "$(echo "$1" | tr '[:upper:]' '[:lower:]')" in *.app|*.command|*.tool|*.sh|*.terminal|*.workflow|*.action|*.pkg|*.mpkg|*.scpt|*.scptd|*.applescript|*.jar|*.prefpane|*.webloc|*.inetloc|*.fileloc) return ;; esac
   if [ -d "$1" ] || { [ -f "$1" ] && [ ! -x "$1" ]; }; then /usr/bin/open "$1"; fi
 }
-links_ready() {
-  mkdir -p "$HELP" && printf '%s\n' "$HELPER" > "$HELP/open" && printf '%s\n' "$SSHHELPER" > "$HELP/ssh" && chmod 755 "$HELP/open" "$HELP/ssh"; printf '%s\n' "$CARDS" > "$HELP/cards.js"; rm -f "$HELP/links"; on links || return 0
-  LINKSMINE=1; mkfifo -m 600 "$HELP/links" && exec 8<>"$HELP/links" || return 0
+links_ready() {  # each start has a way of its own, as several windows may be open
+  local f w; w="$(gates)|"; for f in "$HELP"/links "$HELP"/links.*; do case "$w" in *"|${f##*.}|"*) ;; *) rm -f "$f" ;; esac; done
+  mkdir -p "$HELP" && printf '%s\n' "$HELPER" > "$HELP/open" && printf '%s\n' "$SSHHELPER" > "$HELP/ssh" && chmod 755 "$HELP/open" "$HELP/ssh"; printf '%s\n' "$CARDS" > "$HELP/cards.js"; on links || return 0
+  LINKSMINE=1; w="$HELP/links.$DOOR"; rm -f "$w"; mkfifo -m 600 "$w" && exec 8<>"$w" || return 0
   ( trap '' INT HUP; while IFS= read -r u <&8; do hand_over "$u" >/dev/null 2>&1; sleep 1; done ) >/dev/null 2>&1 7>&- & LINKSPID=$!; disown
 }
 
@@ -581,8 +595,8 @@ my $door = IO::Select->new($l); while (getppid == $boss) { my $got = $door->can_
   my $w = IO::Select->new($c, $v); while (my @r = $w->can_read) { for my $s (@r) { my $o = $s == $c ? $v : $c; if (sysread($s, my $b, 65536)) { all($o, $b) or exit } else { shutdown($o, 1); $w->remove($s) } } last unless $w->count } exit }'
 open_gate() {
   local f i; f="$(mktemp "$CONF/gate.XXXXXX")" || die "Could not write to $CONF"; rm -f "$f"
-  DOORFILE="$f.door"; TUNFILE="$f.tun"; BEATFILE="$f.beat"; ACTFILE="$f.act"; OKFILE="$f.ok"; WATCHFILE="$f.watch"; TUN="$(tunnel)"; [ -z "$TUN" ] || HADTUN=1; echo "$TUN" > "$TUNFILE"; : > "$ACTFILE"
-  /usr/bin/perl -e "$GATE" "$PORT" "$f" "$TUNFILE" "$BEATFILE" "$ACTFILE" "$OKFILE" "$SOON" "$WATCHFILE" </dev/null >/dev/null 2>&1 7>&- & GATEPID=$!; disown; trap 'kill -CONT $GATEPID 2>/dev/null; kill $GATEPID $LINKSPID 2>/dev/null; [ $LINKSMINE = 0 ] || rm -f "$HELP/links"; rm -f "$TUNFILE" "$DOORFILE" "$BEATFILE" "$ACTFILE" "$OKFILE" "$WATCHFILE"' EXIT
+  DOORFILE="$f.door"; TUNFILE="$f.tun"; BEATFILE="$f.beat"; ACTFILE="$f.act"; OKFILE="$f.ok"; WATCHFILE="$f.watch"; [ "$WHAT" = claude ] || STATEFILE="$f.state"; TUN="$(tunnel)"; [ -z "$TUN" ] || HADTUN=1; echo "$TUN" > "$TUNFILE"; : > "$ACTFILE"
+  /usr/bin/perl -e "$GATE" "$PORT" "$f" "$TUNFILE" "$BEATFILE" "$ACTFILE" "$OKFILE" "$SOON" "$WATCHFILE" </dev/null >/dev/null 2>&1 7>&- & GATEPID=$!; disown; trap 'kill -CONT $GATEPID 2>/dev/null; kill $GATEPID $LINKSPID 2>/dev/null; [ $LINKSMINE = 0 ] || rm -f "$HELP/links.$DOOR"; [ "$STATEFILE" = "$CONF/state" ] || rm -f "$STATEFILE"; rm -f "$TUNFILE" "$DOORFILE" "$BEATFILE" "$ACTFILE" "$OKFILE" "$WATCHFILE"' EXIT
   for i in $(seq 50); do [ ! -s "$f" ] || break; sleep 0.1; done; DOOR="$(cat "$f" 2>/dev/null)"; rm -f "$f"; is_port "$DOOR" || die "Not started: the gate in front of your VPN app does not open."
   DOORFILE="$f.door"; echo "$DOOR $GATEPID" > "$DOORFILE"
 }
@@ -669,8 +683,8 @@ tell() {  # tell TITLE TEXT: a notification. It comes from Claude Guard, also wh
   local g="${ONLYVPN_GUARD:-${ME%/Resources/*}/MacOS/ClaudeGuard}"
   if [ -x "$g" ]; then "$g" --tell "$1" "$2" "$WHAT"; else osascript -e "display notification \"$2\" with title \"$1\""; fi >/dev/null 2>&1 </dev/null
 }
-tells() { local before="${TELLER:-}"; ( while [ -n "$before" ] && kill -0 "$before" 2>/dev/null; do sleep 0.1; done; tell "$@" ) & TELLER=$!; }      # the watch does not wait for it, and they come in their order
-say()  { [ "$WHAT" != claude ] || { printf '%s\t%s\t%s\t%s\n' "$1" "$2" "${IP:-}" "${LAND:-}" > "$CONF/state.new" && mv "$CONF/state.new" "$CONF/state"; }; }      # for Claude Guard
+TELLER=''; tells() { local before="$TELLER"; ( while [ -n "$before" ] && kill -0 "$before" 2>/dev/null; do sleep 0.1; done; tell "$@" ) & TELLER=$!; }      # the watch does not wait for it, and they come in their order
+say()  { case "$WHAT" in claude|code) printf '%s\t%s\t%s\t%s\n' "$1" "$2" "${IP:-}" "${LAND:-}" > "$STATEFILE.new" && mv "$STATEFILE.new" "$STATEFILE" ;; esac; }      # for Claude Guard
 look() {  # look KNOWN [1]: the questions that take a while. What SITE sees, then a line for each thing that is not as it should be
   local p l now; if ! seen; then echo none; else echo "seen $IP $LAND"
     # Claude's servers see a confirmed address: for the next SOON seconds the gate lets new connections through
@@ -692,8 +706,8 @@ stray_machine() {
   local m; [ -n "$(cards_of_machines | grep -vxF "$MACHINES")" ] || return 0; m="$("$ONLYVPN_GUARD" --machines)"; [ -n "$m" ] || return 0
   kill -KILL $m 2>/dev/null; echo "Cowork's machine had a connection of its own, past your VPN, so it was ended"
 }
-ours() {  # ours PORT: only programs behind this wall listen there. They can go nowhere but through the gate
-  local o l; o="$(lsof -nPt -iTCP:"$1" -sTCP:LISTEN 2>/dev/null)"; l="$(behind)"; [ -n "$o" ] && [ -n "$l" ] && [ -z "$(echo "$o" | grep -vxF "$l")" ]
+ours() {  # ours PORT: only programs behind this wall listen there. They can go nowhere but through the gate. Or it is the gate of one that was started just now
+  local o l; case "$(gates)|" in *"|$1|"*) return 0 ;; esac; o="$(lsof -nPt -iTCP:"$1" -sTCP:LISTEN 2>/dev/null)"; l="$(behind)"; [ -n "$o" ] && [ -n "$l" ] && [ -z "$(echo "$o" | grep -vxF "$l")" ]
 }
 behind() { [ -z "${ONLYVPN_GUARD:-}" ] || [ $FREE = 0 ] || "$ONLYVPN_GUARD" --behind $$; }      # all that runs behind this wall, also what has cut its ties to Claude
 wake() {  # wake PID: it, all it has started, and the sudo above it, which stops itself when its program is stopped
@@ -701,17 +715,19 @@ wake() {  # wake PID: it, all it has started, and the sudo above it, which stops
   kill -CONT $(tree "$1") $(behind) 2>/dev/null
 }
 watch_vpn() {  # watch_vpn PIDFILE: freezes the app when your VPN is gone, and while it would go out by another address than your VPN's
-  local pid all r="$1.look" job='' since=0 next=0 fresh=0 misses=0 paused=0 why='' q t l known p i act='' lastact='' others='' poke=1 quick=0 full=0 me='' tick silent=1 held=0 woke=-99 told='' unsure=0; known="$(listening)"
+  local pid all r="$1.look" job='' since=0 next=0 fresh=0 misses=0 paused=0 why='' q t l p i act='' lastact='' others='' poke=1 quick=0 full=0 me='' tick silent=1 spoke=0 held=0 woke=-99 told='' unsure=0 known=''
   trap '[ -z "$job" ] || kill $job 2>/dev/null; rm -f "$r" "$r.new"; [ -z "${ONLYVPN_COST:-}" ] || times > "$ONLYVPN_COST"; exit 0' TERM; trap '' INT HUP; trap 'fresh=1' USR1      # USR1: the network has changed, look now
   trap 'poke=1' USR2      # USR2: no time to sleep. A connection waits at the gate, or an answer has come
+  known="$(listening)"      # takes a while, and the first signal may come before it is there
   beat() { [ -z "$BEATFILE" ] || echo $SECONDS > "$BEATFILE"; }      # the gate lets nothing through once this stops coming
   while [ ! -s "$1" ]; do beat; sleep 0.2; done; pid="$(cat "$1")"; beat; say running ''; [ -z "$WATCHFILE" ] || me="$(cat "$WATCHFILE" 2>/dev/null)"
   hold() {  # hold WHY [STATE] [1]: nothing of it moves, and nothing that it sent before goes on. 1: you need not be told, as when the Mac sleeps
     kill -STOP $(tree "$pid") 2>/dev/null      # each time, as something may have been starting just then
-    [ $paused = 1 ] || { paused=1; silent=1; held=0; why=''; [ $FREE = 0 ] || { kill -STOP $GATEPID; pkill -KILL -P $GATEPID; } 2>/dev/null; }
+    [ $paused = 1 ] || { paused=1; silent=1; spoke=0; held=0; why=''; [ $FREE = 0 ] || { kill -STOP $GATEPID; pkill -KILL -P $GATEPID; } 2>/dev/null; }
     [ $held -gt 2 ] || { held=$((held + 1)); kill -STOP $(behind) 2>/dev/null; }
-    [ "$1" = "$why" ] || say "${2:-paused}" "$1"; why="$1"
-    [ $silent = 0 ] || [ -n "${3:-}" ] || { silent=0; tells "$LABEL is paused" "$1."; }
+    # You are told once why. And once more if it then turns out to be something else that does not pass by itself, as another address
+    [ "$1" = "$why" ] || { say "${2:-paused}" "$1"; case "$1" in "Your VPN "*|"Your Mac "*) ;; *) [ "${1%% now sees *}" = "${why%% now sees *}" ] || silent=1 ;; esac; }; why="$1"
+    [ $silent = 0 ] || [ -n "${3:-}" ] || { silent=0; spoke=1; tells "$LABEL is paused" "$1."; }
   }
   lives() {  # is it still there? If it ended just now, one that it has started in its own place counts
     local i; kill -0 "$pid" 2>/dev/null && return; [ "$KIND" = app ] || return 1
@@ -719,7 +735,7 @@ watch_vpn() {  # watch_vpn PIDFILE: freezes the app when your VPN is gone, and w
   }
   tick=$SECONDS
   while { [ $poke = 1 ] || { sleep 1 & wait $!; }; }; poke=0; lives "$1"; do
-    beat; i=$((SECONDS - tick)); tick=$SECONDS
+    beat; i=$((SECONDS - tick)); tick=$SECONDS; [ -z "$TELLER" ] || kill -0 "$TELLER" 2>/dev/null || TELLER=''      # another program could get its number later
     if [ "$WHAT" = claude ] && [ -e "$CONF/stop" ]; then      # from Claude Guard: end it, also when it is frozen
       rm -f "$CONF/stop"; say stopping ''; all="$(tree "$pid")"; echo $all > "$1.all"; wake "$pid"; kill -TERM "$pid" 2>/dev/null
       for i in $(seq 30); do kill -0 "$pid" 2>/dev/null || break; sleep 0.2; done; kill -KILL $all 2>/dev/null; continue; fi
@@ -756,7 +772,7 @@ watch_vpn() {  # watch_vpn PIDFILE: freezes the app when your VPN is gone, and w
     elif [ $misses -gt 0 ] && kept freeze; then :      # asked once more before anything happens
     elif [ $quick = 1 ]; then next=$full; say running ''      # only the address was asked. All else at its regular time
     else next=$((SECONDS + EVERY)); known="$(echo "$l" | sed -n 's/^known //p' | tr ' ' '\n')"
-      if [ $paused = 1 ]; then kill -CONT $GATEPID 2>/dev/null; wake "$pid"; paused=0; why=''; [ $silent = 1 ] || tells "$LABEL goes on" "All is well again."; fi; say running ''; fi
+      if [ $paused = 1 ]; then kill -CONT $GATEPID 2>/dev/null; wake "$pid"; paused=0; why=''; [ $spoke = 0 ] || tells "$LABEL goes on" "All is well again."; fi; say running ''; fi
   done
   [ -z "${ONLYVPN_COST:-}" ] || times > "$ONLYVPN_COST"      # for tests: how much processor time all of this took
 }
@@ -850,7 +866,7 @@ protections; ! kept serial || MACID=0; [ $FREE = 0 ] || at_home; [ "$WHAT" != co
 find_port; if [ $FREE = 1 ]; then open_gate; else DOOR="$PORT"; fi
 case "$WHAT" in
   claude) find_app Claude ;; claudecheck) if [ $QUIET = 1 ]; then BIN="${ONLYVPN_GUARD%/MacOS/*}/Helpers/Check.app/Contents/MacOS/ClaudeGuard"; [ -x "$BIN" ] || BIN="$ONLYVPN_GUARD"; else find_app "Claude Check"; fi ;; chatgpt) find_app ChatGPT Codex ;;
-  code) BIN="$(command -v claude)" || BIN="$(ls "$HOME/.local/bin/claude" "$HOME/.claude/local/claude" 2>/dev/null | head -1)"; [ -n "$BIN" ] || die "Claude Code is not installed." ;;
+  code) BIN="$(real_claude)"; [ -n "$BIN" ] || BIN="$(ls "$HOME/.local/bin/claude" "$HOME/.claude/local/claude" 2>/dev/null | head -1)"; [ -n "$BIN" ] || die "Claude Code is not installed." ;;
   run) BIN="$(command -v "$1")" || die "There is no $1."; shift ;;
   codex) BIN="$(command -v codex)" || die "Codex is not installed."
     case "$HOMEDIR/" in "$(pwd -P)/"*) die "Go to the folder of your project first. Codex may change everything in the folder it is started in." ;; esac

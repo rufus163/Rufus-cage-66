@@ -84,6 +84,13 @@ enum Wall {
     static func watches() -> [Int32] {
         ((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []).filter { $0.hasPrefix("gate.") && $0.hasSuffix(".watch") }.compactMap(file).compactMap(Int32.init).filter { $0 > 1 && words(of: $0).contains { $0.hasSuffix("onlyvpn.sh") } }
     }
+    /// What the watches over Claude Code in a Terminal say: how it is, and why
+    static func sessions() -> [[String]] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []).filter { $0.hasPrefix("gate.") && $0.hasSuffix(".state") }.compactMap { note in
+            guard let w = file(String(note.dropLast(5)) + "watch").flatMap(Int32.init), w > 1, words(of: w).contains(where: { $0.hasSuffix("onlyvpn.sh") }) else { return nil }
+            return file(note)?.components(separatedBy: "\t")
+        }
+    }
     static func wake() { for w in watches() { kill(w, SIGUSR1) } }
     /// Just before this Mac sleeps, and once it is really awake: in between nothing of Claude moves. macOS waits with sleeping until this returns
     static func asleep(_ yes: Bool) {
@@ -132,12 +139,16 @@ enum Wall {
     @Published private(set) var ended: String?      // why it is over, if you did not end it
     @Published private(set) var left: [String] = []      // what was still there after Stop
     @Published private(set) var sessions = (behind: 0, outside: 0)      // Claude Code, not counting what belongs to the app
+    @Published private(set) var codeFrozen: String?      // why Claude Code in a Terminal does not go on
+    @Published private(set) var codeAsks: Question?      // and whether that is for an address that you have not confirmed
     @Published private(set) var ending = false
     @Published private(set) var updating = false
     @Published private(set) var updateSaid: String?
     @Published private(set) var needsLeave = false      // macOS has not allowed yet that this app updates others
     @Published private(set) var mute = false      // you have switched the notifications of this app off
     @Published private(set) var setUpSaid: String?
+    @Published private(set) var justOn = false      // the lines for the Terminal were written just now
+    var closed = false, quitting = false      // its window was closed while Claude runs; you are quitting this app
     @Published private(set) var newer: String?      // the number of a newer Claude, if there is one
     @Published var keepNew = UserDefaults.standard.object(forKey: "keepNew") as? Bool ?? true { didSet { UserDefaults.standard.set(keepNew, forKey: "keepNew") } }
     private var updater: Process?, openAfter = false, allowing = false, looksForNewer: Task<Void, Never>?
@@ -168,7 +179,7 @@ enum Wall {
         NSAppleScript(source: "do shell script \"\(command.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\""))\" with administrator privileges")?.executeAndReturnError(&error)
         Task { ready = Set(await Wall.ask("ready").said.split(whereSeparator: \.isWhitespace).map(String.init)) }
     }
-    func setUp(_ what: String...) { Task { let done = await Wall.ask(what); setUpSaid = done.good ? nil : done.said; ready = Set(await Wall.ask("ready").said.split(whereSeparator: \.isWhitespace).map(String.init)) } }
+    func setUp(_ what: String...) { Task { let done = await Wall.ask(what); setUpSaid = done.good ? nil : done.said; justOn = done.good && what == ["terminal"]; ready = Set(await Wall.ask("ready").said.split(whereSeparator: \.isWhitespace).map(String.init)) } }
 
     // ---------- page 2 ----------
     func next() async {
@@ -191,7 +202,7 @@ enum Wall {
         if let data = found.said.split(separator: "\n").last(where: { $0.hasPrefix("@@DATA ") })?.dropFirst(7), let a = try? JSONDecoder().decode(Answer.self, from: Data(data.utf8)) { answer = a; lookForNewer() }
         else { answer = nil; let bad = found.said.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }; problem = bad.first { $0.hasPrefix("FAIL") }.map { String($0.dropFirst(4)).trimmingCharacters(in: .whitespaces) } ?? bad.last ?? "The check did not answer." }
     }
-    func trust() async { guard let q = question else { return }; _ = await Wall.ask("trust", q.address); question = nil; if step == .check { await check() } else { nudge() } }
+    func trust(_ q: Question) async { _ = await Wall.ask("trust", q.address); question = nil; codeAsks = nil; if step == .check { await check() } else { nudge() } }
 
     enum Verdict: Equatable { case safe, less(String), no(String) }
     var verdict: Verdict? {
@@ -218,6 +229,12 @@ enum Wall {
     func count() async {
         sessions = await Task.detached {
             let all = programs(), app = Set(claudes(.app, in: all).map(\.pid)), h = held(all.filter { !app.contains($0.pid) && isCode($0) }); return (h.behind, h.outside.count) }.value
+    }
+    /// The Claude app has a page that says how it is. Claude Code in a Terminal only has this
+    func lookAtCode() {
+        let all = Wall.sessions(), new = all.first { $0[0] == "new" }, asks = new.map { Question(own: false, address: $0[safe: 2] ?? "", country: $0[safe: 3] ?? "?") }
+        let why = new != nil ? "its servers would now see another address" : all.first { $0[0] == "paused" }.map { $0[safe: 1] ?? "" }
+        if codeAsks != asks { codeAsks = asks }; if codeFrozen != why { codeFrozen = why }
     }
     func startCode() {
         let ask = NSOpenPanel(); ask.canChooseDirectories = true; ask.canChooseFiles = false; ask.canCreateDirectories = true; ask.prompt = "Open Claude Code Here"; ask.message = "Which folder should Claude Code work in?"
@@ -251,7 +268,9 @@ enum Wall {
     /// You come back to this app: perhaps you have just allowed something in System Settings
     func back() async {
         mute = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
-        if allowing { allowing = false; if needsLeave, step == .launch { await update() } }
+        lookAtCode()
+        // Claude may be open, or another page: then it is tried the next time that you are on the last one
+        if allowing { allowing = false; if needsLeave { if step == .launch, claude == .off { await update() } else { needsLeave = false; updateSaid = nil } } }
     }
     func launch() {
         guard claude == .off, !updating else { return }
@@ -265,6 +284,15 @@ enum Wall {
         let last = ((try? String(contentsOfFile: Wall.log, encoding: .utf8)) ?? "").split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
         if wanted { left = (Wall.file("left") ?? "").split(separator: "\n").map(String.init) }
         ended = wanted ? (left.isEmpty ? "Stopped. Nothing of Claude is running any more, also not in the background." : nil) : lost ? "The watch over Claude had stopped, so Claude was closed." : code == 0 ? "Claude was closed, so the protection has ended." : last.first { $0.hasPrefix("FAIL") }.map { String($0.dropFirst(4)).trimmingCharacters(in: .whitespaces) } ?? last.last ?? "Claude did not start."
+        // Its window was closed meanwhile, so nobody would see that. All is as it should be: this app goes too. If not, the window comes back
+        guard closed else { return }; closed = false
+        guard !quitting, !NSApplication.shared.isHidden, window == nil else { return }
+        if wanted ? left.isEmpty : !lost && code == 0 { NSApplication.shared.terminate(nil) } else { show() }
+    }
+    private var window: NSWindow? { NSApplication.shared.windows.first { $0.canBecomeMain && ($0.isVisible || $0.isMiniaturized) } }
+    func show() {
+        if let w = window { NSApplication.shared.activate(ignoringOtherApps: true); w.deminiaturize(nil); w.makeKeyAndOrderFront(nil) }
+        else { NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: NSWorkspace.OpenConfiguration()) }
     }
     /// Reads what the watch says, and wakes it at once when anything about the network changes
     private func follow() {
@@ -285,6 +313,7 @@ enum Wall {
                         default: break } }
                     // The watch is gone while Claude runs: nothing would freeze Claude any more, so it is closed. The gate cuts its internet by itself
                     if watch == nil, claude != .starting, claude != .stopping, claude != .off { gone += 1; if gone == 4, !NSRunningApplication.runningApplications(withBundleIdentifier: claudeApp).isEmpty { lost() } } else { gone = 0 }
+                } else if claude == .starting, watch == nil, !NSRunningApplication.runningApplications(withBundleIdentifier: claudeApp).isEmpty { gone += 1; if gone == 8 { lost() }      // it ended before it could say anything
                 } else if !mine, watch == nil { over(0) }      // started by an earlier run of this app, and over now
                 if turn % (NSApplication.shared.isActive || parts.all == 0 ? 6 : 30) == 0, claude != .starting {
                     parts = await Task.detached {
@@ -342,6 +371,7 @@ struct GuardWindow: View {
             Divider()
             switch g.step { case .choose: ChoosePage(g: g); case .check: CheckPage(g: g); case .launch: LaunchPage(g: g) }
         }.frame(minWidth: 640, minHeight: 560).onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in Task { await g.back() } }
+            .task { while !Task.isCancelled { g.lookAtCode(); try? await Task.sleep(nanoseconds: NSApplication.shared.isActive ? 2_000_000_000 : 15_000_000_000) } }
     }
 }
 struct Footer<Content: View>: View {
@@ -354,6 +384,7 @@ struct ChoosePage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
+                if let q = g.codeAsks { Label("Claude Code is frozen until you have answered this.", systemImage: "snowflake").foregroundColor(.orange); AskAddress(q: q, g: g).padding(.bottom, 8) }
                 Text("What should be protected?").font(.title.bold())
                 Text("This only affects Claude. Your other apps, your router and this Mac's settings stay as they are.").foregroundColor(.secondary).padding(.bottom, 6)
                 part("A. Against a ban", "What Claude's servers see of your connection and of where you are. One steady address raises less suspicion than one that jumps or leaks. No app can promise that an account is never banned.", allProtections.filter { $0.part == .ban })
@@ -437,6 +468,7 @@ struct SetUp: View {
             if g.mute { row("notifications", "The notifications of Claude Guard are off. Allow them, so that it can tell you when Claude is frozen, and why.", "Open Settings") { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=local.claudeguard")!) } }
             row("terminal", "For your Terminal: type claude as usual, and Claude Code starts behind the wall by itself. Links and SSH of commands then work in Claude too. This adds a few lines to the settings of your Terminal and of SSH.", "Turn On") { g.setUp("terminal") }
             if g.ready.contains("terminal") { HStack { Label("claude in a Terminal starts behind the wall.", systemImage: "checkmark.circle").font(.callout).foregroundColor(.secondary); Spacer(); Button("Turn Off") { g.setUp("terminal", "off") } } }
+            if g.justOn { Label("Terminal windows that are open now do not know this yet. Close them, and use new ones.", systemImage: "exclamationmark.triangle").font(.callout).foregroundColor(.orange).fixedSize(horizontal: false, vertical: true) }
             if let said = g.setUpSaid { Label(said, systemImage: "exclamationmark.triangle").font(.callout).foregroundColor(.orange).fixedSize(horizontal: false, vertical: true) }
             row("servers", "Optional, for your privacy: keep your network away from the servers that Claude starts on this Mac, such as for a website it builds. macOS's own firewall does that. It takes your password once.", "Set Up...") { g.setUpServers() }
         }
@@ -509,7 +541,7 @@ struct AskAddress: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Claude's servers see \(q.address) (\(q.country)). Is that your VPN?").font(.headline)
             Text(q.own ? "Careful: a connection that skips your VPN app gets the same address. With Enforce Routes on in your VPN app, that is as it should be. Without it, this is your real address, and the answer is no." : "Say yes only if this is your VPN's address. If your VPN is off or lets Claude through directly, it may be your real one.").foregroundColor(q.own ? .red : .secondary).fixedSize(horizontal: false, vertical: true)
-            HStack { Button("Yes, That Is My VPN") { Task { await g.trust() } }; if g.step == .check { Button("No, Check Again") { Task { await g.check() } } } }
+            HStack { Button("Yes, That Is My VPN") { Task { await g.trust(q) } }; if g.step == .check { Button("No, Check Again") { Task { await g.check() } } } }
         }.padding(14).frame(maxWidth: .infinity, alignment: .leading).background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12, style: .continuous)).overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.orange))
     }
 }
@@ -527,7 +559,7 @@ struct LaunchPage: View {
                 case .new: Banner(symbol: "snowflake", color: .orange, title: "Claude is frozen", text: "Its servers would now see another address.")
                 case .stopping: Banner(symbol: "hourglass", color: .blue, title: "Stopping...", text: "Everything of Claude is being closed, also in the background.")
                 }
-                if let q = g.question, g.claude == .new { AskAddress(q: q, g: g) }
+                if let q = g.claude == .new ? g.question : g.codeAsks { AskAddress(q: q, g: g) }
                 if g.openWithoutUs {
                     HStack { Label("Claude is already open, without protection.", systemImage: "exclamationmark.triangle").foregroundColor(.orange); Spacer(); Button("Quit Claude") { Task { await g.quitTheOther() } } }
                         .padding(14).background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -537,7 +569,8 @@ struct LaunchPage: View {
                         Text("Claude Code in a Terminal, behind the same wall.\(g.ready.contains("terminal") ? "" : " One that you start there yourself is not protected, unless you turn that on under Protections.")").font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
                         Spacer(); Button("Open Claude Code...") { g.startCode() }
                     }
-                    if g.sessions.behind > 0 { Label("Claude Code is running in a Terminal, protected.", systemImage: "checkmark.shield").foregroundColor(.green) }
+                    if let why = g.codeFrozen { Label("Claude Code is frozen: \(why).", systemImage: "snowflake").foregroundColor(.orange).fixedSize(horizontal: false, vertical: true) }
+                    else if g.sessions.behind > 0 { Label("Claude Code is running in a Terminal, protected.", systemImage: "checkmark.shield").foregroundColor(.green) }
                     if g.sessions.outside > 0 { Label("Claude Code is running without protection.", systemImage: "exclamationmark.triangle").foregroundColor(.orange) }
                     if g.claude == .off, g.sessions.behind + g.sessions.outside > 0 { HStack { Spacer(); if g.ending { ProgressView().controlSize(.small) }; Button("Quit Everything of Claude") { Task { await g.endAll() } }.disabled(g.ending) } }
                 }.padding(14).frame(maxWidth: .infinity, alignment: .leading).background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -583,18 +616,18 @@ final class Life: NSObject, NSApplicationDelegate, UNUserNotificationCenterDeleg
     }
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent note: UNNotification) async -> UNNotificationPresentationOptions { [.banner, .list] }      // also while this window is in front
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {      // a click on one opens the window
-        await MainActor.run {
-            if let w = NSApp.windows.first(where: { $0.canBecomeMain && ($0.isVisible || $0.isMiniaturized) }) { NSApp.activate(ignoringOtherApps: true); w.deminiaturize(nil); w.makeKeyAndOrderFront(nil) }
-            else { NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: NSWorkspace.OpenConfiguration()) }
-        }
+        await Guard.shared.show()
     }
     // You may close the window while Claude runs: the protection goes on, and a click in the Dock brings the window back
-    @MainActor func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { Guard.shared.claude == .off }
+    @MainActor func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { let g = Guard.shared; g.closed = g.claude != .off; return !g.closed }
     @MainActor func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
         let g = Guard.shared; if g.claude == .off { return .terminateNow }
-        let ask = NSAlert(); ask.messageText = "Stop the protection and quit Claude?"; ask.informativeText = "Claude only runs while it is protected."; ask.addButton(withTitle: "Stop and Quit Claude"); ask.addButton(withTitle: "Cancel")
-        guard ask.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
-        Task { @MainActor in await g.stop(); app.reply(toApplicationShouldTerminate: true) }; return .terminateLater
+        // When the Mac logs out, restarts or shuts down, macOS says so with this word, and nobody wants to be asked again
+        if NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword: 0x7768_793F /* why? */) == nil {
+            let ask = NSAlert(); ask.messageText = "Stop the protection and quit Claude?"; ask.informativeText = "Claude only runs while it is protected."; ask.addButton(withTitle: "Stop and Quit Claude"); ask.addButton(withTitle: "Cancel")
+            guard ask.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
+        }
+        g.quitting = true; Task { @MainActor in await g.stop(); app.reply(toApplicationShouldTerminate: true) }; return .terminateLater
     }
 }
 struct GuardApp: App {
@@ -638,7 +671,7 @@ func become(_ command: [String]) -> Never {
     let g = Guard.shared, start = Date(); func say(_ s: String) { print(String(format: "%5.1f  ", Date().timeIntervalSince(start)) + s); fflush(stdout) }
     await g.load(); if let set = option("--set") { g.on = Set(set.split(separator: ",").map(String.init)) }
     say("on: \(allProtections.map(\.id).filter(g.on.contains).joined(separator: " ")); outside: \(g.outside.map { $0.isEmpty ? "nothing in the way" : $0.map(\.text).joined(separator: "; ") } ?? "?")"); await g.next()
-    for _ in 0..<3 { if let q = g.question { say("asks about \(q.address)\(q.own ? ", the same as without the VPN" : "")"); await g.trust() } }
+    for _ in 0..<3 { if let q = g.question { say("asks about \(q.address)\(q.own ? ", the same as without the VPN" : "")"); await g.trust(q) } }
     say("verdict: \(g.verdict.map { "\($0)" } ?? "none")")
     if let a = g.answer { for p in allProtections { say("  \(p.id): \(g.isOn(p) ? "on" : "off"), \(a.tried[p.id] ?? 0) tried, open: \(a.open[p.id]?.joined(separator: ", ") ?? "none")") }; say("  always closed: \(a.tried["always"] ?? 0) tried, open: \(a.open["always"]?.joined(separator: ", ") ?? "none")") }
     guard let seconds = option("--for").flatMap(Double.init), g.mayLaunch else { exit(g.mayLaunch ? 0 : 1) }
