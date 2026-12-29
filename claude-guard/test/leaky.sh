@@ -7,6 +7,7 @@ if [ "$1" = tight ]; then
   printf 'block drop out quick on %s proto tcp from any to { 1.1.1.1 9.9.9.9 223.5.5.5 } port 443\n' $en | sudo pfctl -a com.apple/enforce -f - 2>&1 | grep -v ALTQ | grep -i error; sudo pfctl -E > /dev/null 2>&1; exit; fi
 sudo pfctl -a com.apple/enforce -F rules > /dev/null 2>&1
 sudo ifconfig $en inet6 2001:db8:77:88::1234 prefixlen 64 alias; sudo route -n add -inet6 default fe80::a2b3:c4ff:fed5:e6f7%$en
+[ ! -d "/Applications/Claude Guard.app" ] || /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "/Applications/Claude Guard.app"      # as Finder does when you drag it there
 sudo sed -i '' "/$(hostname -s)/d" /etc/hosts      # an ordinary Mac does not have its own address in there
 cd ~; for f in .zsh_history .bash_history .zshrc .netrc .npmrc Library/Preferences/MobileMeAccounts.plist Library/Preferences/com.apple.LaunchServices.QuarantineEventsV2; do touch $f; done
 mkdir -p .ssh .aws .gnupg .kube .config/gcloud .config/gh .docker .zsh_sessions Documents Library/LaunchAgents Library/Cookies "Library/Application Support/"{Google,"Microsoft Edge",BraveSoftware,Arc,Vivaldi,Firefox,MobileSync}; touch .config/gh/hosts.yml; [ -s .docker/config.json ] || echo '{}' > .docker/config.json; cd - > /dev/null

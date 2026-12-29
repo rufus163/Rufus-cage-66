@@ -19,7 +19,7 @@ jobs:
       - name: Judge made-up Macs, then this one
         run: |
           cd "/tmp/out/Claude Check.app/Contents/MacOS" && lipo -archs ClaudeCheck && ./ClaudeCheck --test
-          for i in $(seq 60); do [ -e /tmp/claude.done ] && break; sleep 1; done; tail -2 /tmp/claude.log; xattr -dr com.apple.quarantine /Applications/Claude.app; (open -a Claude &) ; sleep 8      # nobody here to answer the question about a download
+          for i in $(seq 60); do [ -e /tmp/claude.done ] && break; sleep 1; done; tail -2 /tmp/claude.log; xattr -dr com.apple.quarantine /Applications/Claude.app; (open /Applications/Claude.app &) ; sleep 8      # nobody here to answer the question about a download
           time ./ClaudeCheck --text --full; lsof -nP -iTCP -sTCP:ESTABLISHED -iUDP -a -c Claude -F cn | head -12 || true
       - name: IPv6 off with the command that the app gives
         run: |
@@ -168,7 +168,7 @@ jobs:
         run: |
           (while :; do bash /tmp/confirm; sleep 5; done) & mkdir -p /tmp/term ~/.local/bin; curl -s -o /tmp/term/claude https://downloads.claude.ai/claude-code-releases/2.1.352/darwin-arm64/claude; chmod +x /tmp/term/claude; ln -sf /tmp/term/claude ~/.local/bin/claude
           grep -q local/bin ~/.zshrc || echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
-          G="/Applications/Claude Guard.app/Contents/MacOS/ClaudeGuard"; export SHELL=/bin/zsh; ONLYVPN_GUARD="$G" bash "/Applications/Claude Guard.app/Contents/Resources/onlyvpn.sh" terminal; tail -14 ~/.zshrc; open -a "Claude Guard"; sleep 7; bash claude-guard/test/allow.sh; pkill -x ClaudeGuard; python3 -u claude-guard/test/term.py "$G" /tmp/term/claude
+          G="/Applications/Claude Guard.app/Contents/MacOS/ClaudeGuard"; export SHELL=/bin/zsh; ONLYVPN_GUARD="$G" bash "/Applications/Claude Guard.app/Contents/Resources/onlyvpn.sh" terminal; tail -14 ~/.zshrc; open "/Applications/Claude Guard.app"; sleep 7; bash claude-guard/test/allow.sh; pkill -x ClaudeGuard; python3 -u claude-guard/test/term.py "$G" /tmp/term/claude
       - name: Updating in the window, where macOS has to allow it first
         if: success() || failure()
         env: { GH_TOKEN: "${{ github.token }}" }
