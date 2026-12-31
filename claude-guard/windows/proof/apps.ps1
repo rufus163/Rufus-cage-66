@@ -1,32 +1,45 @@
-# A program outside of the wall while v2rayN runs with TUN, as Blender and Roblox Studio would. Everything here is a test PC; the "VPN" is a second xray on it
+# A program outside of the wall while v2rayN runs with TUN, as Blender and Roblox Studio would. Everything here is a test PC; the "VPN" is a second xray on it, which goes out by the card itself
 param([string]$Part, [string]$Out)
-$ErrorActionPreference = 'Continue'; $ProgressPreference = 'SilentlyContinue'; $here = $PSScriptRoot; New-Item -ItemType Directory -Force $Out, C:\apps | Out-Null; Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-function Picture($n) { $b = New-Object Drawing.Bitmap 1280, 960; [Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size); $b.Save("$Out\$n.jpg", [Drawing.Imaging.ImageFormat]::Jpeg) }
-function Latest($repo, $like) { $r = gh api "repos/$repo/releases/latest" | ConvertFrom-Json; Write-Host "   $repo $($r.tag_name): $(($r.assets.name) -join ', ')"; ($r.assets | Where-Object name -Match $like | Select-Object -First 1).browser_download_url }
+$ErrorActionPreference = 'Continue'; $ProgressPreference = 'SilentlyContinue'; $here = $PSScriptRoot; $env:PYTHONIOENCODING = 'utf-8'; New-Item -ItemType Directory -Force $Out, C:\apps, C:\vpn | Out-Null; Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
+function Picture($n) { $b = New-Object Drawing.Bitmap 1024, 768; [Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size); $b.Save("$Out\$n.jpg", [Drawing.Imaging.ImageFormat]::Jpeg) }
+function Latest($repo, $like) { $r = gh api "repos/$repo/releases/latest" | ConvertFrom-Json; Write-Host "   $repo $($r.tag_name)"; ($r.assets | Where-Object name -Match $like | Select-Object -First 1).browser_download_url }
+function At($t) { "$((Get-Date).ToString('HH:mm:ss.f'))  $t" }
+function Press($id) { $w = [Windows.Automation.AutomationElement]::RootElement.FindFirst('Children', (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ProcessIdProperty, (Get-Process v2rayN).Id))); $e = $w.FindFirst('Descendants', (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::AutomationIdProperty, $id))); $e.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
 $route = Get-NetRoute -DestinationPrefix 0.0.0.0/0 | Sort-Object RouteMetric | Select-Object -First 1; $card = $route.InterfaceIndex; $real = (Get-NetIPAddress -InterfaceIndex $card -AddressFamily IPv4).IPAddress; $n = (Get-NetAdapter -InterfaceIndex $card).Name
 # an IPv6 address and a way out for it, as at home: made up, and nothing answers there
 netsh interface ipv6 add address "$n" 2001:db8:10:20:1a2b:3c4d:5e6f:7081/64 store=active | Out-Null; netsh interface ipv6 add neighbors "$n" fe80::1234 02-00-5e-10-00-fe store=active | Out-Null; netsh interface ipv6 add route ::/0 "$n" fe80::1234 store=active | Out-Null
-if ($Part -eq 'tun') {
-    $z = Latest '2dust/v2rayN' 'windows-64-SelfContained\.zip$|windows-64\.zip$'; curl.exe -sSL -o C:\apps\v.zip $z; Expand-Archive C:\apps\v.zip C:\apps\v; $exe = (Get-ChildItem C:\apps\v -Recurse -Filter v2rayN.exe | Select-Object -First 1).FullName; $home_ = Split-Path $exe; "v2rayN at $exe"; Get-ChildItem $home_ -Recurse -Depth 2 | Where-Object { $_.Extension -in '.exe', '.json', '.db', '' } | ForEach-Object { "   $($_.FullName.Substring($home_.Length))" } | Select-Object -First 60
-    '---- once, so that it makes its settings'; $p = Start-Process $exe -WorkingDirectory $home_ -PassThru; Start-Sleep 20; Picture 'first'; Get-Process v2rayN -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2; Get-ChildItem "$home_\guiConfigs" -ErrorAction SilentlyContinue | ForEach-Object { "   $($_.Name) $($_.Length)" }
-    Get-Content -Raw "$home_\guiConfigs\guiNConfig.json" -ErrorAction SilentlyContinue
-    @"
-import sqlite3
-d = sqlite3.connect(r'$home_\guiConfigs\guiNDB.db')
-for n, s in d.execute('select name, sql from sqlite_master'): print(n, s)
-for t in ('ProfileItem', 'RoutingItem', 'DNSItem'):
-    try:
-        for r in d.execute('select * from ' + t): print(t, str(r)[:1500])
-    except Exception as e: print(t, e)
-"@ | Set-Content C:\apps\db.py; python C:\apps\db.py
-    '---- without a VPN'; python "$here\apps\where.py" $real $card 'without a VPN'
-}
+$d = 'Blender5.3/blender-5.3.1-windows-x64.zip'; curl.exe -sSL -o C:\apps\b.zip "https://download.blender.org/release/$d"; 7z x C:\apps\b.zip -oC:\apps\b -y | Out-Null; $b = (Get-ChildItem C:\apps\b -Recurse -Filter blender.exe | Select-Object -First 1).FullName
 if ($Part -eq 'blender') {
-    '---- Blender'; $all = (Invoke-WebRequest -UseBasicParsing https://download.blender.org/release/).Links.href | Where-Object { $_ -match '^Blender(\d+)\.(\d+)/$' } | Sort-Object { [version]($_ -replace '^Blender|/$') }; "   $($all[-4..-1] -join ' ')"
-    foreach ($d in $all[-1..-3]) { $f = (Invoke-WebRequest -UseBasicParsing "https://download.blender.org/release/$d").Links.href | Where-Object { $_ -match 'windows-x64\.zip$' } | Select-Object -Last 1; if ($f) { break } }; "   $d$f"; curl.exe -sSL -o C:\apps\b.zip "https://download.blender.org/release/$d$f"; 7z x C:\apps\b.zip -oC:\apps\b -y | Select-Object -Last 3; $b = (Get-ChildItem C:\apps\b -Recurse -Filter blender.exe | Select-Object -First 1).FullName; "   $b"
-    $m = Latest 'pal1000/mesa-dist-win' 'release-msvc\.7z$'; curl.exe -sSL -o C:\apps\m.7z $m; 7z x C:\apps\m.7z -oC:\apps\m -y | Select-Object -Last 2; Copy-Item C:\apps\m\x64\opengl32.dll, C:\apps\m\x64\libgallium_wgl.dll (Split-Path $b)
-    '---- the way out of Python in Blender'; & $b --background --factory-startup --python "$here\apps\where.py" -- $real $card 'Python in Blender' 2>&1 | ForEach-Object { "$_" }
-    '---- the add-on'; pip download --no-deps -d C:\apps\p mcp-for-blender | Select-Object -Last 1; pip install (Get-ChildItem C:\apps\p\*.whl).FullName | Select-Object -Last 1; $env:PATH += ";$(Split-Path (Get-Command python).Source)\Scripts"; $env:DISABLE_TELEMETRY = 'true'; python -m blender_mcp --help 2>&1 | ForEach-Object { "$_" } | Select-Object -First 40; python -m blender_mcp install-addon --help 2>&1 | ForEach-Object { "$_" } | Select-Object -First 30
-    $p = Start-Process $b -PassThru; Start-Sleep 25; Picture 'blender-1'; "   running: $(-not $p.HasExited), window: $((Get-Process -Id $p.Id -ErrorAction SilentlyContinue).MainWindowTitle)"; Get-NetTCPConnection -State Listen -OwningProcess $p.Id -ErrorAction SilentlyContinue | ForEach-Object { "   listens at $($_.LocalAddress):$($_.LocalPort)" }; Stop-Process $p -Force -ErrorAction SilentlyContinue
-    '---- what the add-on installer does'; python -m blender_mcp install-addon 2>&1 | ForEach-Object { "$_" }; Get-ChildItem "$env:APPDATA\Blender Foundation" -Recurse -ErrorAction SilentlyContinue | Where-Object { -not $_.PSIsContainer } | ForEach-Object { "   $($_.FullName) $($_.Length)" }
+    $m = Latest 'pal1000/mesa-dist-win' 'release-msvc\.7z$'; curl.exe -sSL -o C:\apps\m.7z $m; 7z x C:\apps\m.7z -oC:\apps\m -y | Out-Null; Get-ChildItem C:\apps\m\x64 | ForEach-Object { "   $($_.Name)" }
+    python -m pip install --no-warn-script-location mcp-for-blender | Select-Object -Last 1; $env:DISABLE_TELEMETRY = 'true'; python -m blender_mcp install-addon 2>&1 | ForEach-Object { "$_" }
+    Set-Content C:\apps\on.py "import bpy, addon_utils`naddon_utils.enable('blender_mcp', default_set=True, persistent=True)`nbpy.ops.wm.save_userpref()"; & $b --background --python C:\apps\on.py 2>&1 | ForEach-Object { "   $_" }
+    foreach ($how in 'nothing', 'opengl', 'vulkan') {
+        "---- its window, with $how of Mesa"; $more = @(); if ($how -eq 'opengl') { Copy-Item C:\apps\m\x64\*.dll (Split-Path $b) -Force; $more = '--gpu-backend', 'opengl' }; if ($how -eq 'vulkan') { $env:VK_ICD_FILENAMES = $env:VK_DRIVER_FILES = 'C:\apps\m\x64\lvp_icd.x86_64.json'; $more = '--gpu-backend', 'vulkan' }
+        $p = Start-Process $b -ArgumentList ($more + '--debug-gpu') -PassThru -RedirectStandardOutput "$Out\$how.txt" -RedirectStandardError "$Out\$how-e.txt"; Start-Sleep 22; Picture "blender-$how"; "   running: $(-not $p.HasExited), code $($p.ExitCode), window: $((Get-Process -Id $p.Id -ErrorAction SilentlyContinue).MainWindowTitle)"
+        Get-NetTCPConnection -State Listen -OwningProcess $p.Id -ErrorAction SilentlyContinue | ForEach-Object { "   listens at $($_.LocalAddress):$($_.LocalPort)" }; Get-Content "$Out\$how.txt", "$Out\$how-e.txt" -TotalCount 14 | ForEach-Object { "   | $_" }; Stop-Process $p -Force -ErrorAction SilentlyContinue; Start-Sleep 1
+    }; exit
 }
+$rows = "$here\apps\where.py"; $loop = "$here\apps\watch.py"; '---- without a VPN'; python $rows $real $card 'without a VPN, Python'
+$z = Latest '2dust/v2rayN' 'v2rayN-windows-64\.zip$'; curl.exe -sSL -o C:\apps\v.zip $z; Expand-Archive C:\apps\v.zip C:\apps\v; $exe = (Get-ChildItem C:\apps\v -Recurse -Filter v2rayN.exe | Select-Object -First 1).FullName; $own = Split-Path $exe; Copy-Item "$own\bin\xray" C:\vpn\xray -Recurse
+# the VPN's far end. What it is asked for by IPv6 stops here, so that a packet to the made-up IPv6 address on the card is never its own
+@{ log = @{ access = 'C:\vpn\access.log'; loglevel = 'warning' }; dns = @{ servers = @('https://1.1.1.1/dns-query') }; inbounds = @(@{ listen = '127.0.0.1'; port = 20000; protocol = 'socks'; settings = @{ udp = $true; ip = '127.0.0.1' } }); outbounds = @(@{ protocol = 'freedom'; tag = 'out'; sendThrough = $real; settings = @{ domainStrategy = 'UseIPv4' } }, @{ protocol = 'blackhole'; tag = 'no' }); routing = @{ rules = @(@{ type = 'field'; ip = @('::/0'); outboundTag = 'no' }) } } | ConvertTo-Json -Depth 9 | Set-Content -Encoding ascii C:\vpn\c.json
+$far = Start-Process C:\vpn\xray\xray.exe -ArgumentList 'run', '-c', 'C:\vpn\c.json' -PassThru -WindowStyle Hidden -RedirectStandardOutput C:\vpn\o.txt
+$p = Start-Process $exe -WorkingDirectory $own -PassThru; Start-Sleep 9; Stop-Process $p -Force; Start-Sleep 1
+@"
+import sqlite3
+d = sqlite3.connect(r'$own\guiConfigs\guiNDB.db')
+d.execute("insert into ProfileItem (IndexId, ConfigType, ConfigVersion, Subid, IsSub, Remarks, Address, Port, Network, DisplayLog, MuxEnabled, AlterId) values ('1', 4, 4, '', 0, 'Example', '127.0.0.1', 20000, 'raw', 1, 0, 0)")
+r = list(d.execute('select Id, Remarks, IsActive from RoutingItem')); g = [i for i, n, a in r if 'Global' in n][0]
+d.execute('update RoutingItem set IsActive = (Id = ?)', (g,)); d.commit(); print([(ascii(n), a) for i, n, a in d.execute('select Id, Remarks, IsActive from RoutingItem')])
+"@ | Set-Content C:\apps\db.py; python C:\apps\db.py
+$six = $Part -match '6'; $legacy = $Part -notmatch 'xray'; Set-Content -Encoding ascii "$own\guiConfigs\guiNConfig.json" "{`"IndexId`":`"1`",`"TunModeItem`":{`"EnableTun`":true,`"AutoRoute`":true,`"StrictRoute`":true,`"XrayRouteOnly`":true,`"Mtu`":9000,`"EnableIPv6Address`":$("$six".ToLower()),`"EnableLegacyProtect`":$("$legacy".ToLower())}}"
+"---- v2rayN with TUN: $(if ($legacy) { 'its default, by sing-box' } else { 'by xray itself' }), IPv6 in it: $six"; $p = Start-Process $exe -WorkingDirectory $own -PassThru; 1..40 | ForEach-Object { if (-not (Get-NetAdapter | Where-Object Name -Match 'tun$')) { Start-Sleep -Milliseconds 500 } }; Start-Sleep 5; Picture 'on'
+Get-NetAdapter | ForEach-Object { "   card $($_.Name): $($_.InterfaceDescription), $($_.Status)" }; Get-NetRoute | Where-Object { $_.DestinationPrefix -in '0.0.0.0/0', '::/0', '0.0.0.0/1', '::/1' } | ForEach-Object { "   route $($_.DestinationPrefix) by $($_.InterfaceAlias), cost $($_.RouteMetric)" }
+Get-Process xray, sing-box -ErrorAction SilentlyContinue | ForEach-Object { "   runs $($_.Path)" }; foreach ($f in 'configPre.json', 'config.json') { if (Test-Path "$own\binConfigs\$f") { "   -- $f"; $c = Get-Content -Raw "$own\binConfigs\$f" | ConvertFrom-Json; ($c | Select-Object inbounds, outbounds, route, routing | ConvertTo-Json -Depth 12 -Compress) } }
+python $rows $real $card 'VPN on, Python'
+# the way to close it that is tried here: Blender may use every card but the real one. In the guard this would be a rule of its own
+Set-NetFirewallProfile -All -Enabled True; New-NetFirewallRule -DisplayName apps -Direction Outbound -Action Block -Program $b -InterfaceAlias $n | Out-Null; & $b --background --factory-startup --python $rows -- $real $card 'VPN on, Blender with the rule' 2>&1 | ForEach-Object { "$_" }
+'---- while v2rayN restarts, breaks and stops'; $f = '2001:db8:77::1'; pktmon filter add six -i $f | Out-Null; pktmon start --capture --comp nics --pkt-size 0 -f C:\apps\p.etl | Out-Null
+$l = 62; $a = Start-Process python -ArgumentList "`"$loop`" $real Python $l" -PassThru -NoNewWindow -RedirectStandardOutput C:\apps\w1.txt; $c = Start-Process $b -ArgumentList "--background --factory-startup --python `"$loop`" -- $real Blender-with-the-rule $l" -PassThru -NoNewWindow -RedirectStandardOutput C:\apps\w2.txt
+Start-Sleep 8; At 'another server is chosen or "Reload" is pressed'; try { Press 'menuReload' } catch { "   could not press: $_" }; Start-Sleep 14; At 'the program that makes the tunnel breaks'; $t = if ($legacy) { 'sing-box' } else { 'xray' }; Get-Process $t | Where-Object Path -Like "$own*" | Stop-Process -Force; Start-Sleep 9; At "still running: $((Get-Process v2rayN, xray, sing-box -ErrorAction SilentlyContinue | Where-Object Path -Like "$own*").Name -join ', ')"; At '"Reload" again'; try { Press 'menuReload' } catch { "   could not press: $_" }; Start-Sleep 11; At 'the far end of the VPN is gone'; Stop-Process $far -Force; Start-Sleep 9; At 'v2rayN stops'; Get-Process v2rayN, xray, sing-box -ErrorAction SilentlyContinue | Stop-Process -Force
+$a, $c | Wait-Process -Timeout 40; Get-Content C:\apps\w1.txt; Get-Content C:\apps\w2.txt; pktmon stop | Out-Null; pktmon etl2txt C:\apps\p.etl -o C:\apps\p.txt | Out-Null; "   packets by IPv6 to the made-up website on the card: $(@(Select-String -Path C:\apps\p.txt -Pattern '2001:db8:77::1').Count)"; "   connections that the far end of the VPN saw: $(@(Get-Content C:\vpn\access.log).Count)"; Get-Content C:\vpn\access.log -TotalCount 5
