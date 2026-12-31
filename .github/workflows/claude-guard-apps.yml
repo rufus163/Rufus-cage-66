@@ -8,7 +8,7 @@ permissions: { contents: read }
 jobs:
   apps:
     if: "github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[apps]')"
-    strategy: { fail-fast: false, matrix: { on: [ windows-2025 ], part: [ singbox, singbox6, xray ] } }
+    strategy: { fail-fast: false, matrix: { on: [ windows-2025 ], part: [ card, tunnel, tunnel6, tunnel-xray, user ] } }
     runs-on: ${{ matrix.on }}
     timeout-minutes: 40
     defaults: { run: { shell: powershell } }

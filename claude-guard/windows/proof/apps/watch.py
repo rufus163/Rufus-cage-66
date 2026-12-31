@@ -24,7 +24,7 @@ def go(title, *how):
         if now != last:
             with one: seen.append((at, title, now))
             last = now
-        time.sleep(0.07)
+        time.sleep(0.07 if how[1] == socket.SOCK_STREAM else 0.02)
 v4, v6 = what[3], what[4]      # made-up targets of its own for each program, so that packets on the card tell whose they are
 all = [("IPv4", socket.AF_INET, socket.SOCK_STREAM, v4, 8443), ("IPv4 by the card's address", socket.AF_INET, socket.SOCK_STREAM, v4, 8444, real), ("UDP", socket.AF_INET, socket.SOCK_DGRAM, v4, 3478), ("UDP by the card's address", socket.AF_INET, socket.SOCK_DGRAM, v4, 3479, real), ("IPv6", socket.AF_INET6, socket.SOCK_STREAM, v6, 8443), ("IPv6 UDP", socket.AF_INET6, socket.SOCK_DGRAM, v6, 3478)]
 ts = [threading.Thread(target=go, args=a) for a in all]
