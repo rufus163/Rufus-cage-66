@@ -18,3 +18,13 @@ jobs:
       - run: .\claude-guard\windows\proof\apps.ps1 -Part ${{ matrix.part }} -Out "$env:RUNNER_TEMP\out"
       - if: always()
         run: Get-ChildItem "$env:RUNNER_TEMP\out\*.jpg" -ErrorAction SilentlyContinue | ForEach-Object { "PICTURE $($_.Name) " + [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)) }; exit 0
+  studio:
+    if: "github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[studio]')"
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults: { run: { shell: powershell } }
+    steps:
+      - uses: actions/checkout@v5
+      - run: .\claude-guard\windows\proof\apps\studio.ps1 -Out "$env:RUNNER_TEMP\out"
+      - if: always()
+        run: Get-ChildItem "$env:RUNNER_TEMP\out\*.jpg" -ErrorAction SilentlyContinue | ForEach-Object { "PICTURE $($_.Name) " + [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)) }; exit 0
