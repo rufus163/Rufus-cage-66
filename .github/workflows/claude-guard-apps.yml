@@ -1,0 +1,20 @@
+name: Claude Guard, apps outside of the wall
+# What a program outside of the wall that Claude could control, such as Blender, reaches while the real v2rayN runs with TUN. Only with "[apps]" in the message of a commit
+on:
+  workflow_dispatch:
+  push:
+    paths: [ 'claude-guard/windows/proof/apps**', '.github/workflows/claude-guard-apps.yml' ]
+permissions: { contents: read }
+jobs:
+  apps:
+    if: "github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[apps]')"
+    strategy: { fail-fast: false, matrix: { on: [ windows-2025 ], part: [ tun, blender ] } }
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 40
+    defaults: { run: { shell: powershell } }
+    env: { GH_TOKEN: '${{ github.token }}' }
+    steps:
+      - uses: actions/checkout@v5
+      - run: .\claude-guard\windows\proof\apps.ps1 -Part ${{ matrix.part }} -Out "$env:RUNNER_TEMP\out"
+      - if: always()
+        run: Get-ChildItem "$env:RUNNER_TEMP\out\*.jpg" -ErrorAction SilentlyContinue | ForEach-Object { "PICTURE $($_.Name) " + [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)) }; exit 0
